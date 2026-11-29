@@ -4,6 +4,12 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #142 — Importación excepcional ChatGPT (29/11/2026)
+- Rama `feat/one-off-catalog-patch-142`. El propietario pide aplicar una sola vez el JSON privado de catalogación, incluidas etiquetas; no cambiar la catalogación habitual. Se descarta editar directamente Drive: `SharedLibrary` verifica SHA-256, generación e identidad de los estados por dispositivo; no introducir escritor externo.
+- `OneOffCatalogPatch`: lectura acotada del formato v1, hash único, coincidencia título/autor, exclusión de bajas y clasificaciones ya finalizadas, solo campos ausentes, argumentos preliminares visibles y revisión. Vista previa y revalidación transaccional tras actualizar catálogo; agenda sincronización existente. Acción temporal en Ajustes→IA, se oculta tras aplicar en esa instalación; retirar tras aceptación física. No se suben datos privados.
+- Catalogación automática de altas y descargas confirmada en los hooks existentes, condicionada al interruptor y proveedor disponible; se conserva su valor y default.
+- Pruebas permanentes añadidas a `ClassificationSyncDeviceTest`: omisión de bajas/desconocidos, conservación, repetición, conflicto de vista previa, revisión de borradores y sincronización A/B. CI y APK pendientes; no afirmar importación física ni aplicación en Drive hasta evidencia.
+
 ## #154 — Refinamiento editorial autorizado (28/11/2026)
 - Rama existente design/editorial-ui-ux-audit-20261127; base main 49c093a; se preserva la auditoría WIP histórica, no se autoriza rediseño integral. #156 ya integrado; #153 y #164 reservados.
 - Incremento: menú de tamaño abierto en EPUB/MOBI, cambio inmediato y persistente, paleta común y barras por tema, marco tonal, objetivos EPUB 48dp, chips seleccionados visibles. Sin cambios de gestos, Room, Drive, sincronización o dependencias.
