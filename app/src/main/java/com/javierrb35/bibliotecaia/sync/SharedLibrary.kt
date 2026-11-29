@@ -506,7 +506,7 @@ object SharedLibrary {
         return Receipt(book.contentHash, name, book.sizeBytes)
     }
     private suspend fun publish(owner: String, store: SharedStore, db: AppDatabase, receipts: Collection<Receipt>,
-                                snapshot: LibrarySnapshot? = null) {
+                                snapshot: LibrarySnapshot? = null): PublishOutcome {
         val raw = snapshot ?: BackupCodec.fromJson(BackupManager(db, BuildConfig.VERSION_NAME).exportJson(0))
         val canonical = raw.copy(books = raw.books.sortedBy { it.id }, categories = raw.categories.sortedBy { it.id },
             tags = raw.tags.sortedBy { it.id }, collections = raw.collections.sortedBy { it.id },
@@ -530,13 +530,36 @@ object SharedLibrary {
             stateName.matchEntire(item.name)?.takeIf { it.groupValues[1] == owner && it.groupValues[2].toLongOrNull() != null }?.let { it to item }
         }.maxByOrNull { it.first.groupValues[2].toLong() }
         if (own != null && own.first.groupValues[3] == hash &&
-            runCatching { store.verify(own.second, hash, bytes.size.toLong()) }.getOrDefault(false)) return
+            runCatching { store.verify(own.second, hash, bytes.size.toLong()) }.getOrDefault(false)) {
+            // Sin contenido nuevo que publicar, la retención sigue siendo
+            // obligatoria: una compactación anterior pendiente (p. ej. un
+            // proveedor que rehusó borrar) debe poder limpiarse en un reintento
+            // aunque el estado no cambie.
+            return try {
+                compactManagedStates(store, owner)
+                PublishOutcome.COMPACTED
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { PublishOutcome.RETENTION_PENDING }
+        }
         val seq = (own?.first?.groupValues?.get(2)?.toLong() ?: 0L) + 1L
         require(seq > 0L)
         val nonce = if (store.namedOriginals) SharedStateRetention.nonce() else UUID.randomUUID().toString()
         store.create("bia-state-" + owner + "-" + seq + "-" + hash + "-" + nonce + ".json",
             "application/json", bytes.inputStream(), hash, bytes.size.toLong())
+        // Compactar en CADA publicación correcta, no solo cuando el resto del
+        // ciclo esté limpio: sin esto, un error transitorio de originales
+        // acumulaba bia-state indefinidamente (cada salida del lector publica
+        // uno). La compactación es conservadora por diseño y nunca toca
+        // publicaciones de otros dispositivos ni históricas.
+        return try {
+            compactManagedStates(store, owner)
+            PublishOutcome.COMPACTED
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { PublishOutcome.RETENTION_PENDING }
     }
+
+    /** Resultado de publicar el estado del dispositivo. */
+    internal enum class PublishOutcome { COMPACTED, RETENTION_PENDING }
     /** Keep three independently re-read generations from this installation.
      * Never delete legacy publications, peers, originals or uncertain documents.
      * Called only after successful full reconciliation and publication. */
@@ -717,14 +740,14 @@ object SharedLibrary {
             }
             // A failed upload does not block the other books or reading state.
             onProgress("Publicando el catálogo de ${books.size} libros…")
-            publish(owner, store, db, known.values.flatten())
+            val outcome = publish(owner, store, db, known.values.flatten())
             store.commit()
-            if (errors.isEmpty()) {
-                onProgress("Comprobando las instantáneas de recuperación…")
-                try { compactManagedStates(store, owner) }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { errors.add("Compactación pendiente: " + (e.message ?: "error")) }
-            }
+            // La compactación vive dentro de publish(): corre en TODA
+            // publicación correcta, también con errores transitorios de
+            // originales (antes solo con errors.isEmpty(), y los bia-state
+            // se acumulaban con cada salida del lector).
+            if (outcome == PublishOutcome.RETENTION_PENDING)
+                errors.add("Compactación pendiente: no se pudo retirar alguna instantánea técnica antigua.")
             val activeHashes = db.backupDao().booksAll().map { it.contentHash }.toSet()
             return StoreResult(available.intersect(activeHashes), errors, verifiedNow.intersect(activeHashes))
     }

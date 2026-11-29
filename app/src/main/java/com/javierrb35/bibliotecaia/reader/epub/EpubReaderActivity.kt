@@ -139,6 +139,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
     private var nativeMoved = false
     private var readiumMoved = false
     private var readiumNavigationArmed = false
+    /** Locator de una VISITA (Ir al texto de una anotación): se muestra pero
+     *  jamás reemplaza la posición de lectura guardada del usuario. */
+    private var readiumVisitedLocator: Locator? = null
     @Volatile private var lastQueuedLocator: String? = null
     @Volatile private var positionWriteRevision = 0L
     private var lastNativeReadiumKey: String? = null
@@ -262,6 +265,13 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                             // Do not manufacture a newer position merely by opening
                             // a book on another screen. Save subsequent navigation.
                             if (readiumNavigationArmed && previous != null && previous != locator) readiumMoved = true
+                            // Una visita a una anotación muestra el pasaje pero
+                            // nunca regraba la posición de lectura (defecto: los
+                            // marcadores "se perdían" tras consultar uno).
+                            if (readiumVisitedLocator != null && locator == readiumVisitedLocator) {
+                                readiumVisitedLocator = null
+                                return@collect
+                            }
                             if (!readiumMoved) return@collect
                             pendingSave?.cancel()
                             pendingSave = lifecycleScope.launch {
@@ -1125,6 +1135,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                             SavedAnnotationSheet.show(this, repository, listOf(note))
                         } else when (if (hasTextMark) selected - 1 else selected) {
                             0 -> {
+                                // Ir al texto es una VISITA, no un cambio de
+                                // posición de lectura: nunca regraba el punto
+                                // del usuario (defecto: el marcador "se perdía"
+                                // al sobrescribir la posición con la marca).
                                 val point = NativeEpubAnchors.point(note.locator)
                                 val pub = publication
                                 val chapterIndex = pub?.readingOrder?.indexOfFirst {
@@ -1135,9 +1149,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                                     // fake Readium CFI. Navigate to the exact
                                     // native anchor even from Maquetación.
                                     if (!nativeMode) setNativeMode(true)
-                                    showNativeChapter(chapterIndex, point.offset)
+                                    showNativeChapter(chapterIndex, point.offset,
+                                        recordPosition = false)
                                 } else parseLocator(note.locator)?.let {
-                                    readiumNavigationArmed = true
+                                    readiumVisitedLocator = it
                                     navigator?.go(it)
                                 }
                             }

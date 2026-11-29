@@ -190,6 +190,135 @@ class EpubReaderLaunchTest {
         }
     }
 
+    /**
+     * Defecto de marcadores: consultar «Ir al texto» de un marcador/anotación
+     * es una visita y JAMÁS debe sobrescribir la posición de lectura guardada
+     * del usuario; además debe llevar exactamente al ancla nativa del
+     * marcador, no a marcaciones anteriores.
+     */
+    @Test fun visitingBookmarkJumpsToItWithoutOverwritingTheReadingPosition() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val database = AppDatabase.get(context)
+        val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
+        val previousMode = prefs.all["native_selection"] as? Boolean
+        prefs.edit().putBoolean("native_selection", true).commit()
+        val epub = File.createTempFile("book-bookmark-", ".epub", context.filesDir)
+        Epub2RegressionFixture.write(epub)
+        val id = UUID.randomUUID().toString()
+        var activity: EpubReaderActivity? = null
+        try {
+            // Capítulo del marcador (el largo del fixture, índice 22) y otro
+            // distinto para la posición de lectura del usuario.
+            val bookmarkChapterIdx = 22
+            val positionChapterIdx = 10
+            val (bookmarkChapter, positionChapter) = runBlocking {
+                val publication = com.javierrb35.bibliotecaia.reader.epub.EpubOpener.open(context, epub)
+                try {
+                    Pair(
+                        com.javierrb35.bibliotecaia.reader.epub.NativeEpubText.load(
+                            publication, publication.readingOrder[bookmarkChapterIdx]),
+                        com.javierrb35.bibliotecaia.reader.epub.NativeEpubText.load(
+                            publication, publication.readingOrder[positionChapterIdx]))
+                } finally { publication.close() }
+            }
+            val bookmarkOffset = bookmarkChapter.text.length * 2 / 3
+            val positionOffset = positionChapter.text.length / 2
+            val bookmarkLocator = com.javierrb35.bibliotecaia.reader.epub.NativeEpubAnchors.locator(
+                bookmarkChapter.href, bookmarkChapter.title, bookmarkOffset,
+                bookmarkChapter.text.length, .55)
+            val positionLocator = com.javierrb35.bibliotecaia.reader.epub.NativeEpubAnchors.locator(
+                positionChapter.href, positionChapter.title, positionOffset,
+                positionChapter.text.length, .12)
+            runBlocking {
+                database.bookDao().insert(BookEntity(id = id, title = "Marcadores",
+                    authors = null, format = BookFormat.EPUB, fileName = epub.name,
+                    localPath = epub.absolutePath, contentHash = id.replace("-", ""),
+                    sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
+                // Un marcador guardado y una posición de lectura distinta y anterior.
+                com.javierrb35.bibliotecaia.data.ReadingRepository(database)
+                    .addAnnotation(id, bookmarkLocator, "", "", "BOOKMARK")
+                com.javierrb35.bibliotecaia.data.ReadingRepository(database)
+                    .savePosition(id, positionLocator, .12f)
+            }
+            val intent = Intent(context, EpubReaderActivity::class.java)
+                .putExtra("book_id", id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            val opened = instrumentation.startActivitySync(intent) as EpubReaderActivity
+            activity = opened
+            // Esperar a que el capítulo de la posición esté visible.
+            var ready = false
+            for (step in 0 until 150) {
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    ready = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
+                        ?.text?.length == positionChapter.text.length
+                }
+                if (ready) break
+                Thread.sleep(100)
+            }
+            assertTrue("El lector debe abrir en la posición guardada", ready)
+
+            // Simular exactamente la acción «Ir al texto» del diálogo de notas
+            // sobre el marcador guardado: navegación nativa sin regrabar.
+            instrumentation.runOnMainSync {
+                val method = EpubReaderActivity::class.java.getDeclaredMethod(
+                    "showNativeChapter", Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType, String::class.java,
+                    Double::class.javaObjectType, Boolean::class.javaPrimitiveType)
+                method.isAccessible = true
+                method.invoke(opened, bookmarkChapterIdx, bookmarkOffset, null, null, false)
+            }
+            var visited = false
+            for (step in 0 until 150) {
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
+                    val scroll = text.parent as android.widget.ScrollView
+                    visited = text.text.length == bookmarkChapter.text.length && scroll.isShown &&
+                        scroll.scrollY > 0
+                }
+                if (visited) break
+                Thread.sleep(100)
+            }
+            assertTrue("La visita debe mostrar el capítulo y línea del marcador", visited)
+            // La línea visible debe ser la del marcador, no una marca anterior.
+            instrumentation.runOnMainSync {
+                val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
+                val scroll = text.parent as android.widget.ScrollView
+                val layout = text.layout
+                org.junit.Assert.assertNotNull(layout)
+                val expected = layout.getLineTop(layout.getLineForOffset(bookmarkOffset)) +
+                    text.totalPaddingTop
+                org.junit.Assert.assertEquals("La visita debe situarse en la línea exacta del marcador",
+                    expected.toLong(), scroll.scrollY.toLong())
+            }
+            // Esperar más que el debounce de guardado (850 ms): la posición del
+            // usuario debe seguir intacta tras la visita.
+            Thread.sleep(1600)
+            instrumentation.waitForIdleSync()
+            runBlocking {
+                org.junit.Assert.assertEquals(
+                    "Visitar un marcador no debe sobrescribir la posición de lectura",
+                    positionLocator, database.readingDao().position(id)?.locator)
+            }
+            instrumentation.runOnMainSync { opened.finish() }
+            instrumentation.waitForIdleSync()
+            Thread.sleep(400)
+            runBlocking {
+                org.junit.Assert.assertEquals(
+                    "Cerrar tras visitar un marcador tampoco debe cambiar la posición",
+                    positionLocator, database.readingDao().position(id)?.locator)
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity?.finish() }
+            instrumentation.waitForIdleSync()
+            if (previousMode == null) prefs.edit().remove("native_selection").commit()
+            else prefs.edit().putBoolean("native_selection", previousMode).commit()
+            epub.delete()
+        }
+    }
+
     private fun assertReaderLaunches(epub: File) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
