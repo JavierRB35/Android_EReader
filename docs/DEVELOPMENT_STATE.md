@@ -4,6 +4,10 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #166 — Ampliación bidireccional de biblioteca (29/11/2026)
+- Rama fix/library-scroll-bidirectional-20261129, desde main bd18f241 (#164 integrado). El listener anterior ocultaba controles después de 24dp al bajar y los reabría al subir, cambiando el origen de RecyclerView durante el gesto. Ahora el primer arrastre vertical de cualquier signo amplía antes de desplazar; cancela el flujo antiguo y reanuda el mismo dedo tras layout con coordenadas/velocidad nuevas. Botón explícito recupera controles; selección, pulsaciones y long press conservados. Sin cambios de catálogo, adaptador, Drive ni dependencias.
+- Prueba permanente LibraryHomeUxDeviceTest.verticalDragExpandsBothWaysWithoutMovingTheFirstBookDuringResize (startup smoke): ambos sentidos, límite superior, ancla, continuidad y ausencia de clic accidental. Gates, APK y aceptación física pendientes. #153/#154 conservan sus ramas.
+
 **Última actualización:** 2026-11-28 — Catalogación automática #142: argumento visible en la ficha, clasificación por lotes con IA y sincronización del estado por SHA-256.
 
 ## Biblioteca compacta y clasificación asíncrona — 28/11/2026
