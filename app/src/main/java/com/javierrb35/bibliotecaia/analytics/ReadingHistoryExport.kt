@@ -1,0 +1,50 @@
+package com.javierrb35.bibliotecaia.analytics
+
+import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
+import org.json.JSONObject
+import java.io.Writer
+
+/** AN-012: portable, lossless event export. No credentials, paths or network. */
+object ReadingHistoryExport {
+    private val columns = listOf("id", "session_id", "book_sha256", "device_key",
+        "start_utc_ms", "end_utc_ms", "zone_id", "modality")
+
+    private fun ordered(events: List<ReadingActivityEntity>): List<ReadingActivityEntity> {
+        val unique = linkedMapOf<String, ReadingActivityEntity>()
+        for (event in events) {
+            event.validate()
+            val old = unique.putIfAbsent(event.id, event)
+            require(old == null || old == event) { "Conflicting reading event ID" }
+        }
+        return unique.values.sortedWith(compareBy({ it.startMs }, { it.id }))
+    }
+
+    private fun values(e: ReadingActivityEntity): List<Any> = listOf(e.id, e.sessionId,
+        e.bookHash, e.deviceKey, e.startMs, e.endMs, e.zoneId, e.modality)
+
+    // Spreadsheet formula injection protection for imported text. JSON remains lossless.
+    private fun csvCell(value: Any): String {
+        var raw = value.toString()
+        if (value is String && (raw.trimStart().firstOrNull() in listOf('=', '+', '-', '@') ||
+                raw.firstOrNull() in listOf('\t', '\r', '\n'))) raw = "'" + raw
+        return "\"" + raw.replace("\"", "\"\"") + "\""
+    }
+
+    fun csv(events: List<ReadingActivityEntity>, output: Writer) {
+        val rows = ordered(events)
+        output.write(columns.joinToString(",") + "\r\n")
+        for (event in rows) output.write(values(event).joinToString(",") { csvCell(it) } + "\r\n")
+    }
+
+    fun json(events: List<ReadingActivityEntity>, output: Writer) {
+        val rows = ordered(events)
+        output.write("{\"schema\":\"bibliotecaai-reading-events-v1\",\"coverage\":\"observed_events_only\",\"events\":[")
+        rows.forEachIndexed { index, event ->
+            if (index != 0) output.write(",")
+            val obj = JSONObject()
+            columns.zip(values(event)).forEach { (key, value) -> obj.put(key, value) }
+            output.write(obj.toString())
+        }
+        output.write("]}")
+    }
+}
