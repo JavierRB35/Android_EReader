@@ -4,6 +4,9 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## Versión visible en splash — 29/11/2026
+- Rama `feature/splash-installed-version-20261129`: versión real de compilación (`BuildConfig.VERSION_NAME`) bajo el subtítulo, sin modificar duración de 2 s, backup ni versionado automático. `SplashActivityLaunchTest` contrasta texto visible con versionName del paquete instalado; se mantiene el gate startup. Notas de release incorporadas. CI, integración, APK y aceptación física pendientes.
+
 ## #154 — Refinamiento editorial autorizado (28/11/2026)
 - Rama existente design/editorial-ui-ux-audit-20261127; base main 49c093a; se preserva la auditoría WIP histórica, no se autoriza rediseño integral. #156 ya integrado; #153 y #164 reservados.
 - Incremento: menú de tamaño abierto en EPUB/MOBI, cambio inmediato y persistente, paleta común y barras por tema, marco tonal, objetivos EPUB 48dp, chips seleccionados visibles. Sin cambios de gestos, Room, Drive, sincronización o dependencias.
