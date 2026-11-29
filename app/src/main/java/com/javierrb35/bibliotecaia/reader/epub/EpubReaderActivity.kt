@@ -110,11 +110,51 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
     private lateinit var nativeToggle: MaterialButton
     private lateinit var speechButton: MaterialButton
     private val speech = ReaderSpeech()
+    private var audioReading = false
+    private val activityCapture by lazy {
+        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this) { activityModality() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityCapture.resume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        activityCapture.stateChanged()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        activityCapture.interaction()
+    }
+
+    private fun activityModality(): String? {
+        if (publication == null || !::loading.isInitialized || loading.visibility == View.VISIBLE ||
+            nativeRestoring || nativeSelectionActive || readiumSelectionActive) return null
+        if (audioReading) return "LISTENING"
+        if (speech.active()) return null
+        val ready = if (nativeMode) nativeChapter != null && nativeScroll.isShown && nativeText.layout != null
+            else latest != null && webFrame.isShown
+        return if (ready) "VISUAL_ESTIMATED" else null
+    }
+
+    override fun onPause() {
+        activityCapture.pause()
+        super.onPause()
+    }
+
     private var pendingSpeechStart = false
     private var advanceSpeech = false
     private val speechListener = object : ReaderSpeech.Listener {
         override fun onSpeaking(active: Boolean) {
             if (::speechButton.isInitialized) speechButton.text = if (active) "Detener" else "Escuchar"
+            activityCapture.stateChanged()
+        }
+        override fun onAudioActivity(active: Boolean) {
+            audioReading = active
+            activityCapture.stateChanged()
         }
         override fun onError(message: String) { toast(message) }
         override fun onFinished() {
@@ -179,6 +219,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 val opened = EpubOpener.open(applicationContext, File(book.localPath))
                 publication = opened
                 if (opened.isRestricted) error("Este EPUB está protegido y no se puede abrir.")
+                activityCapture.bind(book.contentHash)
                 val fragment = lifecycle.withResumed {
                     supportFragmentManager.fragmentFactory = EpubNavigatorFactory(opened).createFragmentFactory(
                         initialLocator = initial, initialPreferences = readerPreferences(), listener = this@EpubReaderActivity,
@@ -235,6 +276,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 } else {
                     showReadingSurface()
                     loading.visibility = View.GONE
+                    activityCapture.stateChanged()
                 }
                 // Neither side tap nor keyboard arrows turn a page. Readium
                 // handles horizontal swipes in paginated mode; ReadiumTouchFrame
@@ -259,6 +301,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                         // manually navigates to another chapter.
                         val previous = latest
                         latest = locator
+                        if (previous == null) activityCapture.stateChanged()
                         if (!nativeMode) {
                             refreshNativeReadiumMarks(fragment)
                             positionLabel.text = "${((locator.locations.totalProgression ?: 0.0) * 100).toInt()} %"
@@ -299,6 +342,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 throw cancelled
             } catch (failure: Exception) {
                 loading.visibility = View.VISIBLE
+                activityCapture.stateChanged()
                 loading.text = failure.message ?: "No se ha podido abrir este EPUB. El original se conserva."
             }
         }
@@ -480,9 +524,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         }, object : DefinitionUi.SelectionLifecycle {
             override fun onSelectionChanged(start: Int, end: Int) {
                 nativeSelectionActive = start >= 0 && end > start
+                activityCapture.stateChanged()
                 if (nativeSelectionActive) lastNativeSelectionStart = start
             }
-            override fun onSelectionFinished() { nativeSelectionActive = false }
+            override fun onSelectionFinished() { nativeSelectionActive = false; activityCapture.stateChanged() }
         }, object : DefinitionUi.SavedMarkHandler {
             override fun hasSavedMark(start: Int, end: Int) =
                 nativeSavedMarksWithin(start, end).isNotEmpty()
@@ -570,6 +615,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         } else {
             nativeLoading?.cancel()
             showReadingSurface()
+            activityCapture.stateChanged()
             navigator?.let { refreshNativeReadiumMarks(it) }
             val chapter = nativeChapter
             if (chapter != null) {
@@ -650,6 +696,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         webFrame.visibility = View.INVISIBLE
         loading.visibility = View.VISIBLE
         loading.text = "Preparando capítulo para selección precisa…"
+        activityCapture.stateChanged()
         nativeLoading = lifecycleScope.launch {
             try {
                 val chapter = NativeEpubText.load(pub, link)
@@ -684,6 +731,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                         loading.visibility = View.GONE
                         nativeRestoring = false
                         nativeRestoreTarget = null
+                        activityCapture.stateChanged()
                         nativeMoved = recordPosition
                         updateNativeProgress()
                         if (recordPosition) scheduleNativeSave()
@@ -712,6 +760,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 preferences.edit().putBoolean("native_selection", false).apply()
                 showReadingSurface()
                 loading.visibility = View.GONE
+                activityCapture.stateChanged()
                 navigator?.go(link)
                 toast("Este capítulo requiere la maquetación original.")
             }
@@ -1041,6 +1090,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                         // Reflow native text at the same logical character, not the old pixel offset.
                         if (anchor != null && nativeMode && !nativeRestoring) {
                             nativeRestoring = true
+                            activityCapture.stateChanged()
                             nativeFontReflowOffset = anchor
                             nativeRestoreTarget = nativeLocator(anchor, "")
                             nativeSave?.cancel()
@@ -1059,6 +1109,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                                     nativeRestoring = false
                                     nativeFontReflowOffset = null
                                     nativeRestoreTarget = null
+                                    activityCapture.stateChanged()
                                     updateNativeProgress()
                                     if (nativeMoved) scheduleNativeSave()
                                     return true
@@ -1257,6 +1308,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
     private val selectionCallback = object : ActionMode.Callback {
         override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
             readiumSelectionActive = true
+            activityCapture.stateChanged()
             DefinitionUi.populateSelectionMenu(menu)
             addSavedTextAction(menu)
             return true
@@ -1422,6 +1474,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
 
         override fun onDestroyActionMode(mode: ActionMode?) {
             readiumSelectionActive = false
+            activityCapture.stateChanged()
         }
     }
 
@@ -1492,6 +1545,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         }
     }
     override fun onDestroy() {
+        activityCapture.pause()
         speech.shutdown()
         nativeLoading?.cancel()
         nativeSave?.cancel()

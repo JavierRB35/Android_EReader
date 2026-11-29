@@ -1,0 +1,109 @@
+package com.javierrb35.bibliotecaia.analytics
+
+import android.app.Activity
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import android.widget.Toast
+import com.javierrb35.bibliotecaia.data.AppDatabase
+import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
+import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Observes a reader, without changing gestures, locators, positions or Drive.
+ * Foreground/focused/interactive only. No network, sensor or storage IO on UI
+ * except the existing one-time device-ID initialization.
+ */
+internal class ReaderActivityCapture(
+    private val activity: Activity,
+    private val visibleModality: () -> String?
+) {
+    private val app = activity.applicationContext
+    private val handler = Handler(Looper.getMainLooper())
+    private val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private var resumed = false
+    private var capture: ReadingCaptureSession? = null
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            if (!resumed) return
+            refresh(boundaryKnown = false)
+            handler.postDelayed(this, 10_000L)
+        }
+    }
+
+    fun bind(bookHash: String) {
+        // Historical/synthetic records without a valid content hash must not
+        // acquire an invented identity. Never hash or reopen a book here.
+        if (capture != null || !bookHash.matches(Regex("[0-9a-f]{64}"))) return
+        try {
+            val device = ReadingPositionSafSync.deviceId(app)
+            capture = ReadingCaptureSession(bookHash, device, { enqueue(app, it) })
+            stateChanged()
+        } catch (failure: Exception) {
+            Log.e(TAG, "Unable to initialize reading history", failure)
+            Toast.makeText(app, "No se pudo iniciar el historial de lectura.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun resume() {
+        if (resumed) return
+        resumed = true
+        stateChanged()
+        handler.postDelayed(heartbeat, 10_000L)
+    }
+
+    fun pause() {
+        if (!resumed) return
+        resumed = false
+        handler.removeCallbacks(heartbeat)
+        capture?.end(SystemClock.elapsedRealtime(), System.currentTimeMillis(), ZoneId.systemDefault().id)
+    }
+
+    fun stateChanged() = refresh()
+    fun interaction() = refresh(interaction = true)
+
+    private fun refresh(interaction: Boolean = false, boundaryKnown: Boolean = true) {
+        val mode = if (resumed && activity.hasWindowFocus() && power.isInteractive &&
+            !activity.isFinishing && !activity.isDestroyed) visibleModality() else null
+        capture?.update(mode, SystemClock.elapsedRealtime(), System.currentTimeMillis(),
+            ZoneId.systemDefault().id, interaction, boundaryKnown)
+    }
+
+    companion object {
+        private const val TAG = "BibliotecaReadingHistory"
+        private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val warned = AtomicBoolean(false)
+
+        /** Activity destruction must not cancel an already sampled interval. */
+        private fun enqueue(app: Context, event: ReadingActivityEntity) {
+            writes.launch {
+                var last: Exception? = null
+                repeat(3) { attempt ->
+                    try {
+                        AppDatabase.get(app).readingActivityDao().record(listOf(event))
+                        return@launch
+                    } catch (failure: Exception) {
+                        last = failure
+                        if (attempt < 2) delay(250L * (attempt + 1))
+                    }
+                }
+                Log.e(TAG, "Unable to persist reading activity", last)
+                if (warned.compareAndSet(false, true)) withContext(Dispatchers.Main) {
+                    Toast.makeText(app, "No se pudo guardar parte del historial de lectura.",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+}

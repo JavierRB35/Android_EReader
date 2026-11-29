@@ -109,3 +109,7 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 
 ## #172 — Persistencia de actividad lectora
 Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento estable y original por SHA-256 independiente del UUID local. Reintento idéntico no duplica, colisión revierte lote; intervalos semiabiertos. Pruebas permanentes: ReadingTimeAnalyticsTest (núcleo, primer HEAD e6ae0bb5 validado por CI) y ReadingActivityStorageDeviceTest (fixture v7 versionado, catálogo/posición preservados, reapertura, idempotencia y rollback, incluida en startup smoke). Nuevo HEAD pendiente de CI; captura, sincronización/backup, APK y aceptación física pendientes. No declarar historial disponible todavía.
+
+
+## #172 — Captura de actividad EPUB/MOBI
+Room v8 generado por KSP en artefacto 15316375494; CI 6d1e6b25 4/4. Contrato de captura: pantalla lectora activa y enfocada, carga/selección/diálogos excluidos, escucha solo durante callbacks TTS, reloj monotónico, límite de inactividad y hueco máximo, pausa/cierre sin cambiar posición. ReadingCaptureSessionTest (JVM); EpubReaderLaunchTest.automaticHistoryPersistsOnClosingVisibleEpubWithoutPositionChange; MobiReadingJourneyDeviceTest.automaticHistoryPersistsOnClosingVisibleMobi. Nuevo HEAD pendiente. No certificar exactitud de atención, sincronización ni prueba física.

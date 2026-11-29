@@ -135,6 +135,32 @@ class MobiReadingJourneyDeviceTest {
                 .any { text.getSpanStart(it) <= start && text.getSpanEnd(it) >= end }
     }
 
+    @Test fun automaticHistoryPersistsOnClosingVisibleMobi() {
+        val id = UUID.randomUUID().toString()
+        val hash = id.replace("-", "") + UUID.randomUUID().toString().replace("-", "")
+        val file = fixture("Historial MOBI")
+        runBlocking {
+            database.bookDao().insert(BookEntity(id = id, title = "Historial MOBI", authors = null,
+                format = BookFormat.MOBI, fileName = file.name, localPath = file.absolutePath,
+                contentHash = hash, sizeBytes = file.length(), addedAt = System.currentTimeMillis()))
+        }
+        var reader: MobiReaderActivity? = null
+        try {
+            val opened = open(id)
+            reader = opened
+            waitUntil("MOBI must be focused") { opened.hasWindowFocus() }
+            instrumentation.runOnMainSync { opened.onUserInteraction() }
+            Thread.sleep(400)
+            finish(opened)
+            waitUntil("Visible MOBI activity must persist") {
+                runBlocking { database.readingActivityDao().forBook(hash).any { it.modality == "VISUAL_ESTIMATED" } }
+            }
+        } finally {
+            reader?.let { if (!it.isFinishing) finish(it) }
+            file.delete()
+        }
+    }
+
     @Test fun adjustsFontRepeatedlyWithoutReopeningMenu() {
         val id = UUID.randomUUID().toString()
         val file = fixture("Tamaño de lectura")
