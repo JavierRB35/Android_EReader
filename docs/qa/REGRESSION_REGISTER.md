@@ -83,6 +83,13 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 ## #150 — búsqueda inteligente de biblioteca
 - LibrarySearchTest: acentos, palabras reordenadas, prefijos, erratas, argumento, nombre original, relevancia, sugerencias, filtros combinados, disponibilidad, identidad y 1500 registros sintéticos. LibraryHomeUxDeviceTest.searchProjectionIncludesRelationsAndChangesWithoutOriginals: consulta Room real, relaciones, argumento actualizado y búsqueda remota sin descargar. Preservar tests de selección, navegación y sincronización. CI pendiente; física: buscar con/sin tildes, error, filtros combinados, selección y rotación, medir latencia con catálogo real sin conexión.
 
+## #152 — cuaderno de conocimiento
+- Pestañas de ancho natural desplazables, separación de notas vinculadas, fragmentos, marcadores e ideas independientes. Regresión JVM: KnowledgeBookIndexTest.distinguishesBookmarksFromNotesAndFragments. Implementado en rama WIP; CI, pruebas de UI y aceptación física pendientes. No alterar anotaciones almacenadas.
+
+- #152 incremento 3: KnowledgeBookIndexTest.ordersNotesDeterministicallyWithoutChangingIdentity; AnnotationEditorDeviceTest.newNotebookNoteSavesAndCanBeEdited verifica ficha con origen/reflexión antes de edición real Room. CI pendiente. Borrado de marcas independientes y posición al abrir origen siguen pendientes; no declarar corregidos.
+
+- #152 incremento 4: KnowledgeExportTest.selectedExportNeverIncludesUnselectedNotes y markdownAndTextPreserveOriginalAndReflectionSeparately, AnnotationEditorDeviceTest.newNotebookNoteSavesAndCanBeEdited ampliada con pulsación larga, contador, opciones de formato y cancelación. CI pendiente; no acreditar escritura SAF física. Head anterior a3833973 4/4 verde.
+
 ## #155 — metadatos genéricos «epub»/«Desktop» en la migración (27/11/2026)
 - Causa raíz acreditada: `tools/calibre-migrator/migrator.py` en modo carpeta sin metadata.db usaba `folder.name` como título y `folder.parent.name` como autor para TODOS los archivos; nunca leía el OPF interno por archivo. 483/483 registros del ZIP real lo reproducen.
 - Migrador: jerarquía por campo catálogo/OPF externo inequívoco → interno EPUB/MOBI (EXTH) → nombre de archivo; portadas (EPUB2/3, EXTH 201/202, cover.jpg externa) como miniatura JPEG ≤512 KiB sin tocar originales; sinopsis y etiquetas al manifiesto; idioma/editorial/fecha/ISBN/serie en bookExtendedMetadata e informe «No representados»; elección de formato por registro bibliográfico (varios libros por carpeta migran todos). Informe ampliado y resumen por origen. Pruebas: test_migrator (14), incluida carpeta plana idéntica al incidente, MOBI con/sin EXTH, OPF externo multi-formato, OPF ajeno rechazado, PNG con/sin Pillow, db autoritativo con huecos.
