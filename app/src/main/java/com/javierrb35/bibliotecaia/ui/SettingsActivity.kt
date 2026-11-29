@@ -501,6 +501,93 @@ class SettingsActivity : AppCompatActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? -> if (uri != null) confirmLegacyRestore(uri) }
 
+    // #142: exceptional one-time import, independent of the normal AI queue.
+    private var catalogPatchButton: MaterialButton? = null
+    private val catalogPatchPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) previewCatalogPatch(uri)
+    }
+
+    private fun catalogPatchPrefs() =
+        getSharedPreferences("exceptional_catalog_patch_v1", android.content.Context.MODE_PRIVATE)
+
+    private fun previewCatalogPatch(uri: Uri) {
+        val app = applicationContext
+        val connection = SharedLibrary.uri(app)
+        if (connection == null || !SharedLibrary.namedFolderMode(app)) {
+            Toast.makeText(this, "Vincula primero la biblioteca compartida.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val progress = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Comprobando catalogación")
+            .setMessage("Leyendo el archivo y reconciliando los metadatos actuales.")
+            .setCancelable(false).show()
+        lifecycleScope.launch {
+            try {
+                val (records, preview) = withContext(Dispatchers.IO) {
+                    val records = contentResolver.openInputStream(uri)?.use {
+                        com.javierrb35.bibliotecaia.catalog.OneOffCatalogPatch.read(it)
+                    } ?: error("No se puede leer el JSON.")
+                    check(SharedLibrary.uri(app) == connection) { "La biblioteca ha cambiado." }
+                    check(SharedLibrary.refreshCatalogue(app, db).errors.isEmpty()) {
+                        "No se ha podido comprobar la biblioteca compartida. No se importará nada."
+                    }
+                    check(SharedLibrary.uri(app) == connection) { "La biblioteca ha cambiado." }
+                    records to com.javierrb35.bibliotecaia.catalog.OneOffCatalogPatch.preview(db, records)
+                }
+                progress.dismiss()
+                val dialog = androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Importación excepcional de catalogación")
+                    .setMessage(preview.summary + "\n\nSolo se completarán campos ausentes. Los argumentos nuevos son preliminares. No se modificarán originales ni datos de lectura.")
+                    .setNegativeButton(android.R.string.cancel, null)
+                if (preview.entries.isNotEmpty()) dialog.setPositiveButton("Aplicar una vez") { _, _ ->
+                    val applying = androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("Aplicando catalogación")
+                        .setMessage("Comprobando de nuevo y guardando los metadatos.")
+                        .setCancelable(false).show()
+                    lifecycleScope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                check(SharedLibrary.uri(app) == connection) { "La biblioteca ha cambiado." }
+                                check(SharedLibrary.refreshCatalogue(app, db).errors.isEmpty()) {
+                                    "La biblioteca no está disponible. No se importará nada."
+                                }
+                                check(SharedLibrary.uri(app) == connection) { "La biblioteca ha cambiado." }
+                                withContext(kotlinx.coroutines.NonCancellable) {
+                                    val report = com.javierrb35.bibliotecaia.catalog.OneOffCatalogPatch.apply(db, records, preview)
+                                    catalogPatchPrefs().edit().putBoolean("applied", true).apply()
+                                    val queued = runCatching { SharedLibrary.schedule(app, immediate = true) }.isSuccess
+                                    report to queued
+                                }
+                            }
+                            catalogPatchButton?.visibility = View.GONE
+                            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                                .setTitle("Catalogación incorporada")
+                                .setMessage(result.first.summary + if (result.second)
+                                    "\n\nSincronización solicitada. Comprueba el otro dispositivo."
+                                    else "\n\nDatos guardados localmente. Sincroniza la biblioteca desde Ajustes.")
+                                .setPositiveButton("Entendido", null).show()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                                .setTitle("No se ha aplicado la importación")
+                                .setMessage(e.message ?: "No se pudo validar el archivo.")
+                                .setPositiveButton("Entendido", null).show()
+                        } finally { applying.dismiss() }
+                    }
+                }
+                dialog.show()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Archivo no importado")
+                    .setMessage(e.message ?: "No se pudo comprobar el JSON.")
+                    .setPositiveButton("Entendido", null).show()
+            } finally { progress.dismiss() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupWizard = StorageSetupWizard(this, db, recoverBackup = { recoverPreviousBackup() }) { refreshUnifiedStatus() }
@@ -562,6 +649,11 @@ class SettingsActivity : AppCompatActivity() {
         }
         aiCard.addView(autoCatalog, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         hint(aiCard, getString(R.string.settings_auto_catalog_hint))
+        if (!catalogPatchPrefs().getBoolean("applied", false)) {
+            catalogPatchButton = action(aiCard, "Importar catalogación excepcional (JSON)") {
+                catalogPatchPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            }
+        }
         refreshAiStatus()
 
         section(layout, getString(R.string.settings_updates))
