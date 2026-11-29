@@ -105,3 +105,7 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 ## #142 — importación excepcional ChatGPT
 - `ClassificationSyncDeviceTest.exceptionalPatchPreservesExistingDataAndSynchronizesOnce` y `exceptionalPatchRejectsStalePreviewAndMarksDraftForReview`: comprobación de identidad, bajas, datos manuales, repetición, conflicto de vista previa, revisión explícita, versión del JSON y propagación por SHA-256. Pruebas escritas; ejecución CI pendiente.
 - Física: importar JSON privado desde Ajustes, comprobar recuentos, argumentos/etiquetas y ausencia de alteraciones de lectura; abrir segundo dispositivo y confirmar sincronización. La opción desaparece en la instalación tras aplicación; retirar de futuras versiones tras aceptar.
+
+
+## #172 — Persistencia de actividad lectora
+Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento estable y original por SHA-256 independiente del UUID local. Reintento idéntico no duplica, colisión revierte lote; intervalos semiabiertos. Pruebas permanentes: ReadingTimeAnalyticsTest (núcleo, primer HEAD e6ae0bb5 validado por CI) y ReadingActivityStorageDeviceTest (fixture v7 versionado, catálogo/posición preservados, reapertura, idempotencia y rollback, incluida en startup smoke). Nuevo HEAD pendiente de CI; captura, sincronización/backup, APK y aceptación física pendientes. No declarar historial disponible todavía.

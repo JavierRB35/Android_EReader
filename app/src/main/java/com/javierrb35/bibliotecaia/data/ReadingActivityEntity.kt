@@ -1,0 +1,72 @@
+package com.javierrb35.bibliotecaia.data
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Transaction
+import com.javierrb35.bibliotecaia.analytics.ReadingInterval
+import java.time.ZoneId
+
+/**
+ * Immutable local activity events. No FK to books: removing a local copy or
+ * changing its local UUID must not destroy reading history.
+ * A session groups events but event IDs are independent and stable on replay.
+ */
+@Entity(
+    tableName = "reading_activity",
+    indices = [Index(value = ["bookHash"]), Index(value = ["sessionId"]),
+        Index(value = ["startMs", "endMs"])]
+)
+data class ReadingActivityEntity(
+    @PrimaryKey val id: String,
+    val sessionId: String,
+    val bookHash: String,
+    val deviceKey: String,
+    val startMs: Long,
+    val endMs: Long,
+    val zoneId: String,
+    val modality: String
+) {
+    fun validate() {
+        require(id.isNotBlank() && sessionId.isNotBlank() && deviceKey.isNotBlank())
+        require(bookHash.matches(Regex("[0-9a-f]{64}")))
+        require(startMs >= 0 && endMs > startMs)
+        ZoneId.of(zoneId)
+        require(modality in setOf("VISUAL_ESTIMATED", "LISTENING", "ANNOTATION", "NAVIGATION", "AI", "MANUAL"))
+    }
+
+    fun interval(): ReadingInterval = ReadingInterval(id, bookHash, deviceKey, startMs, endMs)
+}
+
+@Dao
+abstract class ReadingActivityDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun insertIgnoringDuplicate(event: ReadingActivityEntity): Long
+
+    @Query("SELECT * FROM reading_activity WHERE id = :id")
+    abstract suspend fun find(id: String): ReadingActivityEntity?
+
+    @Query("SELECT * FROM reading_activity WHERE startMs < :untilMs AND endMs > :fromMs ORDER BY startMs, id")
+    abstract suspend fun between(fromMs: Long, untilMs: Long): List<ReadingActivityEntity>
+
+    @Query("SELECT * FROM reading_activity WHERE bookHash = :bookHash ORDER BY startMs, id")
+    abstract suspend fun forBook(bookHash: String): List<ReadingActivityEntity>
+
+    /**
+     * Atomic replay: repeated identical events are harmless. A conflicting ID
+     * fails the entire batch without replacing the earlier event or losing it.
+     */
+    @Transaction
+    open suspend fun record(events: List<ReadingActivityEntity>) {
+        events.forEach { event ->
+            event.validate()
+            if (insertIgnoringDuplicate(event) == -1L) {
+                check(find(event.id) == event) { "Conflicting reading event ID" }
+            }
+        }
+    }
+}

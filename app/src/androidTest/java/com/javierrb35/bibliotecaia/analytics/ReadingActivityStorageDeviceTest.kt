@@ -1,0 +1,97 @@
+package com.javierrb35.bibliotecaia.analytics
+
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.javierrb35.bibliotecaia.data.AppDatabase
+import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class ReadingActivityStorageDeviceTest {
+    private val hash = "a".repeat(64)
+    private fun event(id: String = "event-1", start: Long = 1000, end: Long = 2000) =
+        ReadingActivityEntity(id, "session-1", hash, "device-1", start, end,
+            "Europe/Madrid", "VISUAL_ESTIMATED")
+
+    @Test fun v7MigrationPreservesCataloguePositionAndHistorySurvivesReopen() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        val name = "analytics-migration-${UUID.randomUUID()}.db"
+        val file = app.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        try {
+            // Recreate the exact committed v7 schema, not a downgraded v8 database.
+            val schema = instrumentation.context.assets
+                .open("com.javierrb35.bibliotecaia.data.AppDatabase/7.json")
+                .bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+                val entities = schema.getJSONArray("entities")
+                for (i in 0 until entities.length()) {
+                    val table = entities.getJSONObject(i)
+                    val tableName = table.getString("tableName")
+                    sql.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", tableName))
+                    val indices = table.getJSONArray("indices")
+                    for (j in 0 until indices.length()) {
+                        sql.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", tableName))
+                    }
+                }
+                val setup = schema.getJSONArray("setupQueries")
+                for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
+                sql.execSQL("INSERT INTO books (id,title,format,fileName,localPath,contentHash,sizeBytes,addedAt,readingStatus,favorite,progress) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    arrayOf<Any>("book-local-id", "Libro de prueba", "EPUB", "book.epub", "", hash, 1, 1, "READING", 0, 0.5))
+                sql.execSQL("INSERT INTO reading_positions (bookId,locator,progress,updatedAt) VALUES (?,?,?,?)",
+                    arrayOf<Any>("book-local-id", "locator-original", 0.5, 123))
+                sql.version = 7
+            }
+            fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
+                .addMigrations(AppDatabase.MIGRATION_7_8).build()
+            open().use { db ->
+                assertEquals("Libro de prueba", db.bookDao().findById("book-local-id")?.title)
+                db.openHelper.readableDatabase.query("SELECT locator FROM reading_positions WHERE bookId='book-local-id'").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("locator-original", it.getString(0))
+                }
+                val dao = db.readingActivityDao()
+                assertTrue(dao.forBook(hash).isEmpty())
+                dao.record(listOf(event(), event()))
+                assertEquals(listOf(event()), dao.forBook(hash))
+                // History does not require a live local catalogue UUID.
+                dao.record(listOf(event("other").copy(bookHash = "b".repeat(64))))
+                assertEquals(1, dao.forBook("b".repeat(64)).size)
+            }
+            open().use { db ->
+                assertEquals(listOf(event()), db.readingActivityDao().forBook(hash))
+                assertEquals(8, db.openHelper.readableDatabase.version)
+            }
+        } finally {
+            app.deleteDatabase(name)
+        }
+    }
+
+    @Test fun replayAndConflictingBatchAreAtomicAndRangeIsHalfOpen() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().use { db ->
+            val dao = db.readingActivityDao()
+            val first = event()
+            dao.record(listOf(first, first))
+            try {
+                dao.record(listOf(event("new", 2000, 3000), first.copy(endMs = 2500)))
+                fail("Conflicting stable ID must be rejected")
+            } catch (_: IllegalStateException) {
+                // Entire transaction must roll back.
+            }
+            assertNull(dao.find("new"))
+            assertEquals(first, dao.find(first.id))
+            assertEquals(listOf(first), dao.between(1500, 2000))
+            assertTrue(dao.between(2000, 3000).isEmpty())
+            assertTrue(dao.between(0, 1000).isEmpty())
+        }
+    }
+}
