@@ -12,7 +12,17 @@
 - Cuarto incremento: cuadrícula 2:3 con cap 172dp, ajuste MOBI en el mismo bloque, protección EPUB de ancla pendiente, icono vectorial Ajustes y pruebas visuales de fuentes/cubiertas/paleta. CI de aa69f8f: 3 éxitos, 1 fallo de descarga HTTP 429 Maven y 4 cancelados por nuevo HEAD. No certificar CI nuevo hasta completarlo. Se difieren animaciones adicionales sin medición y se coordinan zonas #153/#164.
 - Pruebas permanentes: EpubReaderLaunchTest y MobiReadingJourneyDeviceTest amplían el recorrido de tamaño repetido. Gates y prueba física pendientes; no fusionar WIP. Resto del alcance aprobado en docs/ui-ux/refinamiento-aprobado-20261128.md; continuar por incrementos sin duplicar #156 ni #164.
 
+## #166 — Ampliación bidireccional de biblioteca (29/11/2026)
+- Rama fix/library-scroll-bidirectional-20261129, desde main bd18f241 (#164 integrado). El listener anterior ocultaba controles después de 24dp al bajar y los reabría al subir, cambiando el origen de RecyclerView durante el gesto. Ahora el primer arrastre vertical de cualquier signo amplía antes de desplazar; cancela el flujo antiguo y reanuda el mismo dedo tras layout con coordenadas/velocidad nuevas. Botón explícito recupera controles; selección, pulsaciones y long press conservados. Sin cambios de catálogo, adaptador, Drive ni dependencias.
+- Prueba permanente LibraryHomeUxDeviceTest.verticalDragExpandsBothWaysWithoutMovingTheFirstBookDuringResize (startup smoke): ambos sentidos, límite superior, ancla, continuidad y ausencia de clic accidental. Gates, APK y aceptación física pendientes. #153/#154 conservan sus ramas.
+
+
 **Última actualización:** 2026-11-28 — Catalogación automática #142: argumento visible en la ficha, clasificación por lotes con IA y sincronización del estado por SHA-256.
+
+## Biblioteca compacta y clasificación asíncrona — 28/11/2026
+- Rama feat/compact-library-async-classification-20261128: tres modos persistentes (cuadrícula, tarjetas y renglones con carátula), cabecera compactada con búsqueda y acciones recuperables por botón o desplazamiento; progreso de catálogo en una línea. Conserva selección múltiple y carga de carátulas existente.
+- Clasificación individual reutiliza WorkManager; envío independiente del ciclo de vida de la ficha y exclusión mutua en encolado. Observación por etiqueta al regresar. No altera Room, Drive, claves ni reglas del motor.
+- Pruebas permanentes LibraryViewModeTest, LibraryHomeUxDeviceTest y AutoCatalogEngineTest (cancelación del observador). CI, integración, APK y comprobación física pendientes; entorno actual sin acceso a clon Git ni SDK, no se acredita build local.
 
 ## #162 — clasificación IA desde ficha (28/11/2026)
 - Rama feat/single-book-classification-162. Botón «Clasificar con IA» al lado de categorías, reutiliza AutoCatalogQueue y AutoCatalogEngine; petición explícita individual admite reprocesar y añadir género conservando asignaciones anteriores, evita leer original si ya hay argumento; no cambia sincronización, Room ni archivos. Estado de progreso y recarga al terminar. Sin clave abre configuración existente.

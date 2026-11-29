@@ -22,6 +22,9 @@ Causa de código: showNativeChapter revelaba la superficie antes del Runnable de
 ## #162 — clasificación individual IA
 Botón al lado de categorías, misma cola y motor #142; petición individual explícita, con argumento existente evita leer/descargar original, puede añadir categorías sin borrar anteriores ni duplicar; no cambia etiquetas manuales ni argumento; resultados dudosos no añaden asignaciones. Pruebas AutoCatalogEngineTest (modo explícito, compatibilidad de cola) incluida en startup smoke y BookDetailOrganizationDeviceTest (visibilidad/compactación). CI y aceptación física IA real pendientes.
 
+## Biblioteca compacta y clasificación individual en segundo plano (28/11/2026)
+LibraryViewModeTest (migración y ciclo de tres vistas), LibraryHomeUxDeviceTest (selección/reciclaje en tres vistas, ocultar/mostrar controles) y AutoCatalogEngineTest.explicitSubmissionSurvivesCancelledScreenWaiter (la entrega a WorkManager sobrevive a cancelación de la espera UI). Sin modificar modelo de datos ni contrato del motor. Gates y prueba física pendientes.
+
 ## Cierre de incidencias
 
 Registrar PR, SHA exacto, links de Actions, versión publicada y resultado de prueba física si aplica. Reabrir si el síntoma reaparece; reproducir primero y reforzar el test. No declarar verificado Drive real por un emulador con proveedor simulado.
@@ -87,5 +90,5 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 - Pruebas permanentes: MetadataReconciliationTest (JVM), CompleteBackupArchiveTest (portadas declaradas/ajenas/duplicadas/oversize/legado) y MetadataMigrationJourneyTest (instrumentado: ZIP migrador repara sin duplicados, conserva edición/posición/sinopsis del usuario, publica portadas, reimportación idempotente; reparación desde originales con convergencia A/B). CI pendiente de acreditar; prueba física en dos dispositivos con la biblioteca real pendiente hasta aceptación del propietario.
 
 | #154 — tamaño de letra y coherencia editorial | Los menús setItems cerraban cada toque; conservar preferencias, posición y anotaciones; mismo índice de tema para EPUB/MOBI; OLED puro | EpubReaderLaunchTest y MobiReadingJourneyDeviceTest: cambios consecutivos de tamaño sin reabrir; mantener pruebas de apertura/posición y gestos | Implementado en #154; CI y aceptación física pendientes. |
-
-- #154: EditorialVisualDeviceTest (fuentes/licencias, relación de portada, fitCenter y temas), startup smoke; MOBI prueba conservación de ancla y bloque en cambios repetidos. Gates del nuevo HEAD pendientes. 
+| #154 — fuentes/licencias editoriales | Fuentes propias verificadas con OFL incluido; relación de portada y ajuste visual en tarjetas | EditorialVisualDeviceTest (fuentes/licencias, relación de portada, fitCenter y temas), startup smoke | Implementado en #154; CI y aceptación física pendientes |
+| #166 — ampliación de catálogo durante scroll | Ampliar antes de consumir desplazamiento vertical de cualquier signo; cancelar coordenadas anteriores al cambio de altura y continuar el mismo gesto sin salto; mantener control manual y selección | LibraryHomeUxDeviceTest.verticalDragExpandsBothWaysWithoutMovingTheFirstBookDuringResize (startup smoke), prueba física en tres vistas/local/completa | Implementado; CI y dispositivo físico pendientes |
