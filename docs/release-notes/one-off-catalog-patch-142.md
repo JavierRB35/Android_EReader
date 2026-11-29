@@ -1,0 +1,2 @@
+- Importación excepcional de la catalogación de ChatGPT desde Ajustes, con vista previa, preservación de datos existentes y sincronización habitual.
+- Los argumentos preliminares se identifican como pendientes de revisión. No consume cuotas de IA.
