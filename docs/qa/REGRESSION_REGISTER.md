@@ -113,3 +113,7 @@ Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento est
 
 ## #172 — Captura de actividad EPUB/MOBI
 Room v8 generado por KSP en artefacto 15316375494; CI 6d1e6b25 4/4. Contrato de captura: pantalla lectora activa y enfocada, carga/selección/diálogos excluidos, escucha solo durante callbacks TTS, reloj monotónico, límite de inactividad y hueco máximo, pausa/cierre sin cambiar posición. ReadingCaptureSessionTest (JVM); EpubReaderLaunchTest.automaticHistoryPersistsOnClosingVisibleEpubWithoutPositionChange; MobiReadingJourneyDeviceTest.automaticHistoryPersistsOnClosingVisibleMobi. Nuevo HEAD pendiente. No certificar exactitud de atención, sincronización ni prueba física.
+
+
+## #172 — Reconciliación y copia del historial
+HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; recuento/estructura/integridad validados, unión inmutable y transaccional por evento, historial sin libro conservado. Pruebas ReadingHistoryCodecTest, SharedLibraryJourneyTest.readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent, CompleteBackupRestoreInstrumentedTest.fullZipPreservesActivityWithoutCatalogueAndRestoresAdditively en CI. Nuevo HEAD pendiente. Límites de instantánea y coexistencia con clientes antiguos requieren validación/particionado antes de publicación; SAF físico A/B no acreditado.

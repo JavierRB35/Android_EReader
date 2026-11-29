@@ -11,6 +11,7 @@ internal class ReadingCaptureSession(
     private val id: () -> String = { UUID.randomUUID().toString() }
 ) {
     private var sessionId = id()
+    private var eventSequence = 0L
     private var clock: ReadingActivityClock? = null
     private var modality: String? = null
     private var zone = ""
@@ -40,10 +41,12 @@ internal class ReadingCaptureSession(
     fun end(elapsed: Long, wall: Long, zoneId: String) {
         update(null, elapsed, wall, zoneId)
         sessionId = id()
+        eventSequence = 0L
     }
 
     private fun record(interval: Pair<Long, Long>) {
-        emit(ReadingActivityEntity(id(), sessionId, bookHash, deviceKey, interval.first,
+        // Stable per-session sequence compresses well and remains unique across devices.
+        emit(ReadingActivityEntity(sessionId + ":" + (++eventSequence), sessionId, bookHash, deviceKey, interval.first,
             interval.second, zone, checkNotNull(modality)))
     }
 }

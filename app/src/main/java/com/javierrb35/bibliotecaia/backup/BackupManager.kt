@@ -39,6 +39,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                 synopses = db.synopsisDao().all(),
                 deletedBooks = dao.deletedBooksAll(),
                 classifications = db.classificationDao().all(),
+                readingActivity = db.readingActivityDao().all(),
             )
         }
         return BackupCodec.toJson(snapshot, appVersion, exportedAt)
@@ -221,6 +222,10 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                     positionsUpdated++
                 }
             }
+
+            // Immutable activity survives removal of a book or a local UUID change.
+            // A collision rolls back the entire restore, including metadata.
+            db.readingActivityDao().record(snapshot.readingActivity)
 
             RestoreReport(
                 booksRestored = booksRestored,

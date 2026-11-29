@@ -54,6 +54,43 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "history-sync-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val hash = "c".repeat(64)
+        val first = ReadingActivityEntity("event-a", "session-a", hash, "a", 1000, 3000,
+            "Europe/Madrid", "VISUAL_ESTIMATED")
+        val second = ReadingActivityEntity("event-b", "session-b", hash, "b", 2000, 4000,
+            "Europe/Madrid", "VISUAL_ESTIMATED")
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            // Both devices have offline activity before either publishes.
+            // No catalogue row: history must survive even a removed book.
+            a.readingActivityDao().record(listOf(first))
+            b.readingActivityDao().record(listOf(second))
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            val expected = setOf(first, second)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals(expected, b.readingActivityDao().all().toSet())
+            assertEquals(3000L, com.javierrb35.bibliotecaia.analytics.ReadingTimeAnalytics.totalMs(
+                a.readingActivityDao().all().map { it.interval() }, 0, 5000))
+            val previous = store.list().map { it.name }.toSet()
+            repeat(3) {
+                assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+                assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            }
+            assertEquals(previous, store.list().map { it.name }.toSet())
+            assertTrue(previous.all { it.startsWith("bia-state-") })
+            assertTrue(previous.size <= 6)
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun largeNamedCatalogueReusesInventoryAndAuditsEachOriginalOnce() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "setup-progress-" + UUID.randomUUID()).apply { mkdirs() }

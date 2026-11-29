@@ -18,6 +18,28 @@ import java.security.MessageDigest
 /** Actual SQLite transaction and a portable ZIP with a real local original. */
 @RunWith(AndroidJUnit4::class)
 class CompleteBackupRestoreInstrumentedTest {
+    @Test fun fullZipPreservesActivityWithoutCatalogueAndRestoresAdditively() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(ctx.cacheDir, "history-backup-" + System.nanoTime()).apply { mkdirs() }
+        val a = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        try {
+            val first = com.javierrb35.bibliotecaia.data.ReadingActivityEntity("first", "session",
+                "a".repeat(64), "device-a", 1000, 2000, "Europe/Madrid", "VISUAL_ESTIMATED")
+            val second = first.copy(id = "second", deviceKey = "device-b", startMs = 3000, endMs = 4000)
+            a.readingActivityDao().record(listOf(first))
+            b.readingActivityDao().record(listOf(second))
+            val json = BackupManager(a, "test").exportJson(0)
+            val zip = File(dir, "history.zip")
+            zip.outputStream().use { CompleteBackupArchive.write(it, json, emptyList()) }
+            val stage = File(dir, "stage").apply { mkdirs() }
+            val read = zip.inputStream().use { CompleteBackupArchive.read(it, stage) }
+            repeat(2) { BackupManager(b, "test").restoreJson(read.json) }
+            assertEquals(setOf(first, second), b.readingActivityDao().all().toSet())
+            assertTrue(b.backupDao().booksAll().isEmpty())
+        } finally { a.close(); b.close(); dir.deleteRecursively() }
+    }
+
     @Test fun fullZipRestoresPhysicalBookAndMarksToExistingHashIdentity() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(ctx.cacheDir, "complete-device-" + System.nanoTime())

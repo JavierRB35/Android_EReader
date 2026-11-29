@@ -72,7 +72,18 @@ class CompleteBackupManager(
                 val previous = if (replaceExisting) recoveryFile.inputStream().use {
                     CompleteBackupArchive.read(it, stage, missing)
                 } else null
-                val priorMetadata = previous?.let { BackupCodec.fromJson(it.json).books }.orEmpty()
+                val priorSnapshot = previous?.let { BackupCodec.fromJson(it.json) }
+                val priorMetadata = priorSnapshot?.books.orEmpty()
+                // Never replace the last verified ZIP with a history subset, even
+                // if the device has just been restored or was offline for weeks.
+                val backupSnapshot = BackupCodec.fromJson(json)
+                val history = ReadingHistoryCodec.union(backupSnapshot.readingActivity,
+                    priorSnapshot?.readingActivity.orEmpty())
+                val mergedJson = if (history == backupSnapshot.readingActivity) json else {
+                    database.readingActivityDao().record(history)
+                    BackupCodec.toJson(backupSnapshot.copy(readingActivity = history), appVersion,
+                        org.json.JSONObject(json).getJSONObject("manifest").getLong("exportedAt"))
+                }
                 val priorBooks = priorMetadata.filter { it.contentHash !in previous?.missingHashes.orEmpty() }
                 require(priorMetadata.all { prior -> books.any { it.contentHash == prior.contentHash } }) {
                     "Hay libros centrales que aún no están en este catálogo. Abre Biblioteca completa antes de guardar."
@@ -108,8 +119,8 @@ class CompleteBackupManager(
                     }
                 }
                 val bytes = archive.outputStream().use { output ->
-                    val backupJson = if (unavailable.isEmpty()) json else
-                        CompleteBackupArchive.withMissingOriginals(json, unavailable.map { it.contentHash }.toSet())
+                    val backupJson = if (unavailable.isEmpty()) mergedJson else
+                        CompleteBackupArchive.withMissingOriginals(mergedJson, unavailable.map { it.contentHash }.toSet())
                     CompleteBackupArchive.write(output, backupJson, sources)
                 }
                 if (replaceExisting) {

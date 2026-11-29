@@ -14,6 +14,9 @@ import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +37,8 @@ internal class ReaderActivityCapture(
     private val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
     private var resumed = false
     private var capture: ReadingCaptureSession? = null
+    private var writeTail: Job? = null
+    private var changedSincePause = false
     private val heartbeat = object : Runnable {
         override fun run() {
             if (!resumed) return
@@ -48,7 +53,10 @@ internal class ReaderActivityCapture(
         if (capture != null || !bookHash.matches(Regex("[0-9a-f]{64}"))) return
         try {
             val device = ReadingPositionSafSync.deviceId(app)
-            capture = ReadingCaptureSession(bookHash, device, { enqueue(app, it) })
+            capture = ReadingCaptureSession(bookHash, device, { event ->
+                writeTail = enqueue(app, event, writeTail)
+                changedSincePause = true
+            })
             stateChanged()
         } catch (failure: Exception) {
             Log.e(TAG, "Unable to initialize reading history", failure)
@@ -68,6 +76,16 @@ internal class ReaderActivityCapture(
         resumed = false
         handler.removeCallbacks(heartbeat)
         capture?.end(SystemClock.elapsedRealtime(), System.currentTimeMillis(), ZoneId.systemDefault().id)
+        if (changedSincePause) {
+            changedSincePause = false
+            val tail = writeTail
+            // Only schedule after all sampled rows have been committed. Reuse
+            // unique WorkManager/periodic retry; never schedule per heartbeat.
+            writes.launch {
+                tail?.join()
+                SharedLibrary.schedule(app)
+            }
+        }
     }
 
     fun stateChanged() = refresh()
@@ -86,13 +104,16 @@ internal class ReaderActivityCapture(
         private val warned = AtomicBoolean(false)
 
         /** Activity destruction must not cancel an already sampled interval. */
-        private fun enqueue(app: Context, event: ReadingActivityEntity) {
+        private fun enqueue(app: Context, event: ReadingActivityEntity, previous: Job?): Job =
             writes.launch {
+                previous?.join()
                 var last: Exception? = null
                 repeat(3) { attempt ->
                     try {
                         AppDatabase.get(app).readingActivityDao().record(listOf(event))
                         return@launch
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (failure: Exception) {
                         last = failure
                         if (attempt < 2) delay(250L * (attempt + 1))
@@ -104,6 +125,5 @@ internal class ReaderActivityCapture(
                         Toast.LENGTH_LONG).show()
                 }
             }
-        }
     }
 }

@@ -47,6 +47,9 @@ abstract class ReadingActivityDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun insertIgnoringDuplicate(event: ReadingActivityEntity): Long
 
+    @Query("SELECT * FROM reading_activity ORDER BY sessionId, startMs, id")
+    abstract suspend fun all(): List<ReadingActivityEntity>
+
     @Query("SELECT * FROM reading_activity WHERE id = :id")
     abstract suspend fun find(id: String): ReadingActivityEntity?
 

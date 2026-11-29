@@ -12,6 +12,7 @@ import com.javierrb35.bibliotecaia.data.BookTagCrossRef
 import com.javierrb35.bibliotecaia.data.CategoryEntity
 import com.javierrb35.bibliotecaia.data.CollectionBookCrossRef
 import com.javierrb35.bibliotecaia.data.CollectionEntity
+import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
 import com.javierrb35.bibliotecaia.data.ReadingPositionEntity
 import com.javierrb35.bibliotecaia.data.ReadingStatus
 import com.javierrb35.bibliotecaia.data.TagEntity
@@ -34,6 +35,7 @@ data class LibrarySnapshot(
     val deletedBooks: List<DeletedBookEntity> = emptyList(),
     /** Estado de catalogación automática (#142). Sección opcional del formato v2. */
     val classifications: List<BookClassificationEntity> = emptyList(),
+    val readingActivity: List<ReadingActivityEntity> = emptyList(),
 )
 
 object BackupCodec {
@@ -77,6 +79,11 @@ object BackupCodec {
                 put(JSONObject().put("hash", it.contentHash).put("deletedAt", it.deletedAt))
             }
         })
+        if (snapshot.readingActivity.isNotEmpty()) {
+            val history = ReadingHistoryCodec.union(snapshot.readingActivity)
+            root.getJSONObject("manifest").getJSONObject("counts").put("readingActivity", history.size)
+            root.put("readingActivity", ReadingHistoryCodec.encode(history))
+        }
         return root.toString(2)
     }
 
@@ -178,6 +185,10 @@ object BackupCodec {
                 throw IllegalArgumentException("La copia está incompleta (anotaciones declaradas: $expectedAnnotations).")
             }
         }
+        val historyDeclared = counts?.has("readingActivity") == true
+        require(historyDeclared == root.has("readingActivity")) { "La copia contiene historial lector incompleto." }
+        val history = if (historyDeclared) ReadingHistoryCodec.decode(
+            root.getJSONObject("readingActivity"), requireNotNull(counts).getInt("readingActivity")) else emptyList()
         return LibrarySnapshot(
             books = root.optJSONArray("books").mapList { bookFrom(it) },
             categories = root.optJSONArray("categories").mapList { categoryFrom(it) },
@@ -201,6 +212,7 @@ object BackupCodec {
             },
             // Sección opcional del formato v2: las copias antiguas no la incluyen.
             classifications = root.optJSONArray("bookClassifications").mapList { classificationFrom(it) },
+            readingActivity = history,
         )
     }
 
