@@ -61,7 +61,7 @@
             android:layout_height="wrap_content"
             android:minHeight="56dp"
             android:layout_marginTop="2dp"
-            android:layout_marginBottom="7dp"
+            android:layout_marginBottom="2dp"
             android:visibility="gone"
             android:clickable="true"
             android:focusable="true"
@@ -162,13 +162,23 @@
             android:text="Configurar copia y sincronización" android:textAllCaps="false"
             android:visibility="gone" />
 
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCentralLibrary"
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="match_parent"
+            android:layout_width="0dp" android:layout_weight="1" android:minHeight="48dp" android:textSize="12sp" android:letterSpacing="0"
             android:layout_height="wrap_content"
             android:text="@string/central_complete"
             android:textAllCaps="false" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAutoCatalog"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="0dp" android:layout_weight="1" android:minHeight="48dp" android:textSize="12sp" android:letterSpacing="0"
+            android:layout_height="wrap_content"
+            android:text="@string/catalog_auto_action"
+            android:textAllCaps="false" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnMissingOriginals"
@@ -179,15 +189,19 @@
             android:textAllCaps="false"
             android:visibility="gone" />
 
+
+
         </LinearLayout>
 
+        <LinearLayout android:id="@+id/librarySearchControls"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
         <com.google.android.material.textfield.TextInputLayout
             style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:hint="@string/bia_ux_search_hint"
-            app:boxBackgroundColor="@color/bia_surface" app:boxStrokeColor="@color/bia_outline"
-            app:boxCornerRadiusTopStart="18dp" app:boxCornerRadiusTopEnd="18dp"
-            app:boxCornerRadiusBottomStart="18dp" app:boxCornerRadiusBottomEnd="18dp"
+            app:boxBackgroundColor="@color/bia_surface" app:boxStrokeColor="@color/bia_field_stroke"
+            app:boxCornerRadiusTopStart="@dimen/bia_radius_field" app:boxCornerRadiusTopEnd="@dimen/bia_radius_field"
+            app:boxCornerRadiusBottomStart="@dimen/bia_radius_field" app:boxCornerRadiusBottomEnd="@dimen/bia_radius_field"
             app:startIconDrawable="@drawable/ic_premium_search" app:endIconMode="clear_text">
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/txtSearch" android:layout_width="match_parent"
@@ -206,7 +220,7 @@
 
         <HorizontalScrollView android:id="@+id/scrollShelves"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="5dp" android:scrollbars="none">
+            android:layout_marginTop="0dp" android:scrollbars="none">
             <com.google.android.material.chip.ChipGroup android:id="@+id/chipShelves"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 app:singleSelection="true" app:selectionRequired="true" app:singleLine="true"
@@ -226,6 +240,7 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/shelf_abandoned"/>
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
+        </LinearLayout>
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
             android:gravity="center_vertical" android:orientation="horizontal">
@@ -238,6 +253,10 @@
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:minHeight="48dp" android:text="Filtros" android:textAllCaps="false"
                 android:contentDescription="Filtros y ordenación de libros"/>
+            <ImageButton android:id="@+id/btnLibraryControls" android:layout_width="48dp"
+                android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_ux_collapse_controls" android:padding="12dp" android:scaleType="fitCenter"
+                android:contentDescription="@string/library_controls_hide"/>
             <ImageButton android:id="@+id/btnViewMode" android:layout_width="48dp"
                 android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_ux_list" android:padding="12dp" android:scaleType="fitCenter"
@@ -253,6 +272,19 @@
             android:layout_height="wrap_content" android:layout_weight="1"
             android:textColor="@color/bia_text" android:accessibilityLiveRegion="polite"/>
         <com.google.android.material.button.MaterialButton android:id="@+id/btnCancelBookBatch"
+            style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Detener"/>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/autoCatalogProgress" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="horizontal"
+        android:paddingStart="16dp" android:paddingEnd="16dp" android:gravity="center_vertical"
+        android:visibility="gone">
+        <TextView android:id="@+id/txtAutoCatalogProgress" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:maxLines="1" android:ellipsize="end" android:textSize="12sp"
+            android:textColor="@color/bia_text" android:accessibilityLiveRegion="polite"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnCancelAutoCatalog"
             style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content"
             android:layout_height="wrap_content" android:text="Detener"/>
     </LinearLayout>
@@ -281,7 +313,7 @@
                     android:text="@string/bia_ux_clear_filters" android:visibility="gone"/>
             </LinearLayout>
         </ScrollView>
-        <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerBooks"
+        <com.javierrb35.bibliotecaia.ui.LibraryGestureRecyclerView android:id="@+id/recyclerBooks"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:visibility="gone" android:clipToPadding="false" android:paddingBottom="8dp"/>
     </FrameLayout>
@@ -305,6 +337,10 @@
             style="@style/Widget.Material3.Button.TextButton" android:layout_width="0dp"
             android:layout_height="wrap_content" android:minHeight="48dp" android:layout_weight="1"
             android:textAllCaps="false" android:text="Retirar del dispositivo"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnBatchCatalog"
+            style="@style/Widget.Material3.Button.TextButton" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:minHeight="48dp" android:layout_weight="1"
+            android:textAllCaps="false" android:text="@string/catalog_auto_action"/>
     </LinearLayout>
 
     <!-- Normal navigation is restored when selection ends. -->

@@ -61,6 +61,10 @@ class MainActivity : AppCompatActivity() {
     private var queuedBatch: androidx.work.WorkInfo? = null
     private var dismissedBatch: String? = null
     private var batchHistory = emptyList<androidx.work.WorkInfo>()
+    private var catalogSubmitting = false
+    private var queuedCatalog: androidx.work.WorkInfo? = null
+    private var dismissedCatalog: String? = null
+    private var catalogHistory = emptyList<androidx.work.WorkInfo>()
     @Volatile private var cancelBatch = false
     private var batchJob: kotlinx.coroutines.Job? = null
     private var batchAction: LibraryBatchAction? = null
@@ -204,6 +208,18 @@ class MainActivity : AppCompatActivity() {
         }
         applyViewMode(loadViewMode())
         recycler.adapter = adapter
+        findViewById<View>(R.id.btnLibraryControls).setOnClickListener {
+            setLibraryControlsCollapsed(!controlsCollapsed)
+        }
+        // A vertical gesture in either direction expands the catalogue BEFORE
+        // RecyclerView consumes scroll distance. Rebase the same gesture after layout.
+        (recycler as LibraryGestureRecyclerView).onVerticalDragStart = {
+            if (controlsCollapsed || selection.active) false
+            else {
+                setLibraryControlsCollapsed(true)
+                true
+            }
+        }
         findViewById<View>(R.id.btnSelectAllBooks).setOnClickListener {
             if (displayedSearch != currentSearch()) return@setOnClickListener
             selection.toggleAll(visibleBooks.map { it.id })
@@ -218,6 +234,51 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btnBatchSecondary).setOnClickListener {
             if (centralFlow.value.first) confirmBatchDeletion() else confirmBatchRemoval()
+        }
+        findViewById<View>(R.id.btnBatchCatalog).setOnClickListener {
+            val books = selectedBooks()
+            if (books.isNotEmpty()) promptAutoCatalog(books)
+        }
+        findViewById<View>(R.id.btnAutoCatalog).setOnClickListener { promptAutoCatalogAll() }
+        findViewById<View>(R.id.txtAutoCatalogProgress).setOnClickListener {
+            val current = queuedCatalog
+            if (catalogHistory.isNotEmpty() || current != null) {
+                val history = catalogHistory.takeLast(10).asReversed().map { work ->
+                    com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.LABEL + "\n" +
+                        (work.outputData.getString("summary")
+                            ?: "Catalogación interrumpida; vuelve a lanzarla para reanudar.")
+                }
+                val active = if (current != null && !current.state.isFinished)
+                    listOf(findViewById<TextView>(R.id.txtAutoCatalogProgress).text.toString()) else emptyList()
+                val details = (active + history).joinToString("\n\n")
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.catalog_auto_history_title).setMessage(details)
+                    .setPositiveButton("Cerrar", null).show()
+            }
+        }
+        findViewById<View>(R.id.btnCancelAutoCatalog).setOnClickListener {
+            val work = queuedCatalog ?: return@setOnClickListener
+            if (work.state.isFinished) {
+                dismissedCatalog = work.id.toString()
+                getSharedPreferences("auto_catalog_ui", MODE_PRIVATE).edit()
+                    .putString("dismissed", dismissedCatalog).apply()
+                findViewById<View>(R.id.autoCatalogProgress).visibility = View.GONE
+            } else {
+                findViewById<View>(R.id.btnCancelAutoCatalog).isEnabled = false
+                findViewById<TextView>(R.id.txtAutoCatalogProgress).text =
+                    getString(R.string.catalog_auto_stopping)
+                lifecycleScope.launch {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.stop(applicationContext, work.id)
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        findViewById<View>(R.id.btnCancelAutoCatalog).isEnabled = true
+                        Toast.makeText(this@MainActivity, R.string.catalog_auto_stop_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         }
         findViewById<View>(R.id.txtBookBatchProgress).setOnClickListener {
             if (!batchRunning && batchHistory.isNotEmpty()) {
@@ -321,6 +382,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnMissingOriginals).setOnClickListener { showMissingOriginals() }
         observeCatalog()
         observeBatchQueue()
+        observeAutoCatalogQueue()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 com.javierrb35.bibliotecaia.sync.SharedLibrary.changes.collect {
@@ -613,7 +675,17 @@ class MainActivity : AppCompatActivity() {
         val normal = if (active) View.GONE else View.VISIBLE
         val contextual = if (active) View.VISIBLE else View.GONE
         findViewById<View>(R.id.libraryNormalHeader).visibility = normal
-        findViewById<View>(R.id.libraryQuickActions).visibility = normal
+        if (active) {
+            controlsCollapsed = false
+            findViewById<View>(R.id.librarySearchControls).visibility = View.VISIBLE
+            findViewById<ImageButton>(R.id.btnLibraryControls).apply {
+                rotation = 0f
+                contentDescription = getString(R.string.library_controls_hide)
+            }
+        }
+        findViewById<View>(R.id.libraryQuickActions).visibility =
+            if (controlsCollapsed) View.GONE else normal
+        findViewById<View>(R.id.btnLibraryControls).visibility = normal
         findViewById<View>(R.id.mainNavigation).visibility = normal
         findViewById<View>(R.id.bookSelectionBar).visibility = contextual
         findViewById<View>(R.id.bookBatchActions).visibility = contextual
@@ -673,6 +745,112 @@ class MainActivity : AppCompatActivity() {
                         if (active.size > 1) " · ${active.size - 1} en cola" else ""
                     button.text = if (work.tags.contains(LibraryBatchQueue.ACTION + LibraryBatchAction.DELETE.name))
                         "Detener restantes" else "Detener"
+                    button.isEnabled = true
+                }
+            }
+    }
+
+    // ---- Catalogación automática (#142): encolar, observar y reanudar ----
+
+    /** Toda la biblioteca desde la acción rápida de Biblioteca completa. */
+    private fun promptAutoCatalogAll() {
+        if (catalogSubmitting) return
+        lifecycleScope.launch {
+            val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                db.backupDao().booksAll().size
+            }
+            if (count == 0) {
+                Toast.makeText(this@MainActivity, R.string.catalog_auto_empty, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            confirmAutoCatalog(all = true, label = getString(R.string.catalog_auto_all))
+        }
+    }
+
+    private fun promptAutoCatalog(books: List<com.javierrb35.bibliotecaia.data.BookEntity>) {
+        if (books.isEmpty() || catalogSubmitting) return
+        confirmAutoCatalog(all = false,
+            label = getString(R.string.catalog_auto_selection, books.size), books = books)
+    }
+
+    private fun confirmAutoCatalog(
+        all: Boolean,
+        label: String,
+        books: List<com.javierrb35.bibliotecaia.data.BookEntity> = emptyList(),
+    ) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.catalog_auto_title)
+            .setMessage(getString(R.string.catalog_auto_message))
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(label) { _, _ -> startAutoCatalog(all, books) }
+            .show()
+    }
+
+    private fun startAutoCatalog(
+        all: Boolean,
+        books: List<com.javierrb35.bibliotecaia.data.BookEntity>,
+    ) {
+        if (catalogSubmitting) return
+        val app = applicationContext
+        catalogSubmitting = true
+        selection.clear()
+        renderSelection()
+        lifecycleScope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.enqueue(
+                        app, all = all, ids = books.map { it.id })
+                }
+                if (!isDestroyed) Toast.makeText(this@MainActivity,
+                    R.string.catalog_auto_queued, Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (!isDestroyed) Toast.makeText(this@MainActivity,
+                    e.message ?: getString(R.string.catalog_auto_enqueue_failed), Toast.LENGTH_LONG).show()
+            } finally { catalogSubmitting = false }
+        }
+    }
+
+    /** Progreso persistente de la catalogación: igual patrón que la cola de lotes. */
+    private fun observeAutoCatalogQueue() {
+        dismissedCatalog = getSharedPreferences("auto_catalog_ui", MODE_PRIVATE).getString("dismissed", null)
+        androidx.work.WorkManager.getInstance(applicationContext)
+            .getWorkInfosByTagLiveData(com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.TAG)
+            .observe(this) { all ->
+                val queue = com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue
+                val jobs = all.sortedWith(compareBy<androidx.work.WorkInfo> { queue.order(it) }
+                    .thenBy { it.id.toString() })
+                catalogHistory = jobs.filter { it.state.isFinished }
+                val active = jobs.filterNot { it.state.isFinished }
+                val work = active.firstOrNull { it.state == androidx.work.WorkInfo.State.RUNNING }
+                    ?: active.firstOrNull() ?: jobs.lastOrNull()
+                queuedCatalog = work
+                val app = applicationContext
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    jobs.filter { it.state.isFinished }.forEach { queue.clean(app, it.id) }
+                }
+                val panel = findViewById<View>(R.id.autoCatalogProgress)
+                if (work == null || (work.state.isFinished && work.id.toString() == dismissedCatalog)) {
+                    panel.visibility = View.GONE
+                    return@observe
+                }
+                val status = findViewById<TextView>(R.id.txtAutoCatalogProgress)
+                val button = findViewById<TextView>(R.id.btnCancelAutoCatalog)
+                panel.visibility = View.VISIBLE
+                if (work.state.isFinished) {
+                    status.text = queue.LABEL + " · " + (work.outputData.getString("summary")
+                        ?: "Catalogación interrumpida; vuelve a lanzarla para reanudar.")
+                    status.append(if (catalogHistory.size > 1) "\nToca para ver resultados anteriores." else "")
+                    button.text = "Cerrar"
+                    button.isEnabled = true
+                } else {
+                    val done = work.progress.getInt("done", 0)
+                    val total = work.progress.getInt("total", queue.total(work)).takeIf { it > 0 }
+                    val phase = work.progress.getString("phase") ?: "En cola"
+                    status.text = queue.LABEL + ": " +
+                        (if (total != null) "$done/$total" else "$done") + " · " + phase +
+                        if (active.size > 1) " · ${active.size - 1} en cola" else ""
+                    button.text = "Detener"
                     button.isEnabled = true
                 }
             }
@@ -803,6 +981,15 @@ class MainActivity : AppCompatActivity() {
                 if (action == LibraryBatchAction.REMOVE) {
                     findViewById<View>(R.id.recentBookCard).visibility = View.GONE
                 }
+                if (action == LibraryBatchAction.DOWNLOAD && result.completed > 0 &&
+                    com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(app)) {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.enqueue(
+                                app, all = false, ids = books.map { it.id })
+                        }
+                    } catch (_: Exception) { /* la descarga ya es correcta */ }
+                }
                 val summary = buildString {
                     append(result.completed).append(" de ").append(books.size).append(" libros completados.")
                     if (result.pending > 0) append("\n").append(result.pending).append(" pendientes; puedes reintentarlos.")
@@ -854,29 +1041,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadViewMode(): Boolean =
-        getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_GRID, true)
+    private var controlsCollapsed = false
 
-    private fun applyViewMode(grid: Boolean) {
+    private fun setLibraryControlsCollapsed(collapsed: Boolean) {
+        if (selection.active || controlsCollapsed == collapsed) return
+        controlsCollapsed = collapsed
+        val visibility = if (collapsed) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.libraryQuickActions).visibility = visibility
+        findViewById<View>(R.id.librarySearchControls).visibility = visibility
+        findViewById<ImageButton>(R.id.btnLibraryControls).apply {
+            rotation = if (collapsed) 180f else 0f
+            contentDescription = getString(if (collapsed) R.string.library_controls_show else R.string.library_controls_hide)
+        }
+    }
+
+    private fun loadViewMode(): LibraryViewMode {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        return LibraryViewMode.restore(prefs.getString(KEY_VIEW_MODE, null), prefs.getBoolean(KEY_GRID, true))
+    }
+
+    private fun applyViewMode(mode: LibraryViewMode) {
         // Large Android font scales need wider book cards instead of clipped 2-column text.
         val minimumWidth = (164f * resources.configuration.fontScale.coerceAtLeast(1f)).toInt()
         val columns = ((resources.configuration.screenWidthDp - 32).coerceAtLeast(1) /
             minimumWidth.coerceAtLeast(1)).coerceIn(1, 6)
         recycler.layoutManager =
-            if (grid) GridLayoutManager(this, columns) else LinearLayoutManager(this)
-        adapter.grid = grid
+            if (mode == LibraryViewMode.GRID) GridLayoutManager(this, columns) else LinearLayoutManager(this)
+        adapter.mode = mode
         findViewById<ImageButton>(R.id.btnViewMode).apply {
-            setImageResource(if (grid) R.drawable.ic_ux_list else R.drawable.ic_ux_grid)
-            contentDescription = getString(if (grid) R.string.action_list else R.string.action_grid)
+            setImageResource(when (mode) {
+                LibraryViewMode.GRID -> R.drawable.ic_ux_list
+                LibraryViewMode.CARDS -> R.drawable.ic_ux_compact
+                LibraryViewMode.COMPACT -> R.drawable.ic_ux_grid
+            })
+            contentDescription = getString(when (mode) {
+                LibraryViewMode.GRID -> R.string.action_list
+                LibraryViewMode.CARDS -> R.string.library_view_compact
+                LibraryViewMode.COMPACT -> R.string.action_grid
+            })
         }
     }
 
     private fun toggleViewMode() {
         val position = (recycler.layoutManager as? LinearLayoutManager)
             ?.findFirstVisibleItemPosition()?.coerceAtLeast(0) ?: 0
-        val grid = !loadViewMode()
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_GRID, grid).apply()
-        applyViewMode(grid)
+        val mode = loadViewMode().next()
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_VIEW_MODE, mode.name).apply()
+        applyViewMode(mode)
         recycler.scrollToPosition(position)
     }
 
@@ -930,6 +1141,15 @@ class MainActivity : AppCompatActivity() {
                         ReadingPositionSafSync.status(app).peerCount == 0) {
                         BackupRoutine.refreshOnLibraryOpen(app, BuildConfig.VERSION_NAME)
                     }
+                    // Catalogar automáticamente los libros nuevos si el usuario lo pidió (#142).
+                    if (com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(app)) {
+                        try {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.enqueue(
+                                    app, all = false, ids = result.imported.map { it.id })
+                            }
+                        } catch (_: Exception) { /* la importación ya es correcta */ }
+                    }
                 }
                 val text = buildString {
                     append(result.imported.size).append(" de ").append(uris.distinct().size).append(" libros importados")
@@ -963,6 +1183,7 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val PREFS = "biblioteca_prefs"
         const val KEY_GRID = "view_mode_grid"
+        const val KEY_VIEW_MODE = "view_mode_v2"
         const val EXTRA_OPEN_IMPORT = "bibliotecaia.premium_open_import"
         const val STATE_QUERY = "ux_library_query"
         const val STATE_SHELF = "ux_library_shelf"

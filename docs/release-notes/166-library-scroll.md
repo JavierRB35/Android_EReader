@@ -1,0 +1,2 @@
+- La biblioteca aprovecha más pantalla al deslizar tanto hacia arriba como hacia abajo, sin saltos en los primeros libros.
+- El mismo gesto continúa tras ampliar el listado; el botón de controles permite recuperar búsqueda y acciones.
