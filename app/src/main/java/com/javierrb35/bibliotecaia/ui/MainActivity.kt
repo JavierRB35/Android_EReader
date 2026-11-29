@@ -211,22 +211,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnLibraryControls).setOnClickListener {
             setLibraryControlsCollapsed(!controlsCollapsed)
         }
-        recycler.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-            private var distance = 0
-            override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
-                if (dy == 0 || selection.active || rv.scrollState == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE) return
-                if ((dy > 0 && distance < 0) || (dy < 0 && distance > 0)) distance = 0
-                distance += dy
-                val threshold = (24 * resources.displayMetrics.density).toInt()
-                if (distance >= threshold && rv.canScrollVertically(1)) {
-                    setLibraryControlsCollapsed(true)
-                    distance = 0
-                } else if (distance <= -threshold || (dy < 0 && !rv.canScrollVertically(-1))) {
-                    setLibraryControlsCollapsed(false)
-                    distance = 0
-                }
+        // A vertical gesture in either direction expands the catalogue BEFORE
+        // RecyclerView consumes scroll distance. Rebase the same gesture after layout.
+        (recycler as LibraryGestureRecyclerView).onVerticalDragStart = {
+            if (controlsCollapsed || selection.active) false
+            else {
+                setLibraryControlsCollapsed(true)
+                true
             }
-        })
+        }
         findViewById<View>(R.id.btnSelectAllBooks).setOnClickListener {
             if (displayedSearch != currentSearch()) return@setOnClickListener
             selection.toggleAll(visibleBooks.map { it.id })

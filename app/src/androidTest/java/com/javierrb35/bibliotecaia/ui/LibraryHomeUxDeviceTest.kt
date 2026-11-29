@@ -233,6 +233,96 @@ class LibraryHomeUxDeviceTest {
         }
     }
 
+
+    @Test fun verticalDragExpandsBothWaysWithoutMovingTheFirstBookDuringResize() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                fun dp(n: Int) = (n * density).toInt()
+                // Exercise actual MotionEvents and RecyclerView layout with a
+                // deterministic catalogue, independent of the owner's DB/Drive.
+                val root = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                }
+                val header = android.view.View(activity)
+                val list = LibraryGestureRecyclerView(activity)
+                val manager = androidx.recyclerview.widget.LinearLayoutManager(activity)
+                list.layoutManager = manager
+                var taps = 0
+                var expansions = 0
+                list.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+                    override fun getItemCount() = 40
+                    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int):
+                        androidx.recyclerview.widget.RecyclerView.ViewHolder {
+                        val row = android.widget.TextView(activity).apply {
+                            layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(-1, dp(64))
+                            setOnClickListener { taps++ }
+                        }
+                        return object : androidx.recyclerview.widget.RecyclerView.ViewHolder(row) {}
+                    }
+                    override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) {
+                        (holder.itemView as android.widget.TextView).text = "Libro ${position + 1}"
+                    }
+                }
+                root.addView(header, android.widget.LinearLayout.LayoutParams(-1, dp(180)))
+                root.addView(list, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+                list.onVerticalDragStart = {
+                    if (header.visibility != android.view.View.VISIBLE) false
+                    else { expansions++; header.visibility = android.view.View.GONE; true }
+                }
+                fun layout() {
+                    root.measure(
+                        android.view.View.MeasureSpec.makeMeasureSpec(dp(320), android.view.View.MeasureSpec.EXACTLY),
+                        android.view.View.MeasureSpec.makeMeasureSpec(dp(640), android.view.View.MeasureSpec.EXACTLY))
+                    root.layout(0, 0, dp(320), dp(640))
+                }
+                fun gesture(direction: Int, position: Int, expectScroll: Boolean) {
+                    header.visibility = android.view.View.VISIBLE
+                    manager.scrollToPositionWithOffset(position, 0)
+                    layout()
+                    val oldHeight = list.height
+                    val first = manager.findFirstVisibleItemPosition()
+                    val firstTop = manager.findViewByPosition(first)!!.top
+                    val oldOffset = list.computeVerticalScrollOffset()
+                    val oldExpansions = expansions
+                    val down = android.os.SystemClock.uptimeMillis()
+                    var tick = 0L
+                    val y = dp(280).toFloat()
+                    fun event(action: Int, distance: Int) {
+                        val motion = android.view.MotionEvent.obtain(down, down + tick, action,
+                            dp(100).toFloat(), y + direction * dp(distance), 0)
+                        tick += 40
+                        try { root.dispatchTouchEvent(motion) } finally { motion.recycle() }
+                    }
+                    event(android.view.MotionEvent.ACTION_DOWN, 0)
+                    event(android.view.MotionEvent.ACTION_MOVE, 24)
+                    layout()
+                    assertEquals(oldExpansions + 1, expansions)
+                    assertEquals(android.view.View.GONE, header.visibility)
+                    org.junit.Assert.assertTrue(list.height > oldHeight)
+                    assertEquals("Resize must keep the first visible item", first, manager.findFirstVisibleItemPosition())
+                    assertEquals("Resize must not consume the header height as scrolling", firstTop,
+                        manager.findViewByPosition(first)!!.top)
+                    event(android.view.MotionEvent.ACTION_MOVE, 25)
+                    event(android.view.MotionEvent.ACTION_MOVE, 105)
+                    val moved = list.computeVerticalScrollOffset()
+                    if (expectScroll) {
+                        org.junit.Assert.assertTrue("Same gesture must continue in its original direction",
+                            if (direction < 0) moved > oldOffset else moved < oldOffset)
+                        org.junit.Assert.assertTrue("No jump from the old header height",
+                            kotlin.math.abs(moved - oldOffset) <= dp(100))
+                    } else assertEquals(oldOffset, moved)
+                    event(android.view.MotionEvent.ACTION_CANCEL, 105)
+                    assertEquals("Resize must not click a book", 0, taps)
+                }
+                gesture(-1, 0, true)   // swipe up / browse down from the first book
+                gesture(1, 12, true)   // swipe down / browse up from the middle
+                gesture(1, 0, false)   // upward catalogue boundary: still expand
+            }
+        } finally { scenario.close() }
+    }
+
     @Test fun queuedBatchDoesNotBlockLibraryAndSurvivesScreenRecreation() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val manager = androidx.work.WorkManager.getInstance(context)

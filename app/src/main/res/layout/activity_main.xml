@@ -313,7 +313,7 @@
                     android:text="@string/bia_ux_clear_filters" android:visibility="gone"/>
             </LinearLayout>
         </ScrollView>
-        <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerBooks"
+        <com.javierrb35.bibliotecaia.ui.LibraryGestureRecyclerView android:id="@+id/recyclerBooks"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:visibility="gone" android:clipToPadding="false" android:paddingBottom="8dp"/>
     </FrameLayout>
