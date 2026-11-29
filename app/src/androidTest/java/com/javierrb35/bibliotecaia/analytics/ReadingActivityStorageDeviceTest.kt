@@ -15,6 +15,9 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ReadingActivityStorageDeviceTest {
+    private inline fun <T> AppDatabase.withClosed(block: (AppDatabase) -> T): T =
+        try { block(this) } finally { close() }
+
     private val hash = "a".repeat(64)
     private fun event(id: String = "event-1", start: Long = 1000, end: Long = 2000) =
         ReadingActivityEntity(id, "session-1", hash, "device-1", start, end,
@@ -52,7 +55,7 @@ class ReadingActivityStorageDeviceTest {
             }
             fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
                 .addMigrations(AppDatabase.MIGRATION_7_8).build()
-            open().use { db ->
+            open().withClosed { db ->
                 assertEquals("Libro de prueba", db.bookDao().findById("book-local-id")?.title)
                 db.openHelper.readableDatabase.query("SELECT locator FROM reading_positions WHERE bookId='book-local-id'").use {
                     assertTrue(it.moveToFirst())
@@ -66,7 +69,7 @@ class ReadingActivityStorageDeviceTest {
                 dao.record(listOf(event("other").copy(bookHash = "b".repeat(64))))
                 assertEquals(1, dao.forBook("b".repeat(64)).size)
             }
-            open().use { db ->
+            open().withClosed { db ->
                 assertEquals(listOf(event()), db.readingActivityDao().forBook(hash))
                 assertEquals(8, db.openHelper.readableDatabase.version)
             }
@@ -77,7 +80,7 @@ class ReadingActivityStorageDeviceTest {
 
     @Test fun replayAndConflictingBatchAreAtomicAndRangeIsHalfOpen() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().use { db ->
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
             val dao = db.readingActivityDao()
             val first = event()
             dao.record(listOf(first, first))
