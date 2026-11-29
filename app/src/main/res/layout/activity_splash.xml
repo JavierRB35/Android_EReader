@@ -51,6 +51,15 @@
             android:textColor="@color/bia_brand_muted"
             android:textSize="14sp"/>
 
+        <TextView
+            android:id="@+id/splashVersion"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:textColor="@color/bia_brand_muted"
+            android:textSize="12sp"/>
+
         <ProgressBar
             android:id="@+id/splashBackupProgress"
             style="?android:attr/progressBarStyleSmall"
