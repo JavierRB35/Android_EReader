@@ -28,7 +28,6 @@ internal object ReadingHistoryCodec {
             validate(event)
             val previous = unique.putIfAbsent(event.id, event)
             require(previous == null || previous == event) { "Conflicto de identidad del historial lector." }
-            require(unique.size <= MAX_EVENTS) { "Historial lector supera el límite de una instantánea." }
         }
         return unique.values.sortedWith(compareBy({ it.sessionId }, { it.startMs }, { it.id }))
     }
@@ -40,6 +39,7 @@ internal object ReadingHistoryCodec {
 
     fun encode(events: List<ReadingActivityEntity>): JSONObject {
         val rows = union(events)
+        require(rows.size <= MAX_EVENTS) { "Historial lector supera el límite de una instantánea." }
         val bytes = ByteArrayOutputStream()
         DataOutputStream(GZIPOutputStream(bytes)).use { out ->
             out.writeInt(rows.size)
