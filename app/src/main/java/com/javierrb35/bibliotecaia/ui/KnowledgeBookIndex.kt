@@ -100,6 +100,10 @@ internal object KnowledgeBookIndex {
         return Grouped(groups.values.flatten(), headings)
     }
 
+    fun byCategory(notes: List<AnnotationEntity>, category: String,
+                   categories: Map<String, List<String>>): List<AnnotationEntity> =
+        if (category.isBlank()) notes else notes.filter { category in categories[it.bookId].orEmpty() }
+
     fun byBook(notes: List<AnnotationEntity>, selected: String): List<AnnotationEntity> =
         when (selected) {
             ALL -> notes

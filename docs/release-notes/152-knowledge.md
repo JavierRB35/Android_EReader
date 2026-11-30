@@ -9,3 +9,5 @@
 - Filtro por fecha de creación, agrupación por libro o fecha, filtros recordados al reabrir Conocimiento y autor visible en tarjetas cuando está disponible.
 
 - Papelera y restauración de anotaciones seleccionadas en lote; al borrar una nota se retira su propia marca sin eliminar subrayados guardados por separado.
+
+- Filtro por categoría del libro e IA opcional sobre anotaciones seleccionadas: explicar, sintetizar y sugerir etiquetas o relaciones, sin editar las notas automáticamente.

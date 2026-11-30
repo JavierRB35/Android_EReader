@@ -95,6 +95,15 @@ class KnowledgeBookIndexTest {
         assertEquals(entries, KnowledgeBookIndex.grouped(entries, KnowledgeBookIndex.Group.NONE, emptyMap(), java.time.ZoneId.of("UTC")).notes)
     }
 
+    @Test fun categoryFilterCombinesWithBookAndTypeWithoutInventingCategories() {
+        val categories = mapOf("book-A" to listOf("Ficción", "Ensayo"), "book-B" to listOf("Historia"))
+        val notes = KnowledgeBookIndex.byCategory(entries, "Ficción", categories)
+        assertEquals(listOf("one", "three"), notes.map { it.id })
+        assertEquals(listOf("one"), KnowledgeBookIndex.byKind(notes, "NOTE").map { it.id })
+        assertTrue(KnowledgeBookIndex.byCategory(entries, "Desconocida", categories).isEmpty())
+        assertEquals(entries, KnowledgeBookIndex.byCategory(entries, "", categories))
+    }
+
     @Test fun fragmentAndIdeaFiltersHaveNoFalseMatches() {
         assertEquals(3, KnowledgeBookIndex.byKind(entries, "QUOTE").size)
         assertEquals(listOf("idea"), KnowledgeBookIndex.byKind(entries, "IDEAS").map { it.id })
