@@ -9,7 +9,8 @@ import java.io.OutputStream
 /** Native PDF export only; no reader, OCR or external dependency. */
 internal object ReadingReportPdf {
     fun write(report: ReadingReport.Document, output: OutputStream) {
-        PdfDocument().use { pdf ->
+        val pdf = PdfDocument()
+        try {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 11f; typeface = Typeface.DEFAULT }
             var pageNumber = 0
             var page: PdfDocument.Page? = null
@@ -68,6 +69,6 @@ internal object ReadingReportPdf {
             }
             finish()
             pdf.writeTo(output)
-        }
+        } finally { pdf.close() }
     }
 }

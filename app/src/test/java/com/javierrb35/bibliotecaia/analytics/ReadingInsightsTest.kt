@@ -26,6 +26,8 @@ class ReadingInsightsTest {
         assertEquals(1, result.portfolio.historyWithoutCatalogue)
         assertEquals(3000L, result.diary.single().observedMs)
         assertEquals(3, result.diary.single().books)
+        assertEquals(listOf("Libro a", "Libro b"), result.relations.first { it.label == "Categoría: Historia" }.titles)
+        assertEquals(listOf("Libro a", "Libro b", "Libro d"), result.relations.first { it.label == "Etiqueta: Tema" }.titles)
     }
     @Test fun diaryDoesNotInventDatesAndFiltersByBook() {
         val scope = ReadingDashboardView.Scope(ReadingDashboardFacts.Window(day.minusDays(2), day.plusDays(1)), "a".repeat(64), ReadingDashboardView.Mode.READING)
