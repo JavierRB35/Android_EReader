@@ -568,3 +568,9 @@ El agente de diseño dejó pendiente la «revisión visual real… hasta dispone
 
 
 - #172 integración #179: esquema 8 oficial conservado; migración 8→9 añade actividad, evidencia y ediciones. Pruebas desde v7 y v8 publicado conservan estado versionado, favoritos, posición y evidencia; pendientes CI. Esquemas previos WIP no publicados se sustituyen, no se degrada ninguna instalación oficial.
+
+
+## #172 — Orden vinculante de cierre y consolidación (30/11/2026)
+- Inventario cerrado, secuencial y verificable: `docs/qa/reading-analytics-closure-172.md` (C01–C12, trazabilidad AN-001–013). Sustituye la dispersión de pendientes históricos sin recortar alcance.
+- Única rama activa `feat/reading-analytics-172`, PR #173. La rama next queda congelada, preservada como referencia; no más commits allí. El árbol consolidado conserva 2b5a3658 y main f959c07d. 6/7 controles del antiguo d7623eb3; regresión cancelada, no acreditada. No repetir innecesariamente suites completas ni relajar controles.
+- SIGUIENTE EJECUCIÓN: cerrar C01 (esquema Room 9 auténtico, migración desde v8 oficial y v7, replay atómico), evidencia focalizada y registro. Después seguir orden C02–C12. Sin cambios funcionales nuevos en esta sesión de planificación.
