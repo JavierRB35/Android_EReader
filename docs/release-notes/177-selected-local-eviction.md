@@ -1,0 +1,1 @@
+- Corregida la retirada de libros del dispositivo: se verifica únicamente la selección, sin bloquearla por incidencias ajenas del catálogo. Se conservan los originales compartidos, las notas y el progreso; si no puede comprobarse el original seleccionado, se conserva la copia local.

@@ -107,6 +107,13 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 - Física: importar JSON privado desde Ajustes, comprobar recuentos, argumentos/etiquetas y ausencia de alteraciones de lectura; abrir segundo dispositivo y confirmar sincronización. La opción desaparece en la instalación tras aplicación; retirar de futuras versiones tras aceptar.
 
 
+## #177 — Retirada local no depende de errores ajenos
+- B10/B14/B16: verificar SHA-256 y tamaño de todos los seleccionados antes de borrar cualquiera; no abrir originales ajenos al lote para auditar su integridad ni exigir publicación del catálogo al retirar un original ya recuperable. En ausencia de un original, publicar el seleccionado y verificarlo de nuevo; preservar locales ante fallo. Sincronizar datos aparte, conservar notas y progreso. No relajar guardas de importación o baja global.
+- Regresión: `SharedLibraryJourneyTest.localEvictionChecksOnlySelectionDespiteUnrelatedErrors` (startup smoke), junto a `batchCentralEvictionVerifiesAllBeforeRemovingAnyLocalOriginal`. CI y físico A/B pendientes. No considerar cerrada hasta APK oficial y retirada/descarga real.
+
+
 ## #175 — diccionario automático
 - Causa de fallo inicial: `DictionaryLookup.java:24`, colisión `Map.Entry` / `DictionaryLookup.Entry`, corregida por tipo explícito en 646ddd24; cinco gates superados sobre ese HEAD.
 - Contrato permanente: selección de una sola palabra en EPUB nativo/original y MOBI; panel inferior no modal, definición con fuente, sin IA; cerrar al cancelar/ampliar/salir y descartar respuestas tardías. Mantener menú nativo, notas, subrayados, gestos y posición. `DictionaryLookupTest`, `AutomaticDictionaryDeviceTest`, `AutomaticDictionaryGestureDeviceTest` incorporadas a JVM y gate Scriptura-style annotation parity. CI nuevo y prueba física pendientes; página pública Wikcionario de «rijoso» comprobada, respuesta directa de la API todavía no acreditada.
+
+- 30/11: HEAD 3d77da6e acreditado 8/8, incluida regresión integral reintentada 46393186683 (job 141788375411) y consulta real 46393186703. Back colapsa rango sin cerrar lector; paridad API34/API36 verde. Físico pendiente. Integración con P0 #178 conserva ambas entradas; validar combinación.
