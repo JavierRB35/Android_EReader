@@ -117,6 +117,39 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
+
+    @Test fun correctionExportUsesRealRoomKeysetAndIncludesMovedOriginal() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val raw = listOf(event("a", 5000, 6000), event("b"), event("c"))
+            db.readingActivityDao().record(raw)
+            val actions = listOf(
+                com.javierrb35.bibliotecaia.data.ReadingActivityCorrection(
+                    com.javierrb35.bibliotecaia.data.ReadingActivityCorrection.Action.REPLACE, 1000, 2000, "UTC"),
+                com.javierrb35.bibliotecaia.data.ReadingActivityCorrection(
+                    com.javierrb35.bibliotecaia.data.ReadingActivityCorrection.Action.EXCLUDE),
+                com.javierrb35.bibliotecaia.data.ReadingActivityCorrection(
+                    com.javierrb35.bibliotecaia.data.ReadingActivityCorrection.Action.RESTORE))
+            db.readingAnalyticsEditDao().merge(raw.zip(actions).map { (e, action) ->
+                com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit(
+                    "event:" + e.id, "CORRECTION", action.encode(), 1, "writer")
+            })
+            val output = java.io.StringWriter()
+            val count = db.withTransaction {
+                ReadingCorrectionExport.paged(output, 1000, 2000, pageSize = 1,
+                    loadOriginal = { db.readingActivityDao().find(it) }) { after, limit ->
+                    db.readingAnalyticsEditDao().correctionPage(after, limit)
+                }
+            }
+            assertEquals(3L, count)
+            val records = JSONObject(output.toString()).getJSONArray("corrections")
+            assertEquals(listOf("event:a", "event:b", "event:c"),
+                (0 until records.length()).map { records.getJSONObject(it).getString("id") })
+            assertEquals(5000L, records.getJSONObject(0).getJSONObject("original").getLong("start_utc_ms"))
+            assertEquals(raw[0], db.readingActivityDao().find("a"))
+        }
+    }
+
     @Test fun replayAndConflictingBatchAreAtomicAndRangeIsHalfOpen() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->

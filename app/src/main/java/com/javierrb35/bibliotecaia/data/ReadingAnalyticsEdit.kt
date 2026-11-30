@@ -77,6 +77,8 @@ data class ReadingGoalSettings(val target: Long, val from: LocalDate, val deadli
 abstract class ReadingAnalyticsEditDao {
     @Query("SELECT * FROM reading_analytics_edits ORDER BY id")
     abstract suspend fun all(): List<ReadingAnalyticsEdit>
+    @Query("SELECT * FROM reading_analytics_edits WHERE kind = 'CORRECTION' AND id > :afterId ORDER BY id LIMIT :limit")
+    abstract suspend fun correctionPage(afterId: String, limit: Int): List<ReadingAnalyticsEdit>
     @Query("SELECT * FROM reading_analytics_edits WHERE id = :id")
     abstract suspend fun find(id: String): ReadingAnalyticsEdit?
     @Insert(onConflict = OnConflictStrategy.REPLACE)

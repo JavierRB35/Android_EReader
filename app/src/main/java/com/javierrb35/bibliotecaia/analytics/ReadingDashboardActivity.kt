@@ -74,6 +74,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private var books = emptyList<Pair<String, String>>()
     private val csvPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { finishExport(it, false) }
     private val jsonPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { finishExport(it, true) }
+    private val correctionsPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { finishExport(it, true, corrections = true) }
     private val markdownPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishReport(it, "md") }
     private val excelPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { finishReport(it, "xlsx") }
     private val pdfPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { finishReport(it, "pdf") }
@@ -641,12 +642,17 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private fun chooseExport() {
         val scope = currentScope ?: return
         MaterialAlertDialogBuilder(this).setTitle("Exportar historial filtrado")
-            .setMessage("Se exportan los eventos originales que coinciden con los filtros, incluidos sus intervalos completos e identificadores. No se incluyen claves ni texto de notas.")
-            .setPositiveButton("CSV") { _, _ -> exportScope = scope; exportZone = zone.id; csvPicker.launch("lectura.csv") }
-            .setNeutralButton("JSON") { _, _ -> exportScope = scope; exportZone = zone.id; jsonPicker.launch("lectura.json") }
-            .setNegativeButton("Cancelar", null).show()
+            .setItems(arrayOf("Eventos originales · CSV", "Eventos originales · JSON",
+                "Correcciones y sus originales · JSON")) { _, which ->
+                exportScope = scope; exportZone = zone.id
+                when (which) {
+                    0 -> csvPicker.launch("lectura.csv")
+                    1 -> jsonPicker.launch("lectura.json")
+                    2 -> correctionsPicker.launch("correcciones-lectura.json")
+                }
+            }.setNegativeButton("Cancelar", null).show()
     }
-    private fun finishExport(uri: Uri?, json: Boolean) {
+    private fun finishExport(uri: Uri?, json: Boolean, corrections: Boolean = false) {
         val scope = exportScope; val storedZone = exportZone
         exportScope = null; exportZone = null
         if (uri == null || scope == null || storedZone == null) return
@@ -663,9 +669,18 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     try {
                         val exported = staged.bufferedWriter(Charsets.UTF_8).use { writer ->
                             db.withTransaction {
-                                ReadingHistoryExport.paged(writer, json, select = {
+                                val selected: (com.javierrb35.bibliotecaia.data.ReadingActivityEntity) -> Boolean = {
                                     (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values
-                                }) { start, id, limit ->
+                                }
+                                if (corrections) ReadingCorrectionExport.paged(writer, from, until,
+                                    filters = org.json.JSONObject()
+                                        .put("book_sha256", scope.book ?: org.json.JSONObject.NULL)
+                                        .put("modalities", org.json.JSONArray(scope.mode.values))
+                                        .put("dimensions", org.json.JSONObject(scope.dimensions.encode())),
+                                    select = selected,
+                                    loadOriginal = { db.readingActivityDao().find(it) }) { after, limit ->
+                                    db.readingAnalyticsEditDao().correctionPage(after, limit)
+                                } else ReadingHistoryExport.paged(writer, json, select = selected) { start, id, limit ->
                                     db.readingActivityDao().rangePage(from, until, start, id, limit)
                                 }
                             }
@@ -685,8 +700,11 @@ class ReadingDashboardActivity : AppCompatActivity() {
                         exported
                     } finally { staged.delete() }
                 }
-                toast("Eventos exportados: $count")
+                toast(if (corrections) "Correcciones exportadas: $count" else "Eventos exportados: $count")
             } catch (e: CancellationException) { throw e }
+            catch (_: ReadingCorrectionExport.MissingOriginal) {
+                toast("Faltan eventos originales. Sincroniza el historial y vuelve a exportar.")
+            }
             catch (_: Exception) { toast("No se pudo completar la exportación.") }
         }
     }
