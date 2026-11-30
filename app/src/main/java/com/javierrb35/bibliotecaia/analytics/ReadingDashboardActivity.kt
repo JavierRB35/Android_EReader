@@ -429,7 +429,23 @@ class ReadingDashboardActivity : AppCompatActivity() {
             appendLine()
             appendLine("Solo actividad registrada. Los días u horas sin registro no son ceros medidos; el patrón mensual no acredita estacionalidad por sí solo.")
         }
-        showTextDialog("Patrones y continuidad", message)
+        val endpoints = result.buckets.map { it.until.minusDays(1) }
+        val rolling = ReadingPatterns.rolling(result.current.dailyMs, result.scope.window, endpoints)
+        val trends = buildString {
+            appendLine(message)
+            appendLine()
+            appendLine("Medias móviles de 7, 30 y 90 días")
+            appendLine("Media por día registrado; ventanas recortadas al filtro. Cobertura = días registrados / días incluidos.")
+            for ((through, samples) in rolling.groupBy { it.through }) {
+                appendLine(date(through))
+                for (sample in samples) {
+                    appendLine("  ${sample.requestedDays} d: " +
+                        (sample.averageMs?.let(::duration) ?: "Sin registro") +
+                        " (${sample.observedDays}/${sample.calendarDays} días)")
+                }
+            }
+        }
+        showTextDialog("Patrones y continuidad", trends)
     }
 
     private fun askAnalyst(result: Result) {

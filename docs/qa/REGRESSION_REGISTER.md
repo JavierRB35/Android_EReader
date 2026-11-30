@@ -159,3 +159,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 AnnotationRelationTest: identidad simétrica estable, baja y ocultación reversible si falta una anotación, revisión y round-trip. CI pendiente.
 
 - #172: ReadingDashboardDeviceTest ampliada con vista guardada/favoritos/recreación; SharedLibraryJourneyTest.analyticEditsConvergeAndPreserveRawHistory ampliada con memoria sin fecha y vínculo de anotaciones/ocultación reversible. CI pendiente.
+
+- #172 AN-003: `ReadingPatternsTest.rollingWindowsExcludeMissingAndOutsideFilterWithoutLookAhead` protege medias móviles 7/30/90, cobertura explícita, recorte y ausencia de registros. Prueba escrita en rama next; CI pendiente.

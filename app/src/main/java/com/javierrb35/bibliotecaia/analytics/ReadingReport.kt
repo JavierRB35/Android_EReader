@@ -33,6 +33,12 @@ internal object ReadingReport {
         rows.add(Row("Continuidad", "Tiempo medio por día registrado", patterns.averageActiveDayMs, "ms", note))
         rows.add(Row("Continuidad", "Media últimos 7 días registrados", patterns.recent7.averageMs, "ms",
             "${patterns.recent7.observedDays} días registrados"))
+        val endpoints = ReadingDashboardView.buckets(scope.window, facts).map { it.until.minusDays(1) }
+        ReadingPatterns.rolling(facts.dailyMs, scope.window, endpoints).forEach { sample ->
+            rows.add(Row("Medias móviles", "${sample.through} · ${sample.requestedDays} días",
+                sample.averageMs, "ms/día registrado",
+                "${sample.observedDays}/${sample.calendarDays} días registrados; ventana recortada al filtro"))
+        }
         patterns.weekdays.forEach { (weekday, average) ->
             rows.add(Row("Día de semana", java.time.DayOfWeek.of(weekday).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale("es")),
                 average.averageMs, "ms", "${average.observedDays} días registrados"))

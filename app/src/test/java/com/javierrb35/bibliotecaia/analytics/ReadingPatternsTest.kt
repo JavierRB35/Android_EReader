@@ -18,6 +18,33 @@ class ReadingPatternsTest {
         assertNull(p.weekdays.getValue(3).averageMs)
         assertEquals(900L, p.months.getValue(11).totalMs)
     }
+    @Test fun rollingWindowsExcludeMissingAndOutsideFilterWithoutLookAhead() {
+        val from = LocalDate.of(2026, 1, 1)
+        val window = ReadingDashboardFacts.Window(from, from.plusDays(100))
+        val daily = mapOf(from.minusDays(1) to 99_000L, from to 100L,
+            from.plusDays(3) to 300L, from.plusDays(6) to 500L,
+            from.plusDays(25) to 900L, from.plusDays(90) to 1800L)
+        val result = ReadingPatterns.rolling(daily, window, listOf(from, from.plusDays(6),
+            from.plusDays(29), from.plusDays(99)))
+        val first = result.first()
+        assertEquals(1, first.calendarDays)
+        assertEquals(1, first.observedDays)
+        assertEquals(100L, first.averageMs)
+        val week = result.single { it.through == from.plusDays(6) && it.requestedDays == 7 }
+        assertEquals(7, week.calendarDays)
+        assertEquals(3, week.observedDays)
+        assertEquals(300L, week.averageMs)
+        val month = result.single { it.through == from.plusDays(29) && it.requestedDays == 30 }
+        assertEquals(4, month.observedDays)
+        assertEquals(450L, month.averageMs)
+        val empty = result.single { it.through == from.plusDays(99) && it.requestedDays == 7 }
+        assertEquals(0, empty.observedDays)
+        assertNull(empty.averageMs)
+        val quarter = result.single { it.through == from.plusDays(99) && it.requestedDays == 90 }
+        assertEquals(2, quarter.observedDays)
+        assertEquals(1350L, quarter.averageMs)
+    }
+
     @Test fun repeatedHourDoesNotLoseOrDoubleCountRealTime() {
         val zone = ZoneId.of("Europe/Madrid")
         val start = Instant.parse("2026-10-25T00:00:00Z").toEpochMilli()
