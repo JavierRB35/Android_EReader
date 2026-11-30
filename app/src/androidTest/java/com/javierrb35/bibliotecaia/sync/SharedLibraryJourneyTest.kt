@@ -43,7 +43,7 @@ class SharedLibraryJourneyTest {
                 file.name == item.name && SharedDocumentStore.hash(file.readBytes()) == state.hash && file.delete()
         }
         override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): SharedDocumentStore.Item {
-            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name))) metadata.apply {
+            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name))) metadata.apply {
                 check(isDirectory || mkdirs())
             } else dir
             val file = File(target, name)
@@ -86,8 +86,17 @@ class SharedLibraryJourneyTest {
                 assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
             }
             assertEquals(previous, store.list().map { it.name }.toSet())
-            assertTrue(previous.all { it.startsWith("bia-state-") })
+            assertTrue(previous.all { it.startsWith("bia-state-") || it.startsWith("bia-history-") })
+            assertEquals(2, previous.count { it.startsWith("bia-history-") })
             assertTrue(previous.size <= 6)
+            // An installation using the old catalogue format sees no history in the
+            // state itself. A fresh new installation recovers it from technical blocks.
+            val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+            try {
+                assertTrue(SharedLibrary.syncStore(store, fresh, "c".repeat(32)).errors.isEmpty())
+                assertEquals(expected, fresh.readingActivityDao().all().toSet())
+                assertTrue(File(root, "_Sincronizacion").listFiles()!!.any { it.name.startsWith("bia-history-") })
+            } finally { fresh.close() }
         } finally { a.close(); b.close(); root.deleteRecursively() }
     }
 

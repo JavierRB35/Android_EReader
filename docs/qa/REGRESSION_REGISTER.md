@@ -123,3 +123,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 incremento independiente: ReadingHistoryBlocksTest (partición acotada, hash, deduplicación, corrupción y preservación total), ReadingPlanningTest (objetivo, plazo, escenario sin ritmo y cobertura explícita). Pruebas escritas, CI pendiente; falta conexión a transporte, backup y UI.
 
 - #172: ReadingInsightsTest verifica cartera y cartografía con metadatos reales, unión de intervalos por dimensión, fechas observadas, filtro libro y ausencia de registro. CI pendiente sobre rama next.
+
+- #172 SharedLibraryJourneyTest.readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent: bloques técnicos separados, recuperación en tercera instalación, idempotencia y unión de actividad concurrente. CI pendiente; Drive real A/B y escala de muchos años pendientes.

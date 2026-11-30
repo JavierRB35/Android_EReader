@@ -101,14 +101,14 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
         // New metadata is isolated; unrelated nested files are not scanned.
         val metadata = if (namedOriginals) technicalFolder(false, rootItems)?.let { folder ->
             childrenOf(folder).filter { !it.directory &&
-                ((it.name.startsWith("bia-state-") && it.name.endsWith(".json")) || SharedCoverArt.isName(it.name)) }
+                ((it.name.startsWith("bia-state-") && it.name.endsWith(".json")) || SharedCoverArt.isName(it.name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(it.name)) }
         }.orEmpty() else emptyList()
         return files + metadata
     }
     override fun open(item: Item): InputStream = resolver.openInputStream(item.uri)
         ?: throw IOException("No se puede leer " + item.name)
     override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): Item {
-        val parent = if (namedOriginals && ((name.startsWith("bia-state-") && name.endsWith(".json")) || SharedCoverArt.isName(name)))
+        val parent = if (namedOriginals && ((name.startsWith("bia-state-") && name.endsWith(".json")) || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name)))
             requireNotNull(technicalFolder(true)) else root
         val before = childrenOf(parent)
         require(before.none { it.name.equals(name, ignoreCase = true) }) {

@@ -22,7 +22,7 @@ import java.util.UUID
 class BackupManager(private val db: AppDatabase, private val appVersion: String,
                     private val filesDir: File? = null) {
 
-    suspend fun exportJson(exportedAt: Long = System.currentTimeMillis()): String {
+    suspend fun exportJson(exportedAt: Long = System.currentTimeMillis(), includeReadingActivity: Boolean = true): String {
         val dao = db.backupDao()
         val snapshot = db.withTransaction {
             LibrarySnapshot(
@@ -39,7 +39,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                 synopses = db.synopsisDao().all(),
                 deletedBooks = dao.deletedBooksAll(),
                 classifications = db.classificationDao().all(),
-                readingActivity = db.readingActivityDao().all(),
+                readingActivity = if (includeReadingActivity) db.readingActivityDao().all() else emptyList(),
             )
         }
         return BackupCodec.toJson(snapshot, appVersion, exportedAt)
