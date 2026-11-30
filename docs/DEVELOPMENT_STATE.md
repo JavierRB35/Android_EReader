@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #179 — Estados de lectura (30/11/2026)
+- Rama propia `feat/179-reading-status`, base 3b23a386; #173/#174 informadas del alcance y migración. No tocar ramas ajenas. Si se integra primero, la migración de analítica WIP deberá ser v8→v9.
+- Cinco estados en ficha/filtros; PENDING y FINISHED conservan códigos, WANT_TO_READ es nuevo. Favoritos independiente. Transición al abrir/leer conserva criterio anterior; edición actualiza solo estado. Causa detectada: restauración previa no reconciliaba estados de fichas existentes. Nuevo campo versionado Room v7→v8, codec aditivo y reconciliación por hash/fecha con desempate determinista; las copias históricas sin fecha no degradan decisiones versionadas. Dispositivos antiguos no entienden el nuevo estado: actualizar todos para usarlo.
+- Pruebas JVM de codec/filtros y emulador Room/migración/recorrido A/B sintético, UI de filtros y ficha. CI y APK pendientes; físico Drive A/B pendiente. El esquema 8 generado por KSP debe incorporarse desde CI antes de fusión.
+
 ## #177 — Retirada local independiente (30/11/2026)
 - Rama `fix/177-selected-local-eviction`, base c5f09516. Reporte físico: retirada de 1 libro bloqueada por error genérico de comprobación. Causa estática acreditada: `evictSelection` exigía `publishImports.errors.isEmpty()`, incluso cuando la publicación tenía una advertencia de compactación ajena al seleccionado. El activador exacto en el dispositivo no se conoce.
 - Retirada explícita: inventario y comprobación SHA-256/tamaño de seleccionados, sin exigir publicación general cuando ya existe recibo recuperable; si falta, publicar únicamente hashes faltantes y volver a verificar el lote. Si inventario incompleto impide deduplicación segura del ausente, conservar todas las copias. Mantener metadatos Room, sincronización aparte y contrato de verificación de todos los seleccionados antes del primer borrado. Importación y legado conservan guardias estrictas; no se toca Drive real.

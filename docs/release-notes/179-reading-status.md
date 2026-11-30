@@ -1,0 +1,3 @@
+- Los estados «Pendiente» y «Terminado» se muestran ahora como «En Biblioteca» y «Leído».
+- Nuevo estado «Quiero leer» en la ficha y los filtros de ambas bibliotecas.
+- Los cambios de estado se conservan y reconcilian entre dispositivos actualizados, independientemente de las posiciones y de los originales descargados.

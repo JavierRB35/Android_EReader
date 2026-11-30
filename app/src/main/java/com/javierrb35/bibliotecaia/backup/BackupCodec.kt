@@ -238,7 +238,7 @@ object BackupCodec {
         // Legacy snapshots (and unknown future status values) have no authority
         // to overwrite a locally versioned reading status.
         readingStatusUpdatedAt = o.optLong("reading_status_updated_at", 0L)
-            .takeIf { it in 1 until Long.MAX_VALUE &&
+            .takeIf { it in 1L until Long.MAX_VALUE &&
                 ReadingStatus.values().any { status -> status.name == o.optString("reading_status") } } ?: 0L,
     )
 

@@ -66,6 +66,23 @@ class LibraryHomeUxDeviceTest {
     }
 
     @Test
+    fun newReadingShelfLabelsAndSelectionSurviveRecreation() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                assertEquals("En Biblioteca", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipPending).text.toString())
+                assertEquals("Quiero leer", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipWantToRead).text.toString())
+                assertEquals("Leído", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipFinished).text.toString())
+                activity.findViewById<ChipGroup>(R.id.chipShelves).check(R.id.chipWantToRead)
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertEquals(R.id.chipWantToRead, activity.findViewById<ChipGroup>(R.id.chipShelves).checkedChipId)
+            }
+        } finally { scenario.close() }
+    }
+
+    @Test
     fun selectionUsesCardShadingAndRecycledCardsResetInBothLayouts() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
