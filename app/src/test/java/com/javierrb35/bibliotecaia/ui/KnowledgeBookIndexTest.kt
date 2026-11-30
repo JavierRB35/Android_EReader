@@ -71,6 +71,16 @@ class KnowledgeBookIndexTest {
         assertEquals(listOf("one", "two", "idea"), records.map { it.id })
     }
 
+    @Test fun relevanceCountsAuthorMatchesAlongsideTitleAndBody() {
+        val records = listOf(entries[0].copy(updatedAt = 1L), entries[1].copy(updatedAt = 9L))
+        val titles = mapOf("book-A" to "El árbol", "book-B" to "El árbol")
+        val authors = mapOf("book-A" to "Pär Lagerkvist")
+        assertEquals(listOf("one", "two"), KnowledgeBookIndex.sorted(records,
+            KnowledgeBookIndex.Sort.RELEVANCE, titles, "arbol PÄR", authors).map { it.id })
+        assertEquals(listOf("two", "one"), KnowledgeBookIndex.sorted(records,
+            KnowledgeBookIndex.Sort.RELEVANCE, titles, "arbol", authors).map { it.id })
+    }
+
     @Test fun dateFilterUsesCalendarBoundariesAndCreationNotModification() {
         val zone = java.time.ZoneId.of("Europe/Madrid")
         val today = java.time.LocalDate.of(2026, 3, 29)

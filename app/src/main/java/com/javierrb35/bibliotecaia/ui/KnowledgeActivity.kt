@@ -440,7 +440,7 @@ class KnowledgeActivity : AppCompatActivity() {
                             java.time.LocalDate.now(zone), zone)
                         val choices = KnowledgeBookIndex.choices(dated, titles)
                         val visible = KnowledgeBookIndex.sorted(KnowledgeBookIndex.byBook(dated, state[3]),
-                            KnowledgeBookIndex.Sort.valueOf(state[4]), titles, state[0])
+                            KnowledgeBookIndex.Sort.valueOf(state[4]), titles, state[0], authors)
                         Triple(Triple(visible, titles, choices), authors, categories)
                     }
                 }.collect { (result, authors, categories) ->

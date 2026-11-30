@@ -37,7 +37,7 @@ internal object KnowledgeBookIndex {
     }
 
     fun sorted(notes: List<AnnotationEntity>, sort: Sort, titles: Map<String, String>,
-               query: String = ""): List<AnnotationEntity> {
+               query: String = "", authors: Map<String, String> = emptyMap()): List<AnnotationEntity> {
         val recent = compareByDescending<AnnotationEntity> { it.updatedAt }.thenBy { it.id }
         return when (sort) {
             Sort.MODIFIED -> notes.sortedWith(recent)
@@ -51,9 +51,10 @@ internal object KnowledgeBookIndex {
                     val body = normalized(note.body)
                     val quote = normalized(note.quote)
                     val title = normalized(titles[note.bookId].orEmpty())
+                    val author = normalized(authors[note.bookId].orEmpty())
                     terms.sumOf { term: String ->
                         (if (term in body) 4 else 0) + (if (term in quote) 3 else 0) +
-                            (if (term in title) 2 else 0)
+                            (if (term in title) 2 else 0) + (if (term in author) 2 else 0)
                     }
                 }.then(recent))
             }
