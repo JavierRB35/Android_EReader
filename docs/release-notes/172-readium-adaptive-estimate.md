@@ -1,0 +1,2 @@
+- La maquetación EPUB original adapta la estimación de actividad al texto visible, como el lector nativo y MOBI.
+- Si una página no permite medir el contenido de forma acotada, conserva el límite conservador. No altera notas, selección ni posición del libro.

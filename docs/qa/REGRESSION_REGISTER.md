@@ -234,3 +234,9 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - ReadingAggregateTest compara el resultado con los algoritmos de referencia y consume 250.003 eventos generados sin acumularlos. Incluye solapamientos entre libros/modalidades, horas repetidas, omitidas y media hora DST, notas, catálogo ausente y rechazo de entrada sin ordenar.
 - ReadingActivityStorageDeviceTest añade snapshot SQLite real sobre 4.100 originales: páginas <=256, correcciones movidas y excluidas, sesiones distintas, máximo 250 candidatos, limpieza del temporal tras éxito y fallo, esquema 9/originales intactos.
 - Estado: implementado en commit portador; pruebas todavía pendientes de CI exacta. No equivaler tiempo JVM a rendimiento de Android físico.
+
+
+## #172 — Observación adaptativa de Readium (30/11/2026)
+- ReadiumReadingViewportTest: acepta únicamente observaciones numéricas enteras acotadas, normaliza retorno JSON del motor y rechaza valores inválidos/desmedidos.
+- ReadiumReadingViewportDeviceTest ejecuta el observador real en WebView: cambia la posición visible tras scroll; selección, DOM y scroll permanecen idénticos antes/después de observar; texto visible excesivo devuelve desconocido.
+- Estado: implementado, pendiente de CI exacta. Conteo por área de línea es aproximado; no representa lectura completada ni prueba física.

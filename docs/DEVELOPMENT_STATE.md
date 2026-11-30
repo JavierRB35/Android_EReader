@@ -4,6 +4,14 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #172 — Estimación adaptativa en maquetación EPUB original (30/11/2026)
+- ReadiumReadingViewport consulta geometría existente del documento EPUB mediante el evaluador JavaScript ya disponible. Devuelve solo tres números (inicio/fin aproximados y unidades visibles), no texto. Pondera palabras/ideogramas por área visible de las líneas; es estimación de contenido visible, no comprensión ni finalización.
+- Límites conservadores: 4.096 nodos, 4 millones de posiciones UTF-16, 16.384 caracteres examinados visibles, 256 rectángulos por nodo y presupuesto temporal comprobado por bloques. Documento no medible/función no disponible devuelve desconocido y conserva fallback; no se sustituye por un total inventado.
+- Solicitudes limitadas a una cada 2 segundos, reutilizando el muestreo existente; cache transitoria de 15 segundos, respuesta descartada si cambia página, motor, foco o estado. Se cancela/limpia al pausar. Coordenadas con prefijo readium separado de las nativas; no convierte offsets a CFI ni escribe posiciones.
+- Pruebas permanentes: decoder numérico acotado y WebView real que comprueba seguimiento del texto visible al desplazar, invariancia de selección/DOM/scroll y fallback para nodo excesivo. Implementado, pendiente de CI del commit portador; no se acredita aún rendimiento físico.
+- CI a69a61bb: regresión completa 46427244514 terminada 147/147 sin fallos/omisiones; paridad API34 reintento pendiente al preparar esta unidad. Cambios de horas/agregación permanecen en next 250de9b3 esperando el ciclo final agrupado. Sin publicación intermedia.
+- Restan avance/relectura y revisión de aceptación Conocimiento/AN-001–013, gates finales y aceptación física A/B del propietario.
+
 ## #172 — Histórico calculado por páginas y ordenación en disco (30/11/2026)
 - EffectiveReadingHistory visita páginas de 256 originales y correcciones, conserva cambios que entran/salen del período y evita materializar todas las revisiones. Consulta inicial de fecha más antigua también paginada. El adaptador between permanece solo para compatibilidad/pruebas; los cálculos de producción usan visita.
 - ReadingSummary usa SQLite temporal privado para ordenar correcciones efectivas y contar sesiones distintas en disco, con caché SQLite limitada a 1 MiB y borrado en finally, también en error/cancelación. No cambia Room 9 ni transporte/backup, no recorta datos ni impone límite al histórico. Lectura transaccional; cada escritura del archivo temporal es síncrona por página para no mantener una transacción SQLite de hilo a través de una suspensión.

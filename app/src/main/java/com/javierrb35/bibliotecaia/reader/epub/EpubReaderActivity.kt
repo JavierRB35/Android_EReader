@@ -115,8 +115,38 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this, visibleContent = {
             if (nativeMode && ::nativeText.isInitialized && !nativeRestoring)
                 com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(
-                    nativeText, nativeChapter?.href.orEmpty()) else null
+                    nativeText, nativeChapter?.href.orEmpty()) else if (!nativeMode) observedReadiumViewport() else null
         }) { activityModality() }
+    }
+
+    private var readiumViewport: com.javierrb35.bibliotecaia.analytics.ReadingViewport? = null
+    private var readiumViewportAt = 0L
+    private var readiumViewportHref: String? = null
+    private var readiumViewportRequestAt = -2_000L
+    private var readiumViewportJob: kotlinx.coroutines.Job? = null
+
+    private fun observedReadiumViewport(): com.javierrb35.bibliotecaia.analytics.ReadingViewport? {
+        val fragment = navigator ?: return null
+        val locator = latest ?: return null
+        val href = locator.href.toString()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (readiumViewportJob?.isActive != true && now - readiumViewportRequestAt >= 2_000L) {
+            readiumViewportRequestAt = now
+            readiumViewportJob = lifecycleScope.launch {
+                val value = try {
+                    ReadiumReadingViewport.decode(fragment.evaluateJavascript(ReadiumReadingViewport.script()), href)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
+                if (!nativeMode && navigator === fragment && latest == locator && hasWindowFocus() &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    readiumViewport = value
+                    readiumViewportHref = href
+                    readiumViewportAt = android.os.SystemClock.elapsedRealtime()
+                    activityCapture.stateChanged()
+                }
+            }
+        }
+        return readiumViewport?.takeIf { readiumViewportHref == href && now - readiumViewportAt in 0L..15_000L }
     }
 
     override fun onResume() {
@@ -146,6 +176,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
 
     override fun onPause() {
         activityCapture.pause()
+        readiumViewportJob?.cancel()
+        readiumViewportJob = null
+        readiumViewport = null
+        readiumViewportHref = null
         super.onPause()
     }
 
