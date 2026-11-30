@@ -180,7 +180,7 @@ public final class DefinitionUi {
                 ensureUnderline(menu);
                 ensureExplainFragment(menu);
                 ensureViewSavedMark(menu,false);
-                automatic.start();
+                automatic.start(mode);
                 reportSelection();
                 return true;
             }
