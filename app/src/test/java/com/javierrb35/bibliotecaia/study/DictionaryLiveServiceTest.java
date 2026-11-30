@@ -1,0 +1,23 @@
+package com.javierrb35.bibliotecaia.study;
+
+import org.junit.Test;
+import org.junit.Assume;
+import static org.junit.Assert.*;
+
+/** Explicit online acceptance; ordinary JVM tests stay deterministic/offline. */
+public class DictionaryLiveServiceTest {
+    @Test public void actualMediaWikiResponseProvidesSpanishSenses() throws Exception {
+        Assume.assumeTrue("Live service check is opt-in", "1".equals(System.getenv("BIBLIOTECA_LIVE_DICTIONARY")));
+        for (String word : new String[]{"rijoso", "ávido", "rijosos"}) {
+            DictionaryLookup.Entry entry = DictionaryLookup.lookup(word);
+            assertNotNull("No Spanish definition returned for " + word, entry);
+            assertFalse("Empty definition for " + word, entry.definition.trim().isEmpty());
+            assertTrue("Missing revision provenance", entry.url.startsWith("https://es.wiktionary.org/"));
+            System.out.println("LIVE " + word + " | " + entry.url + " | " + entry.definition.replace('\n', ' '));
+            if ("rijoso".equals(word)) {
+                String meaning = entry.definition.toLowerCase(java.util.Locale.ROOT);
+                assertTrue("Expected first sense about conflict, not translation or etymology", meaning.contains("reñir") || meaning.contains("contienda"));
+            }
+        }
+    }
+}

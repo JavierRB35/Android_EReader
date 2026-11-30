@@ -3,6 +3,8 @@ package com.javierrb35.bibliotecaia.analytics
 import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
 import org.json.JSONObject
 import java.io.Writer
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** AN-012: portable, lossless event export. No credentials, paths or network. */
 object ReadingHistoryExport {
@@ -46,5 +48,46 @@ object ReadingHistoryExport {
             output.write(obj.toString())
         }
         output.write("]}")
+    }
+
+    /**
+     * Streams a Room keyset snapshot without retaining the history or an ID set.
+     * The source MUST enforce unique IDs and ORDER BY startMs, id (rangePage).
+     * Unlike the list API, an arbitrary unvalidated import is not a valid source.
+     * A thrown write/read/cancellation leaves the destination incomplete, never successful.
+     */
+    internal suspend fun paged(output: Writer, json: Boolean, pageSize: Int = 2048,
+        select: (ReadingActivityEntity) -> Boolean = { true },
+        loadPage: suspend (Long, String, Int) -> List<ReadingActivityEntity>): Long {
+        require(pageSize in 1..2048)
+        var afterStart = -1L
+        var afterId = ""
+        var count = 0L
+        if (json) output.write("{\"schema\":\"bibliotecaai-reading-events-v1\",\"coverage\":\"observed_events_only\",\"events\":[")
+        else output.write(columns.joinToString(",") + "\r\n")
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val page = loadPage(afterStart, afterId, pageSize)
+            require(page.size <= pageSize) { "History page exceeds requested bound" }
+            if (page.isEmpty()) break
+            for (event in page) {
+                currentCoroutineContext().ensureActive()
+                event.validate()
+                require(event.startMs >= afterStart &&
+                    (event.startMs != afterStart || event.id != afterId)) { "History cursor did not advance" }
+                afterStart = event.startMs
+                afterId = event.id
+                if (!select(event)) continue
+                if (json) {
+                    if (count > 0) output.write(",")
+                    val obj = JSONObject()
+                    columns.zip(values(event)).forEach { (key, value) -> obj.put(key, value) }
+                    output.write(obj.toString())
+                } else output.write(values(event).joinToString(",") { csvCell(it) } + "\r\n")
+                count++
+            }
+        }
+        if (json) output.write("]}")
+        return count
     }
 }

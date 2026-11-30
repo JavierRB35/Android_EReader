@@ -1,0 +1,42 @@
+name: Dictionary live service acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/src/main/java/com/javierrb35/bibliotecaia/study/DictionaryLookup.java'
+      - 'app/src/test/java/com/javierrb35/bibliotecaia/study/DictionaryLiveServiceTest.java'
+      - '.github/workflows/android-dictionary-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dictionary-live-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  live-dictionary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Query real Wikcionario with production dictionary client
+        env:
+          BIBLIOTECA_LIVE_DICTIONARY: '1'
+        run: sh ./gradlew :app:testDebugUnitTest --tests 'com.javierrb35.bibliotecaia.study.DictionaryLiveServiceTest' --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false
+      - name: Archive real query evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictionary-live-evidence
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7

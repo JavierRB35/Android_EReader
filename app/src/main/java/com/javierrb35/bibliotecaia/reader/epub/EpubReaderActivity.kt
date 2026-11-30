@@ -224,7 +224,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                     supportFragmentManager.fragmentFactory = EpubNavigatorFactory(opened).createFragmentFactory(
                         initialLocator = initial, initialPreferences = readerPreferences(), listener = this@EpubReaderActivity,
                         configuration = EpubNavigatorFragment.Configuration(
-                            selectionActionModeCallback = selectionCallback
+                            selectionActionModeCallback = com.javierrb35.bibliotecaia.study.ReadiumDictionaryCallback(
+                                this@EpubReaderActivity, selectionCallback
+                            ) { navigator?.currentSelection()?.locator?.text?.highlight }
                         ).apply {
                             addFontFamilyDeclaration(FontFamily("Literata"), listOf(FontFamily("serif"))) {
                                 addFontFace {

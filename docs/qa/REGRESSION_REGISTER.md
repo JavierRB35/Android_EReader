@@ -107,6 +107,18 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 - Física: importar JSON privado desde Ajustes, comprobar recuentos, argumentos/etiquetas y ausencia de alteraciones de lectura; abrir segundo dispositivo y confirmar sincronización. La opción desaparece en la instalación tras aplicación; retirar de futuras versiones tras aceptar.
 
 
+## #177 — Retirada local no depende de errores ajenos
+- B10/B14/B16: verificar SHA-256 y tamaño de todos los seleccionados antes de borrar cualquiera; no abrir originales ajenos al lote para auditar su integridad ni exigir publicación del catálogo al retirar un original ya recuperable. En ausencia de un original, publicar el seleccionado y verificarlo de nuevo; preservar locales ante fallo. Sincronizar datos aparte, conservar notas y progreso. No relajar guardas de importación o baja global.
+- Regresión: `SharedLibraryJourneyTest.localEvictionChecksOnlySelectionDespiteUnrelatedErrors` (startup smoke), junto a `batchCentralEvictionVerifiesAllBeforeRemovingAnyLocalOriginal`. CI y físico A/B pendientes. No considerar cerrada hasta APK oficial y retirada/descarga real.
+
+
+## #175 — diccionario automático
+- Causa de fallo inicial: `DictionaryLookup.java:24`, colisión `Map.Entry` / `DictionaryLookup.Entry`, corregida por tipo explícito en 646ddd24; cinco gates superados sobre ese HEAD.
+- Contrato permanente: selección de una sola palabra en EPUB nativo/original y MOBI; panel inferior no modal, definición con fuente, sin IA; cerrar al cancelar/ampliar/salir y descartar respuestas tardías. Mantener menú nativo, notas, subrayados, gestos y posición. `DictionaryLookupTest`, `AutomaticDictionaryDeviceTest`, `AutomaticDictionaryGestureDeviceTest` incorporadas a JVM y gate Scriptura-style annotation parity. CI nuevo y prueba física pendientes; página pública Wikcionario de «rijoso» comprobada, respuesta directa de la API todavía no acreditada.
+
+- 30/11: HEAD 3d77da6e acreditado 8/8, incluida regresión integral reintentada 46393186683 (job 141788375411) y consulta real 46393186703. Back colapsa rango sin cerrar lector; paridad API34/API36 verde. Físico pendiente. Integración con P0 #178 conserva ambas entradas; validar combinación.
+
+
 ## #172 — Persistencia de actividad lectora
 Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento estable y original por SHA-256 independiente del UUID local. Reintento idéntico no duplica, colisión revierte lote; intervalos semiabiertos. Pruebas permanentes: ReadingTimeAnalyticsTest (núcleo, primer HEAD e6ae0bb5 validado por CI) y ReadingActivityStorageDeviceTest (fixture v7 versionado, catálogo/posición preservados, reapertura, idempotencia y rollback, incluida en startup smoke). Nuevo HEAD pendiente de CI; captura, sincronización/backup, APK y aceptación física pendientes. No declarar historial disponible todavía.
 
@@ -161,3 +173,8 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172: ReadingDashboardDeviceTest ampliada con vista guardada/favoritos/recreación; SharedLibraryJourneyTest.analyticEditsConvergeAndPreserveRawHistory ampliada con memoria sin fecha y vínculo de anotaciones/ocultación reversible. CI pendiente.
 
 - #172 AN-003: `ReadingPatternsTest.rollingWindowsExcludeMissingAndOutsideFilterWithoutLookAhead` protege medias móviles 7/30/90, cobertura explícita, recorte y ausencia de registros. Prueba escrita en rama next; CI pendiente.
+
+## #172 — Exportación paginada y acceso desde Conocimiento (30/11)
+- ReadingHistoryExportTest: equivalencia CSV/JSON con empates, filtros y escapes; 250.003 registros sintéticos sin colección global, cada página escrita antes de pedir otra; error de destino aborta sin siguiente consulta. ReadingActivityStorageDeviceTest.keysetPagesPreserveTiedTimestampsAndEveryEvent verifica además JSON exportado desde Room con fronteras de página.
+- AnnotationEditorDeviceTest.notebookRelationsReuseCanonicalModelAndAnchorTheSelectedNote: crear desde ficha, guardar motivo, identidad común, conservar notas y releer desde menú general. La reconciliación A/B sigue cubierta por SharedLibraryJourneyTest.analyticEditsConvergeAndPreserveRawHistory.
+- Implementado; CI del nuevo HEAD pendiente. No equivale a medición de memoria extremo a extremo, SAF físico, integración completa #174 ni cierre AN-001–013.

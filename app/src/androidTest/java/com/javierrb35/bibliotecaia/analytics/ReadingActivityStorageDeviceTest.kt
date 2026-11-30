@@ -2,6 +2,7 @@ package com.javierrb35.bibliotecaia.analytics
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.data.AppDatabase
@@ -103,6 +104,16 @@ class ReadingActivityStorageDeviceTest {
             }
             assertEquals(rows, byRange)
             assertEquals(rows, EffectiveReadingHistory.between(db, 1500, 2500))
+            val exported = java.io.StringWriter()
+            val count = db.withTransaction {
+                ReadingHistoryExport.paged(exported, true, pageSize = 3) { startAt, after, limit ->
+                    dao.rangePage(1500, 2500, startAt, after, limit)
+                }
+            }
+            val json = JSONObject(exported.toString()).getJSONArray("events")
+            assertEquals(rows.size.toLong(), count)
+            assertEquals(rows.map { it.id }, (0 until json.length()).map { json.getJSONObject(it).getString("id") })
+            assertEquals(rows.map { it.startMs }, (0 until json.length()).map { json.getJSONObject(it).getLong("start_utc_ms") })
         }
     }
 

@@ -1,0 +1,1 @@
+- Diccionario automático al mantener pulsada una palabra: consulta léxica en el panel inferior sin abandonar la lectura ni configurar IA. La definición se oculta al cancelar o ampliar la selección; se conservan las acciones de anotación y subrayado.

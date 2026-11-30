@@ -11,6 +11,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import kotlinx.coroutines.ensureActive
+import androidx.room.withTransaction
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -655,13 +657,33 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     val from = scope.window.from.atStartOfDay(z).toInstant().toEpochMilli().coerceAtLeast(0)
                     val until = scope.window.until.atStartOfDay(z).toInstant().toEpochMilli()
                     val hashes = scope.dimensions.hashes(db.bookDao().searchDocuments().first(), scope.book)
-                    val rows = ReadingDashboardView.select(db.readingActivityDao().between(from, until), scope, z)
-                        .filter { hashes == null || it.bookHash in hashes }
-                    val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
-                    stream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                        if (json) ReadingHistoryExport.json(rows, writer) else ReadingHistoryExport.csv(rows, writer)
-                    }
-                    rows.size
+                    // Stage a consistent Room snapshot in private cache. Slow SAF writes
+                    // must not hold a database transaction or retain the full history.
+                    val staged = java.io.File.createTempFile("reading-export-", ".tmp", cacheDir)
+                    try {
+                        val exported = staged.bufferedWriter(Charsets.UTF_8).use { writer ->
+                            db.withTransaction {
+                                ReadingHistoryExport.paged(writer, json, select = {
+                                    (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values
+                                }) { start, id, limit ->
+                                    db.readingActivityDao().rangePage(from, until, start, id, limit)
+                                }
+                            }
+                        }
+                        val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
+                        stream.use { output ->
+                            staged.inputStream().use { input ->
+                                val buffer = ByteArray(8192)
+                                while (true) {
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    output.write(buffer, 0, read)
+                                }
+                            }
+                        }
+                        exported
+                    } finally { staged.delete() }
                 }
                 toast("Eventos exportados: $count")
             } catch (e: CancellationException) { throw e }

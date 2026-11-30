@@ -123,12 +123,14 @@ class KnowledgeActivity : AppCompatActivity() {
             PopupMenu(this, menuButton).apply {
                 menu.add("Nueva idea")
                 menu.add("Exportar cuaderno")
+                menu.add("Relaciones entre anotaciones")
                 menu.add(if (trash.value) "Salir de papelera" else "Mostrar papelera")
                 menu.add("Ajustes")
                 setOnMenuItemClickListener { item ->
                     when (item.title.toString()) {
                         "Nueva idea" -> AnnotationEditor.show(this@KnowledgeActivity, null, null, "", "NOTE")
                         "Exportar cuaderno" -> chooseExport()
+                        "Relaciones entre anotaciones" -> com.javierrb35.bibliotecaia.analytics.AnnotationRelationsDialog.show(this@KnowledgeActivity, db)
                         "Mostrar papelera", "Salir de papelera" -> trash.value = !trash.value
                         "Ajustes" -> startActivity(Intent(this@KnowledgeActivity, SettingsActivity::class.java))
                     }
@@ -464,7 +466,7 @@ class KnowledgeActivity : AppCompatActivity() {
     }
 
     private fun showDetailActions(note: AnnotationEntity) {
-        val items = listOf("Copiar", "Compartir", "Versiones anteriores", "Mover a papelera", "Exportar anotación")
+        val items = listOf("Copiar", "Compartir", "Versiones anteriores", "Mover a papelera", "Exportar anotación", "Relaciones")
         MaterialAlertDialogBuilder(this).setTitle("Opciones de anotación")
             .setItems(items.toTypedArray()) { _, index ->
                 when (index) {
@@ -486,6 +488,7 @@ class KnowledgeActivity : AppCompatActivity() {
                             lifecycleScope.launch { repository.setDeleted(note.id, true) }
                         }.show()
                     4 -> chooseExport(setOf(note.id))
+                    5 -> com.javierrb35.bibliotecaia.analytics.AnnotationRelationsDialog.show(this, db, note.id)
                 }
             }
             .setNegativeButton("Volver") { _, _ -> showDetail(note) }
