@@ -266,6 +266,24 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
+    @Test fun bulkReplayRejectsConflictAcrossPagesWithoutPartialInsert() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val dao = db.readingActivityDao()
+            val original = event("original")
+            dao.record(listOf(original))
+            val rows = (0 until 521).map { event("batch-" + it) }
+            try {
+                dao.record(rows + original.copy(endMs = 3000))
+                fail("A conflict in the last page must roll back previous pages")
+            } catch (_: IllegalStateException) { }
+            assertEquals(listOf(original), dao.all())
+            dao.record(rows + rows + original)
+            assertEquals(rows.size + 1, dao.all().size)
+            assertEquals(original, dao.find(original.id))
+        }
+    }
+
     @Test fun catalogueProjectionUsesSharedProfileWithoutChangingBookOrSchema() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->

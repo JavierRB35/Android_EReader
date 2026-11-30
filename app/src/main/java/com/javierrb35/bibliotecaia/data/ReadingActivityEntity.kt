@@ -47,7 +47,10 @@ data class ReadingActivityEntity(
 @Dao
 abstract class ReadingActivityDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    protected abstract suspend fun insertIgnoringDuplicate(event: ReadingActivityEntity): Long
+    protected abstract suspend fun insertIgnoringDuplicates(events: List<ReadingActivityEntity>): List<Long>
+
+    @Query("SELECT * FROM reading_activity WHERE id IN (:ids)")
+    protected abstract suspend fun findBatch(ids: List<String>): List<ReadingActivityEntity>
 
     @Query("SELECT * FROM reading_activity ORDER BY sessionId, startMs, id")
     abstract suspend fun all(): List<ReadingActivityEntity>
@@ -80,10 +83,17 @@ abstract class ReadingActivityDao {
      */
     @Transaction
     open suspend fun record(events: List<ReadingActivityEntity>) {
-        events.forEach { event ->
-            event.validate()
-            if (insertIgnoringDuplicate(event) == -1L) {
-                check(find(event.id) == event) { "Conflicting reading event ID" }
+        // A bounded batch retains atomic conflict detection without a separate
+        // Room coroutine/SQL query per replayed event. Validate before insertion.
+        for (page in events.chunked(256)) {
+            page.forEach { it.validate() }
+            val inserted = insertIgnoringDuplicates(page)
+            val duplicates = page.filterIndexed { index, _ -> inserted[index] == -1L }
+            if (duplicates.isNotEmpty()) {
+                val existing = findBatch(duplicates.map { it.id }.distinct()).associateBy { it.id }
+                duplicates.forEach { event ->
+                    check(existing[event.id] == event) { "Conflicting reading event ID" }
+                }
             }
         }
     }
