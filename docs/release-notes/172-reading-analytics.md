@@ -1,0 +1,1 @@
+- Análisis de lectura accesible desde Inicio con indicadores de actividad observada, filtros temporales, por libro y modalidad, comparación de períodos, desglose y exportación CSV/JSON.

@@ -365,6 +365,9 @@ class MainActivity : AppCompatActivity() {
             findViewById<HorizontalScrollView>(R.id.scrollShelves).smoothScrollTo(0, 0)
         }
         findViewById<ImageButton>(R.id.btnViewMode).setOnClickListener { toggleViewMode() }
+        findViewById<View>(R.id.btnReadingAnalytics).setOnClickListener {
+            startActivity(Intent(this, com.javierrb35.bibliotecaia.analytics.ReadingDashboardActivity::class.java))
+        }
         findViewById<View>(R.id.btnOrganize).setOnClickListener {
             startActivity(Intent(this, OrganizeActivity::class.java))
         }

@@ -59,6 +59,12 @@ abstract class ReadingActivityDao {
     @Query("SELECT * FROM reading_activity WHERE bookHash = :bookHash ORDER BY startMs, id")
     abstract suspend fun forBook(bookHash: String): List<ReadingActivityEntity>
 
+    @Query("SELECT DISTINCT bookHash FROM reading_activity ORDER BY bookHash")
+    abstract suspend fun bookHashes(): List<String>
+
+    @Query("SELECT MIN(startMs) FROM reading_activity")
+    abstract suspend fun earliestStart(): Long?
+
     /**
      * Atomic replay: repeated identical events are harmless. A conflicting ID
      * fails the entire batch without replacing the earlier event or losing it.

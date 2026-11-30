@@ -1,0 +1,288 @@
+package com.javierrb35.bibliotecaia.analytics
+
+import android.app.DatePickerDialog
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.javierrb35.bibliotecaia.R
+import com.javierrb35.bibliotecaia.data.AppDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** Read-only local analytics; storage and the readers are not changed by browsing or exporting. */
+class ReadingDashboardActivity : AppCompatActivity() {
+    private val db by lazy { AppDatabase.get(this) }
+    private val zone get() = ZoneId.systemDefault()
+    private var period = ReadingDashboardView.Period.WEEK
+    private var mode = ReadingDashboardView.Mode.READING
+    private var book: String? = null
+    private var custom: ReadingDashboardFacts.Window? = null
+    private var currentScope: ReadingDashboardView.Scope? = null
+    private var exportScope: ReadingDashboardView.Scope? = null
+    private var exportZone: String? = null
+    private var loadJob: Job? = null
+    private lateinit var periodButton: MaterialButton
+    private lateinit var bookButton: MaterialButton
+    private lateinit var modeButton: MaterialButton
+    private lateinit var exportButton: MaterialButton
+    private lateinit var results: LinearLayout
+    private val prefs by lazy { getSharedPreferences("reading_dashboard", Context.MODE_PRIVATE) }
+    private var books = emptyList<Pair<String, String>>()
+    private val csvPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { finishExport(it, false) }
+    private val jsonPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { finishExport(it, true) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        fun setting(key: String, default: String) = savedInstanceState?.getString(key) ?: prefs.getString(key, default) ?: default
+        period = ReadingDashboardView.Period.entries.firstOrNull { it.name == setting("period", "WEEK") } ?: ReadingDashboardView.Period.WEEK
+        mode = ReadingDashboardView.Mode.entries.firstOrNull { it.name == setting("mode", "READING") } ?: ReadingDashboardView.Mode.READING
+        book = intent.getStringExtra("book_hash") ?: setting("book", "").ifBlank { null }
+        custom = parseWindow(setting("from", ""), setting("until", ""))
+        if (period == ReadingDashboardView.Period.CUSTOM && custom == null) period = ReadingDashboardView.Period.WEEK
+        val pending = parseWindow(savedInstanceState?.getString("export_from").orEmpty(),
+            savedInstanceState?.getString("export_until").orEmpty())
+        if (pending != null) {
+            val exportMode = ReadingDashboardView.Mode.entries.firstOrNull { it.name == savedInstanceState?.getString("export_mode") }
+            if (exportMode != null) exportScope = ReadingDashboardView.Scope(pending, savedInstanceState?.getString("export_book"), exportMode)
+            exportZone = savedInstanceState?.getString("export_zone")
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(24))
+            setBackgroundColor(getColor(R.color.bia_background))
+        }
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        heading.addView(button("‹", "Volver") { finish() }, LinearLayout.LayoutParams(dp(52), -2))
+        heading.addView(text("Análisis de lectura", 24, true), LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(heading)
+        content.addView(text("Actividad observada · lectura estimada, no comprensión ni tiempo histórico supuesto.", 14))
+        periodButton = button("Período") { choosePeriod() }
+        bookButton = button("Libro") { chooseBook() }
+        modeButton = button("Modalidad") { chooseMode() }
+        content.addView(periodButton)
+        content.addView(bookButton)
+        content.addView(modeButton)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(button("Limpiar") { period = ReadingDashboardView.Period.WEEK; book = null; mode = ReadingDashboardView.Mode.READING; reload() }, LinearLayout.LayoutParams(0, -2, 1f))
+        exportButton = button("Exportar") { chooseExport() }
+        actions.addView(exportButton, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(actions)
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(results)
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
+    }
+
+    override fun onResume() { super.onResume(); reload() }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("period", period.name); outState.putString("mode", mode.name)
+        outState.putString("book", book.orEmpty())
+        custom?.let { outState.putString("from", it.from.toString()); outState.putString("until", it.until.toString()) }
+        exportScope?.let {
+            outState.putString("export_from", it.window.from.toString())
+            outState.putString("export_until", it.window.until.toString())
+            outState.putString("export_book", it.book); outState.putString("export_mode", it.mode.name)
+            outState.putString("export_zone", exportZone)
+        }
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun parseWindow(from: String, until: String): ReadingDashboardFacts.Window? =
+        runCatching { ReadingDashboardFacts.Window(LocalDate.parse(from), LocalDate.parse(until)) }.getOrNull()
+
+    private fun choosePeriod() {
+        val items = ReadingDashboardView.Period.entries
+        MaterialAlertDialogBuilder(this).setTitle("Período").setItems(items.map { it.title }.toTypedArray()) { _, index ->
+            val selected = items[index]
+            if (selected == ReadingDashboardView.Period.CUSTOM) {
+                val today = LocalDate.now(zone)
+                pickDate("Desde", custom?.from ?: today.minusDays(6)) { from ->
+                    pickDate("Hasta (inclusive)", custom?.until?.minusDays(1) ?: today) { through ->
+                        if (through < from || through > today || from.isBefore(LocalDate.of(1970, 1, 2))) toast("Intervalo no válido.")
+                        else { custom = ReadingDashboardFacts.Window(from, through.plusDays(1)); period = selected; reload() }
+                    }
+                }
+            } else { period = selected; reload() }
+        }.setNegativeButton("Cancelar", null).show()
+    }
+    private fun pickDate(title: String, date: LocalDate, done: (LocalDate) -> Unit) {
+        DatePickerDialog(this, { _, y, m, d -> done(LocalDate.of(y, m + 1, d)) },
+            date.year, date.monthValue - 1, date.dayOfMonth).apply {
+            setTitle(title); datePicker.maxDate = System.currentTimeMillis()
+        }.show()
+    }
+    private fun chooseBook() {
+        val choices = books.toList()
+        MaterialAlertDialogBuilder(this).setTitle("Libro")
+            .setItems((listOf("Todos los libros") + choices.map { it.second }).toTypedArray()) { _, index ->
+                book = if (index == 0) null else choices[index - 1].first
+                reload()
+            }.setNegativeButton("Cancelar", null).show()
+    }
+    private fun chooseMode() {
+        val items = ReadingDashboardView.Mode.entries
+        MaterialAlertDialogBuilder(this).setTitle("Modalidad")
+            .setItems(items.map { it.title }.toTypedArray()) { _, index -> mode = items[index]; reload() }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private data class Result(val scope: ReadingDashboardView.Scope,
+        val current: ReadingDashboardFacts.Facts, val previous: ReadingDashboardFacts.Facts?,
+        val buckets: List<ReadingDashboardView.Bucket>, val titles: List<Pair<String, String>>,
+        val byBook: List<Pair<String, Long>>)
+
+    private fun reload() {
+        loadJob?.cancel()
+        currentScope = null; exportButton.isEnabled = false
+        periodButton.text = period.title; modeButton.text = mode.title
+        bookButton.text = books.firstOrNull { it.first == book }?.second ?: if (book == null) "Todos los libros" else "Libro seleccionado"
+        results.removeAllViews(); results.addView(text("Calculando actividad…", 15))
+        val selectedPeriod = period; val selectedMode = mode; val selectedBook = book; val selectedCustom = custom
+        val selectedZone = zone
+        prefs.edit().putString("period", period.name).putString("mode", mode.name).putString("book", book.orEmpty())
+            .putString("from", custom?.from?.toString().orEmpty()).putString("until", custom?.until?.toString().orEmpty()).apply()
+        loadJob = lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val dao = db.readingActivityDao()
+                    val today = LocalDate.now(selectedZone)
+                    val window = if (selectedPeriod == ReadingDashboardView.Period.CUSTOM) requireNotNull(selectedCustom)
+                        else ReadingDashboardView.window(selectedPeriod, today, dao.earliestStart(), selectedZone)
+                    val scope = ReadingDashboardView.Scope(window, selectedBook, selectedMode)
+                    val previous = if (selectedPeriod == ReadingDashboardView.Period.HISTORY) null else window.previous()
+                    val from = (previous?.from ?: window.from).atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0)
+                    val until = window.until.atStartOfDay(selectedZone).toInstant().toEpochMilli()
+                    val rows = dao.between(from, until)
+                    val hashes = selectedBook?.let { setOf(it) }
+                    val facts = ReadingDashboardFacts.calculate(rows, window, selectedZone, hashes, selectedMode.values)
+                    val prior = previous?.let { ReadingDashboardFacts.calculate(rows, it, selectedZone, hashes, selectedMode.values) }
+                    val catalogue = db.bookDao().searchDocuments().first()
+                    val titles = catalogue.associate { it.book.contentHash to (it.book.title + (it.book.authors?.let { a -> " · " + a } ?: "")) }
+                    val choices = (titles.keys + dao.bookHashes()).distinct().map { it to (titles[it] ?: "Obra sin ficha · " + it.take(12)) }.sortedBy { it.second }
+                    val byBook = ReadingDashboardView.select(rows, scope, selectedZone).groupBy { it.bookHash }.map { (hash, events) ->
+                        hash to ReadingTimeAnalytics.totalMs(events.map { it.interval() },
+                            window.from.atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0), until)
+                    }.sortedByDescending { it.second }
+                    Result(scope, facts, prior, ReadingDashboardView.buckets(window, facts), choices, byBook)
+                }
+                show(result)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                results.removeAllViews(); results.addView(text("No se pudo consultar el historial.", 16))
+                results.addView(button("Reintentar") { reload() })
+            }
+        }
+    }
+
+    private fun show(result: Result) {
+        currentScope = result.scope; books = result.titles
+        bookButton.text = books.firstOrNull { it.first == book }?.second ?: if (book == null) "Todos los libros" else "Libro seleccionado"
+        exportButton.isEnabled = result.current.observed
+        results.removeAllViews()
+        val w = result.scope.window
+        results.addView(text("${date(w.from)} – ${date(w.until.minusDays(1))}", 16, true))
+        val f = result.current
+        if (!f.observed) {
+            results.addView(text("Sin actividad registrada para estos filtros. No equivale a no haber leído.", 16))
+            return
+        }
+        results.addView(text(duration(f.totalMs), 30, true))
+        results.addView(text("${f.activeDays} días registrados · ${f.books} libros · ${f.sessions} sesiones", 15))
+        result.previous?.let { prior ->
+            results.addView(text(if (!prior.observed) "Período anterior equivalente: sin datos registrados."
+                else "Período anterior equivalente: ${duration(prior.totalMs)}. Comparación solo de registros disponibles.", 14))
+        }
+        results.addView(text("Actividad por período", 20, true))
+        val max = result.buckets.mapNotNull { it.observedMs }.maxOrNull()?.coerceAtLeast(1) ?: 1L
+        for (bucket in result.buckets) {
+            val label = if (bucket.from.plusDays(1) == bucket.until) date(bucket.from)
+                else "${date(bucket.from)} – ${date(bucket.until.minusDays(1))}"
+            val value = bucket.observedMs
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
+            row.addView(text(label + " · " + (value?.let(::duration) ?: "Sin registro"), 14))
+            if (value != null) {
+                row.addView(LinearProgressIndicator(this).apply {
+                    this.max = 1000; progress = (value.toDouble() / max * 1000).toInt().coerceIn(1, 1000)
+                    setIndicatorColor(getColor(R.color.bia_accent)); trackColor = getColor(R.color.bia_outline)
+                    contentDescription = "$label: ${duration(value)}"
+                })
+                row.addView(button("Ver período") {
+                    custom = ReadingDashboardFacts.Window(bucket.from, bucket.until); period = ReadingDashboardView.Period.CUSTOM; reload()
+                })
+            }
+            results.addView(row)
+        }
+        results.addView(text("Por libro", 20, true))
+        results.addView(text("Los tiempos de libros distintos pueden solaparse; no deben sumarse para obtener el total.", 13))
+        result.byBook.forEach { (hash, time) ->
+            val name = books.firstOrNull { it.first == hash }?.second ?: hash.take(12)
+            results.addView(button("$name · ${duration(time)}") { book = hash; reload() })
+        }
+    }
+
+    private fun chooseExport() {
+        val scope = currentScope ?: return
+        MaterialAlertDialogBuilder(this).setTitle("Exportar historial filtrado")
+            .setMessage("Se exportan los eventos originales que coinciden con los filtros, incluidos sus intervalos completos e identificadores. No se incluyen claves ni texto de notas.")
+            .setPositiveButton("CSV") { _, _ -> exportScope = scope; exportZone = zone.id; csvPicker.launch("lectura.csv") }
+            .setNeutralButton("JSON") { _, _ -> exportScope = scope; exportZone = zone.id; jsonPicker.launch("lectura.json") }
+            .setNegativeButton("Cancelar", null).show()
+    }
+    private fun finishExport(uri: Uri?, json: Boolean) {
+        val scope = exportScope; val storedZone = exportZone
+        exportScope = null; exportZone = null
+        if (uri == null || scope == null || storedZone == null) return
+        lifecycleScope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) {
+                    val z = ZoneId.of(storedZone)
+                    val from = scope.window.from.atStartOfDay(z).toInstant().toEpochMilli().coerceAtLeast(0)
+                    val until = scope.window.until.atStartOfDay(z).toInstant().toEpochMilli()
+                    val rows = ReadingDashboardView.select(db.readingActivityDao().between(from, until), scope, z)
+                    val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
+                    stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        if (json) ReadingHistoryExport.json(rows, writer) else ReadingHistoryExport.csv(rows, writer)
+                    }
+                    rows.size
+                }
+                toast("Eventos exportados: $count")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { toast("No se pudo completar la exportación.") }
+        }
+    }
+    private fun date(day: LocalDate) = day.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+    private fun duration(ms: Long): String {
+        val seconds = ms / 1000
+        return if (seconds >= 3600) "${seconds / 3600} h ${seconds / 60 % 60} min"
+            else if (seconds >= 60) "${seconds / 60} min ${seconds % 60} s" else "$seconds s"
+    }
+    private fun text(value: String, size: Int, heading: Boolean = false) = TextView(this).apply {
+        text = value; textSize = size.toFloat(); setTextColor(getColor(R.color.bia_text))
+        setPadding(0, dp(4), 0, dp(4))
+        if (heading) { setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); androidx.core.view.ViewCompat.setAccessibilityHeading(this, true) }
+    }
+    private fun button(value: String, description: String = value, action: () -> Unit) = MaterialButton(this).apply {
+        text = value; contentDescription = description; isAllCaps = false; minHeight = dp(48); setOnClickListener { action() }
+    }
+    private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
+    private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
+}
