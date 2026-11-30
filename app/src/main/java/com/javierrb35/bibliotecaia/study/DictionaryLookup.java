@@ -21,7 +21,7 @@ final class DictionaryLookup {
         Entry(String definition, String url) { this.definition=definition; this.url=url; }
     }
     private static final Map<String,Entry> CACHE = new LinkedHashMap<String,Entry>(64,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Entry> e) { return size()>128; }
+        @Override protected boolean removeEldestEntry(Map.Entry<String,DictionaryLookup.Entry> e) { return size()>128; }
     };
     static String word(String selected) {
         if(selected==null) return null;
