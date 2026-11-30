@@ -558,3 +558,13 @@ El agente de diseño dejó pendiente la «revisión visual real… hasta dispone
 - SIGUIENTE EJECUCIÓN: comprobar reintento exacto; investigar cualquier bloqueo de instrumentación; integrar main sin perder migración #179 y validar compatibilidad de bases; completar ZIP acotado y captura diferenciada. Criterio: gates pertinentes verdes sobre HEAD integrado, sin pérdida de historial, sin duplicados. Si CI sigue activo, avanzar en ZIP o modalidades en rama propia next. Sin publicación parcial.
 
 - Reproducción masiva de Room en lotes de 256 con detección de colisiones por consulta agrupada; transacción completa preservada incluso cuando el conflicto está en la última página. Nueva regresión con 521 filas, replay y rollback. CI pendiente.
+
+
+## #179 — Estados de lectura (30/11/2026)
+- Rama propia `feat/179-reading-status`, base 3b23a386; #173/#174 informadas del alcance y migración. No tocar ramas ajenas. Si se integra primero, la migración de analítica WIP deberá ser v8→v9.
+- Cinco estados en ficha/filtros; PENDING y FINISHED conservan códigos, WANT_TO_READ es nuevo. Favoritos independiente. Transición al abrir/leer conserva criterio anterior; edición actualiza solo estado. Descarga/revinculación/importación existente y edición bibliográfica/favoritos también actualizan únicamente campos propios para no sobrescribir un estado concurrente. Causa detectada: restauración previa no reconciliaba estados de fichas existentes. Nuevo campo versionado Room v7→v8, codec aditivo y reconciliación por hash/fecha con desempate determinista; las copias históricas sin fecha no degradan decisiones versionadas. Dispositivos antiguos no entienden el nuevo estado: actualizar todos para usarlo.
+- Pruebas JVM de codec/filtros y emulador Room/migración/recorrido A/B sintético, UI de filtros y ficha. CI y APK pendientes; físico Drive A/B pendiente. El esquema 8 generado por KSP debe incorporarse desde CI antes de fusión.
+
+
+
+- #172 integración #179: esquema 8 oficial conservado; migración 8→9 añade actividad, evidencia y ediciones. Pruebas desde v7 y v8 publicado conservan estado versionado, favoritos, posición y evidencia; pendientes CI. Esquemas previos WIP no publicados se sustituyen, no se degrada ninguna instalación oficial.

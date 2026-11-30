@@ -118,6 +118,9 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 
 - 30/11: HEAD 3d77da6e acreditado 8/8, incluida regresión integral reintentada 46393186683 (job 141788375411) y consulta real 46393186703. Back colapsa rango sin cerrar lector; paridad API34/API36 verde. Físico pendiente. Integración con P0 #178 conserva ambas entradas; validar combinación.
 
+## #179 — Estados de lectura
+Conservar PENDING/FINISHED históricos y nuevo WANT_TO_READ, estado explícito independiente de progreso/localización/favorito; escrituras parciales de descarga, revinculación y edición impiden sobrescrituras de fichas obsoletas; reconciliación por SHA-256 y fecha por estado (desempate determinista; datos legacy sin fecha no sobrescriben). Pruebas BackupCodecTest, LibrarySearchTest, BackupRestoreInstrumentedTest (migración v7→v8 y estado), SharedLibraryJourneyTest (A/B y cambios offline), LibraryHomeUxDeviceTest (filtros y recreación), BookDetailLaunchTest (selector de ficha y persistencia). Pendiente CI, APK y aceptación física con dos dispositivos actualizados.
+
 
 ## #172 — Persistencia de actividad lectora
 Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento estable y original por SHA-256 independiente del UUID local. Reintento idéntico no duplica, colisión revierte lote; intervalos semiabiertos. Pruebas permanentes: ReadingTimeAnalyticsTest (núcleo, primer HEAD e6ae0bb5 validado por CI) y ReadingActivityStorageDeviceTest (fixture v7 versionado, catálogo/posición preservados, reapertura, idempotencia y rollback, incluida en startup smoke). Nuevo HEAD pendiente de CI; captura, sincronización/backup, APK y aceptación física pendientes. No declarar historial disponible todavía.
@@ -247,3 +250,6 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172: `ReadingActivityStorageDeviceTest.verifiedHistoryIndexDeduplicatesAcrossBlocksAndRemovesScratch`: 8193 IDs, duplicados por bloque, páginas de consulta acotadas, detección de ID ausente, limpieza de SQLite privado. Pendiente de ejecución CI; no acredita Drive físico ni ZIP integral.
 
 - #172: `ReadingActivityStorageDeviceTest.bulkReplayRejectsConflictAcrossPagesWithoutPartialInsert`: 521 filas, conflicto al final, rollback de todas las páginas y replay idempotente. Pendiente de CI.
+
+
+- #172 integración #179: esquema 8 oficial conservado; migración 8→9 añade actividad, evidencia y ediciones. Pruebas desde v7 y v8 publicado conservan estado versionado, favoritos, posición y evidencia; pendientes CI. Esquemas previos WIP no publicados se sustituyen, no se degrada ninguna instalación oficial.

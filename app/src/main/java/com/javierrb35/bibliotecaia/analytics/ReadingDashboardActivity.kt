@@ -344,7 +344,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     val choices = (titles.keys + dao.bookHashes()).distinct().map { it to (titles[it] ?: "Obra sin ficha · " + it.take(12)) }.sortedBy { it.second }
                     val byBook = summary.byBook
                     val insights = summary.insights
-                    val candidates = catalogue.filter { it.book.readingStatus == com.javierrb35.bibliotecaia.data.ReadingStatus.PENDING }
+                    val candidates = catalogue.filter { it.book.readingStatus in setOf(com.javierrb35.bibliotecaia.data.ReadingStatus.PENDING, com.javierrb35.bibliotecaia.data.ReadingStatus.WANT_TO_READ) }
                         .map { it.book.title + (it.book.authors?.let { a -> " · " + a } ?: "") }.sorted()
                     Result(scope, facts, prior, ReadingDashboardView.buckets(window, facts), choices, byBook, insights, candidates, catalogue)
                 }
@@ -510,7 +510,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
     }
 
     private fun showPortfolio(p: ReadingInsights.Portfolio) {
-        val labels = mapOf("PENDING" to "Pendientes", "READING" to "En lectura", "FINISHED" to "Terminados", "ABANDONED" to "Abandonados")
+        val labels = mapOf("PENDING" to "En Biblioteca", "WANT_TO_READ" to "Quiero leer", "READING" to "En lectura", "FINISHED" to "Leído", "ABANDONED" to "Abandonado")
         val message = buildString {
             appendLine("Obras en catálogo: ${p.total}")
             for (status in com.javierrb35.bibliotecaia.data.ReadingStatus.entries)

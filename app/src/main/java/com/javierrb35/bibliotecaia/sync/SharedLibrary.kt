@@ -304,7 +304,7 @@ object SharedLibrary {
                                     verifiedCopy(source, sourceInventory, book, temp)
                                     val linked = OriginalLinker(context.filesDir).link(temp, listOf(book))
                                         ?: error("No se pudo conservar el original de " + book.title)
-                                    db.bookDao().update(linked)
+                                    check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) { "El libro ya no pertenece a la biblioteca." }
                                 } finally { temp.delete() }
                             }
                         }
@@ -371,7 +371,7 @@ object SharedLibrary {
                                     verifiedCopy(source, sourceInventory, book, temp)
                                     val linked = OriginalLinker(context.filesDir).link(temp, listOf(book))
                                         ?: error("No se pudo conservar el original de " + book.title)
-                                    db.bookDao().update(linked)
+                                    check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) { "El libro ya no pertenece a la biblioteca." }
                                 } finally { temp.delete() }
                             }
                         }
@@ -960,7 +960,7 @@ object SharedLibrary {
                                 ?: error("El libro ya no pertenece a la biblioteca.")
                             val linked = OriginalLinker(filesDir).link(file, listOf(current))
                                 ?: error("No se puede colocar el original en el dispositivo.")
-                            db.bookDao().update(linked)
+                            check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) { "El libro ya no pertenece a la biblioteca." }
                         }
                     } finally { file.delete() }
                 }
@@ -1548,7 +1548,21 @@ object SharedLibrary {
                     },
                 )
                 if (repair.hasChanges) {
-                    db.bookDao().update(MetadataReconciler.apply(current, repair))
+                    // Re-check the current metadata inside the transaction; parsing
+                    // the original may have overlapped a local or remote state edit.
+                    db.withTransaction {
+                        val latest = db.bookDao().findById(current.id)
+                        if (latest != null && latest.contentHash == current.contentHash) {
+                            val safe = MetadataRepairPlan(
+                                title = repair.title?.takeIf {
+                                    BookMetadataPlaceholders.isPlaceholderTitle(latest.title, latest.fileName)
+                                },
+                                authors = repair.authors?.takeIf {
+                                    BookMetadataPlaceholders.isPlaceholderAuthors(latest.authors)
+                                })
+                            if (safe.hasChanges) db.bookDao().update(MetadataReconciler.apply(latest, safe))
+                        }
+                    }
                 }
                 // Etiquetas y argumento del propio archivo, solo si faltan (#155).
                 if (rich != null) {

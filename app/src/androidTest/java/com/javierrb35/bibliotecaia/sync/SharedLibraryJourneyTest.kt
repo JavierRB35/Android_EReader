@@ -55,6 +55,51 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun readingStatusReconcilesAcrossExistingDevicesAndOfflineEdits() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "status-sync-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val original = File(cloud, "fixture.epub").apply { writeText("Original fixture") }
+            val hash = SharedDocumentStore.hash(original.readBytes())
+            val base = BookEntity("book-a", "Libro", null, BookFormat.EPUB, original.name, "",
+                hash, original.length(), 1L)
+            a.bookDao().insert(base)
+            b.bookDao().insert(base.copy(id = "book-b", favorite = true))
+            suspend fun sync(db: AppDatabase, owner: String) {
+                val result = SharedLibrary.syncStore(store, db, owner.repeat(32))
+                assertTrue(result.errors.toString(), result.errors.isEmpty())
+            }
+            sync(a, "a")
+            sync(b, "b")
+            a.readingDao().setReadingStatus("book-a", "WANT_TO_READ", 100L)
+            sync(a, "a")
+            sync(b, "b")
+            assertEquals(ReadingStatus.WANT_TO_READ, b.bookDao().findById("book-b")!!.readingStatus)
+            assertTrue(b.bookDao().findById("book-b")!!.favorite)
+            // Both devices modify their own copy while disconnected.
+            a.readingDao().setReadingStatus("book-a", "ABANDONED", 200L)
+            b.readingDao().setReadingStatus("book-b", "FINISHED", 300L)
+            sync(a, "a")
+            sync(b, "b")
+            sync(a, "a")
+            assertEquals(ReadingStatus.FINISHED, a.bookDao().findById("book-a")!!.readingStatus)
+            assertEquals(ReadingStatus.FINISHED, b.bookDao().findById("book-b")!!.readingStatus)
+            // Explicitly resetting to library is a newer choice, not a legacy default.
+            b.readingDao().setReadingStatus("book-b", "PENDING", 400L)
+            sync(b, "b")
+            sync(a, "a")
+            assertEquals(ReadingStatus.PENDING, a.bookDao().findById("book-a")!!.readingStatus)
+            assertEquals(400L, a.bookDao().findById("book-a")!!.readingStatusUpdatedAt)
+            assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
+            assertEquals(1, a.backupDao().booksAll().size)
+            assertEquals(1, b.backupDao().booksAll().size)
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "history-sync-" + UUID.randomUUID()).apply { mkdirs() }
