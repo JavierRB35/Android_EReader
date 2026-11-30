@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #172 — Preparación del gate integral de avance (30/11/2026)
+- 48cd067ef2486f5d806dab62b97bbf8b7b40c1dc acreditado 7/7 SUCCESS. Calidad 46435444669, regresión 46435444510, paridad 46435444494, startup 46435444667, editor 46435444575, renderizado 46435444634 y recorridos 46435444603. No reutilizar como acreditación de la nueva unidad.
+- Añadidas regresiones de migración v9 con actividad histórica, ZIP de historial mixto, reconciliación A/B por bloques y exclusión de avance corregido; documentación de formatos y notas españolas. Sin evidencia, el cálculo omite barrido espacial. Pendiente CI del nuevo HEAD y revisión AN-001–013/Conocimiento.
+- #174 continúa draft 20bf8ca7: no tocar su rama ni fusionar WIP. Los metadatos de análisis y Room 10 necesitan coordinación si #174 amplía la persistencia. A/B físico pendiente, sin costes/servicios nuevos ni borrado.
+
 ## #172 — Cobertura y repetición observada (30/11/2026)
 - 48cd067e ha superado los siete workflows. Esta unidad añade señal de movimiento distinta de pulsaciones, invalida navegación explícita/reflow y conserva evidencia solo para desplazamientos cercanos tras crédito continuo.
 - Panel, informes y analista utilizan rangos estimados UTF-16 por motor/sección. Unión espacial y repetición no simultánea por barrido SQLite temporal; se deduplican solapamientos, no se suman dos dispositivos. Se atribuye al final del evento dentro del filtro horario; correcciones REPLACE/EXCLUDE eliminan la evidencia efectiva, RESTORE recupera el original. Sin evidencia = desconocido. No se convierte a palabras/páginas ni comprensión; motores diferentes no comparten coordenadas.

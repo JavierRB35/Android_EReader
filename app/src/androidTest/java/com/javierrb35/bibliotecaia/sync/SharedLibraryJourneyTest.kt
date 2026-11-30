@@ -63,7 +63,7 @@ class SharedLibraryJourneyTest {
         val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val hash = "c".repeat(64)
         val first = ReadingActivityEntity("event-a", "session-a", hash, "a", 1000, 3000,
-            "Europe/Madrid", "VISUAL_ESTIMATED")
+            "Europe/Madrid", "VISUAL_ESTIMATED", com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 100, 200).encode())
         val second = ReadingActivityEntity("event-b", "session-b", hash, "b", 2000, 4000,
             "Europe/Madrid", "VISUAL_ESTIMATED")
         val ownerA = "a".repeat(32)

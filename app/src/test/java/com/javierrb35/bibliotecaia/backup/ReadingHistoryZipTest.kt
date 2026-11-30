@@ -33,7 +33,8 @@ class ReadingHistoryZipTest {
         return target.toByteArray()
     }
     @Test fun multipleBlocksRoundTripWithoutEmbeddingHistoryInCatalogue() {
-        val rows = listOf(event("a", 1000), event("b", 40L * 24 * 60 * 60 * 1000))
+        val rows = listOf(event("a", 1000), event("b", 40L * 24 * 60 * 60 * 1000).copy(
+            modality = "VISUAL_ESTIMATED", advance = com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 20, 120).encode()))
         val bytes = archive(rows)
         val read = CompleteBackupArchive.read(bytes.inputStream(), dir.newFolder())
         assertTrue(BackupCodec.fromJson(read.json).readingActivity.isEmpty())

@@ -7,3 +7,6 @@
 - Patrones de actividad por hora local, día de semana y mes, intensidad y continuidad de los registros disponibles.
 - Filtros avanzados, vistas guardadas, registros históricos sin fecha/duración inventada y relaciones manuales entre anotaciones.
 - Exportación del historial por páginas, sin cargar todos los eventos en memoria, y acceso a las relaciones compartidas desde Conocimiento y cada anotación.
+
+- Medición adaptativa al texto visible y ritmo observado en EPUB/MOBI, con exclusión de saltos, pausas, selección y reflujo; los rangos de avance y repetición estimados se identifican explícitamente, sin inferir comprensión ni completar datos antiguos.
+- Filtros de idioma, época y horas locales; historial calculado por páginas con ordenación temporal y espacial en disco; exportación de originales y correcciones con evidencia conservada.

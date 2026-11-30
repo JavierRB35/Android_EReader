@@ -59,8 +59,8 @@ internal object ReadingSummary {
                                         val instant = row.endMs - 1
                                         val hour = java.time.Instant.ofEpochMilli(instant).atZone(zone).hour
                                         val selectedHour = scope.dimensions.hours.isEmpty() || hour in scope.dimensions.hours
-                                        val currentAdvance = current && selectedHour && instant in currentFrom until until
-                                        val priorAdvance = prior && selectedHour && instant in from until priorUntil
+                                        val currentAdvance = current && selectedHour && instant >= currentFrom && instant < until
+                                        val priorAdvance = prior && selectedHour && instant >= from && instant < priorUntil
                                         if (currentAdvance || priorAdvance) {
                                             advanceInsert.clearBindings()
                                             advanceInsert.bindString(1, row.id); advanceInsert.bindString(2, row.sessionId)
@@ -106,6 +106,9 @@ internal object ReadingSummary {
                     .use { Math.toIntExact(it.simpleQueryForLong()) }
             }
             val result = aggregate.finish(sessions("is_current"), if (previous == null) 0 else sessions("is_prior"))
+            // Legacy histories and listening-only filters avoid the spatial sweep entirely.
+            if (sql.compileStatement("SELECT EXISTS(SELECT 1 FROM advance_ranges)")
+                    .use { it.simpleQueryForLong() } == 0L) return result
             ReadingAdvanceCoverage.sessionBounds(sql)
             val advance = ReadingAdvanceCoverage.calculate(sql, false, coroutine)
             val priorAdvance = if (previous == null) null else ReadingAdvanceCoverage.calculate(sql, true, coroutine)

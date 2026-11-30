@@ -81,6 +81,49 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
+    @Test fun v9ToV10PreservesLegacyActivityAndNewEvidenceAcrossReopen() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        val name = "analytics-v9-${UUID.randomUUID()}.db"
+        val file = app.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        try {
+            val schema = instrumentation.context.assets
+                .open("com.javierrb35.bibliotecaia.data.AppDatabase/8.json")
+                .bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+                val entities = schema.getJSONArray("entities")
+                for (i in 0 until entities.length()) {
+                    val table = entities.getJSONObject(i)
+                    val tableName = table.getString("tableName")
+                    sql.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", tableName))
+                    val indices = table.getJSONArray("indices")
+                    for (j in 0 until indices.length())
+                        sql.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", tableName))
+                }
+                val setup = schema.getJSONArray("setupQueries")
+                for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
+                sql.execSQL("CREATE TABLE reading_analytics_edits (id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL, writer TEXT NOT NULL)")
+                sql.execSQL("INSERT INTO reading_activity (id,sessionId,bookHash,deviceKey,startMs,endMs,zoneId,modality) VALUES (?,?,?,?,?,?,?,?)",
+                    arrayOf<Any>("legacy", "session-1", hash, "device-1", 1000, 2000, "Europe/Madrid", "VISUAL_ESTIMATED"))
+                sql.version = 9
+            }
+            fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
+                .addMigrations(AppDatabase.MIGRATION_9_10).build()
+            val observed = event("observed", 2000, 3000).copy(advance =
+                com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 100, 200).encode())
+            open().withClosed { db ->
+                assertEquals(event("legacy"), db.readingActivityDao().find("legacy"))
+                db.readingActivityDao().record(listOf(observed))
+            }
+            open().withClosed { db ->
+                assertEquals(10, db.openHelper.readableDatabase.version)
+                assertNull(db.readingActivityDao().find("legacy")?.advance)
+                assertEquals(observed, db.readingActivityDao().find("observed"))
+            }
+        } finally { app.deleteDatabase(name) }
+    }
+
     @Test fun traversalCoverageUnionsConcurrentDevicesAndOnlyCountsDisjointRepetition() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
