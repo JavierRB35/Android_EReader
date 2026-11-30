@@ -4,6 +4,10 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #172 — Reparación compilación de agregación paginada (30/11/2026)
+- HEAD 9c08892d: 7/7 workflows fallidos; calidad 46433925956, job 141900718289, acredita referencia Kotlin ensureActive sin resolver en ReadingPeriodicReports.kt:116, tanto debug como release. Se incorpora el import de la extensión de coroutines; no se elimina la comprobación de cancelación ni se modifica ninguna prueba. Nuevo commit pendiente de CI exacta.
+- PR #174 permanece ajena en 20bf8ca7. Restan avance/relectura, auditoría AN-001–013/Conocimiento, controles finales y publicación. No declarar aceptación física ni publicar WIP.
+
 ## #172 — Estimación adaptativa en maquetación EPUB original (30/11/2026)
 - ReadiumReadingViewport consulta geometría existente del documento EPUB mediante el evaluador JavaScript ya disponible. Devuelve solo tres números (inicio/fin aproximados y unidades visibles), no texto. Pondera palabras/ideogramas por área visible de las líneas; es estimación de contenido visible, no comprensión ni finalización.
 - Límites conservadores: 4.096 nodos, 4 millones de posiciones UTF-16, 16.384 caracteres examinados visibles, 256 rectángulos por nodo y presupuesto temporal comprobado por bloques. Documento no medible/función no disponible devuelve desconocido y conserva fallback; no se sustituye por un total inventado.
