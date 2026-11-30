@@ -232,6 +232,8 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/shelf_favorites"/>
                 <com.google.android.material.chip.Chip android:id="@+id/chipPending" style="@style/Widget.BibliotecaIA.Filter"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/shelf_pending"/>
+                <com.google.android.material.chip.Chip android:id="@+id/chipWantToRead" style="@style/Widget.BibliotecaIA.Filter"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/shelf_want_to_read"/>
                 <com.google.android.material.chip.Chip android:id="@+id/chipReading" style="@style/Widget.BibliotecaIA.Filter"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/shelf_reading"/>
                 <com.google.android.material.chip.Chip android:id="@+id/chipFinished" style="@style/Widget.BibliotecaIA.Filter"

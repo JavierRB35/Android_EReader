@@ -696,14 +696,15 @@ class BookDetailActivity : AppCompatActivity() {
 
     private fun promptReadingStatus() {
         val current = book ?: return
-        val options = ReadingStatus.values()
+        val options = ReadingStatus.displayOrder
         AlertDialog.Builder(this)
             .setTitle(R.string.btn_cycle_status)
             .setSingleChoiceItems(options.map(::statusLabel).toTypedArray(),
                 options.indexOf(current.readingStatus)) { dialog, which ->
                 lifecycleScope.launch {
                     try {
-                        db.bookDao().update(current.copy(readingStatus = options[which]))
+                        com.javierrb35.bibliotecaia.data.ReadingRepository(applicationContext)
+                            .setReadingStatus(current.id, options[which])
                         load(current.id)
                     } catch (_: Exception) {
                         Toast.makeText(this@BookDetailActivity,
@@ -860,6 +861,7 @@ class BookDetailActivity : AppCompatActivity() {
     private fun statusLabel(status: ReadingStatus): String = getString(
         when (status) {
             ReadingStatus.PENDING -> R.string.status_pending
+            ReadingStatus.WANT_TO_READ -> R.string.status_want_to_read
             ReadingStatus.READING -> R.string.status_reading
             ReadingStatus.FINISHED -> R.string.status_finished
             ReadingStatus.ABANDONED -> R.string.status_abandoned

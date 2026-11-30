@@ -91,6 +91,7 @@ object BackupCodec {
         .put("added_at", b.addedAt)
         .put("last_opened_at", b.lastOpenedAt ?: JSONObject.NULL)
         .put("reading_status", b.readingStatus.name)
+        .put("reading_status_updated_at", b.readingStatusUpdatedAt)
         .put("favorite", b.favorite)
         .put("progress", b.progress.toDouble())
 
@@ -234,6 +235,11 @@ object BackupCodec {
             .getOrDefault(ReadingStatus.PENDING),
         favorite = o.optBoolean("favorite", false),
         progress = o.optDouble("progress", 0.0).toFloat(),
+        // Legacy snapshots (and unknown future status values) have no authority
+        // to overwrite a locally versioned reading status.
+        readingStatusUpdatedAt = o.optLong("reading_status_updated_at", 0L)
+            .takeIf { it in 1 until Long.MAX_VALUE &&
+                ReadingStatus.values().any { status -> status.name == o.optString("reading_status") } } ?: 0L,
     )
 
     private fun categoryFrom(o: JSONObject): CategoryEntity = CategoryEntity(

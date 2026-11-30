@@ -1,5 +1,6 @@
 package com.javierrb35.bibliotecaia.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -8,7 +9,16 @@ import androidx.room.PrimaryKey
 enum class BookFormat { EPUB, PDF, MOBI }
 
 /** Estados de lectura de la biblioteca (Prompt Maestro §7.1). Favorito es ortogonal: columna `favorite`. */
-enum class ReadingStatus { PENDING, READING, FINISHED, ABANDONED }
+enum class ReadingStatus {
+    // Persisted names remain compatible with historical Room databases and backups.
+    PENDING, READING, FINISHED, ABANDONED, WANT_TO_READ;
+
+    val startsReadingOnOpen: Boolean get() = this == PENDING || this == WANT_TO_READ
+
+    companion object {
+        val displayOrder = listOf(PENDING, WANT_TO_READ, READING, FINISHED, ABANDONED)
+    }
+}
 
 @Entity(tableName = "books", indices = [Index(value = ["contentHash"], unique = true)])
 data class BookEntity(
@@ -24,7 +34,9 @@ data class BookEntity(
     val lastOpenedAt: Long? = null,
     val readingStatus: ReadingStatus = ReadingStatus.PENDING,
     val favorite: Boolean = false,         // v2: estante "Favoritos", ortogonal al estado de lectura
-    val progress: Float = 0f               // 0..1; refinado con localizadores estables en el Incremento 2
+    val progress: Float = 0f,              // 0..1; refinado con localizadores estables en el Incremento 2
+    // Zero denotes a legacy/unversioned state, never a newer explicit decision.
+    @ColumnInfo(defaultValue = "0") val readingStatusUpdatedAt: Long = 0L
 )
 
 @Entity(tableName = "categories")

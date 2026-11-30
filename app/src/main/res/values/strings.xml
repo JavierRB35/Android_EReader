@@ -11,9 +11,10 @@
 
     <string name="shelf_all">Todos</string>
     <string name="shelf_favorites">Favoritos</string>
-    <string name="shelf_pending">Pendientes</string>
+    <string name="shelf_pending">En Biblioteca</string>
+    <string name="shelf_want_to_read">Quiero leer</string>
     <string name="shelf_reading">En lectura</string>
-    <string name="shelf_finished">Terminados</string>
+    <string name="shelf_finished">Leído</string>
     <string name="shelf_abandoned">Abandonados</string>
 
     <string name="collection_view_title">Colección: %1$s</string>
@@ -50,9 +51,10 @@
     <string name="detail_assign_collections">Colecciones del libro</string>
     <string name="detail_no_items_to_assign">No hay elementos todavía. Créalos en Organizar.</string>
 
-    <string name="status_pending">Pendiente</string>
+    <string name="status_pending">En Biblioteca</string>
+    <string name="status_want_to_read">Quiero leer</string>
     <string name="status_reading">En lectura</string>
-    <string name="status_finished">Terminado</string>
+    <string name="status_finished">Leído</string>
     <string name="status_abandoned">Abandonado</string>
 
     <string name="organize_title">Organizar</string>
