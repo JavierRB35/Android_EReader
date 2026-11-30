@@ -2,3 +2,4 @@
 - Cartera bibliográfica por estados, cartografía por autores/categorías/etiquetas y diario de actividad registrada, con acceso a detalle diario.
 - Objetivos opcionales y simulación de ritmos de lectura, previsiones con semanas confirmadas y error retrospectivo cuando existen datos suficientes.
 - Registro voluntario de lecturas conocidas y reflexiones; relaciones temáticas del catálogo y analista IA con consentimiento y hechos calculados localmente.
+- Informes de análisis filtrado en Markdown, Excel y PDF, con indicadores locales, cartera, cartografía y diario.

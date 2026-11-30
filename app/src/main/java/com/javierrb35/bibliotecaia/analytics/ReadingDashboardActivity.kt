@@ -38,6 +38,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private var currentScope: ReadingDashboardView.Scope? = null
     private var exportScope: ReadingDashboardView.Scope? = null
     private var exportZone: String? = null
+    private var exportCompare = false
     private var loadJob: Job? = null
     private var analysisRunning = false
     private lateinit var periodButton: MaterialButton
@@ -49,6 +50,9 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private var books = emptyList<Pair<String, String>>()
     private val csvPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { finishExport(it, false) }
     private val jsonPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { finishExport(it, true) }
+    private val markdownPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { finishReport(it, "md") }
+    private val excelPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { finishReport(it, "xlsx") }
+    private val pdfPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { finishReport(it, "pdf") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +68,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
             val exportMode = ReadingDashboardView.Mode.entries.firstOrNull { it.name == savedInstanceState?.getString("export_mode") }
             if (exportMode != null) exportScope = ReadingDashboardView.Scope(pending, savedInstanceState?.getString("export_book"), exportMode)
             exportZone = savedInstanceState?.getString("export_zone")
+            exportCompare = savedInstanceState?.getBoolean("export_compare") == true
         }
 
         val content = LinearLayout(this).apply {
@@ -103,6 +108,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
             outState.putString("export_until", it.window.until.toString())
             outState.putString("export_book", it.book); outState.putString("export_mode", it.mode.name)
             outState.putString("export_zone", exportZone)
+            outState.putBoolean("export_compare", exportCompare)
         }
         super.onSaveInstanceState(outState)
     }
@@ -219,6 +225,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
             }
         })
         results.addView(button("Analista IA") { askAnalyst(result) })
+        results.addView(button("Informes") { chooseReport(result) })
+        results.addView(button("Actualizar datos") { reload() })
         if (!f.observed) {
             results.addView(text("Sin actividad registrada para estos filtros. No equivale a no haber leído.", 16))
             return
@@ -343,6 +351,60 @@ class ReadingDashboardActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this).setTitle(title)
             .setView(ScrollView(this).apply { addView(value) })
             .setPositiveButton("Cerrar", null).show()
+    }
+
+    private fun chooseReport(result: Result) {
+        MaterialAlertDialogBuilder(this).setTitle("Informe de análisis lector")
+            .setItems(arrayOf("Markdown (.md)", "Excel (.xlsx)", "PDF (.pdf)")) { _, index ->
+                exportScope = result.scope
+                exportZone = zone.id
+                exportCompare = result.previous != null
+                when (index) {
+                    0 -> markdownPicker.launch("informe-lectura.md")
+                    1 -> excelPicker.launch("informe-lectura.xlsx")
+                    2 -> pdfPicker.launch("informe-lectura.pdf")
+                }
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun finishReport(uri: Uri?, format: String) {
+        val scope = exportScope; val storedZone = exportZone; val compare = exportCompare
+        exportScope = null; exportZone = null; exportCompare = false
+        if (uri == null || scope == null || storedZone == null) return
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val z = ZoneId.of(storedZone)
+                    val window = scope.window
+                    fun stamp(day: LocalDate) = day.atStartOfDay(z).toInstant().toEpochMilli().coerceAtLeast(0)
+                    val priorWindow = if (compare) window.previous() else null
+                    val rows = db.readingActivityDao().between(stamp(priorWindow?.from ?: window.from), stamp(window.until))
+                    val hashes = scope.book?.let { setOf(it) }
+                    val current = ReadingDashboardFacts.calculate(rows, window, z, hashes, scope.mode.values)
+                    val prior = priorWindow?.let { ReadingDashboardFacts.calculate(rows, it, z, hashes, scope.mode.values) }
+                    val catalogue = db.bookDao().searchDocuments().first()
+                    val names = catalogue.associate { it.book.contentHash to it.book.title }
+                    val title = scope.book?.let { names[it] ?: "Obra sin ficha" }
+                    val byBook = ReadingDashboardView.select(rows, scope, z).groupBy { it.bookHash }.map { (hash, events) ->
+                        (names[hash] ?: "Obra sin ficha · " + hash.take(12)) to
+                            ReadingTimeAnalytics.totalMs(events.map { it.interval() }, stamp(window.from), stamp(window.until))
+                    }.sortedByDescending { it.second }
+                    val insights = ReadingInsights.calculate(catalogue, rows, db.readingDao().allNotes(), scope, z)
+                    val report = ReadingReport.build(scope, z, title, current, prior, insights, byBook)
+                    val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
+                    stream.use {
+                        when (format) {
+                            "md" -> it.bufferedWriter(Charsets.UTF_8).use { writer -> ReadingReport.markdown(report, writer) }
+                            "xlsx" -> ReadingReport.xlsx(report, it)
+                            "pdf" -> ReadingReportPdf.write(report, it)
+                            else -> error("Unknown report")
+                        }
+                    }
+                }
+                toast("Informe guardado.")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { toast("No se pudo guardar el informe.") }
+        }
     }
 
     private fun chooseExport() {
