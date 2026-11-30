@@ -22,6 +22,12 @@ if [ "${1:-}" = "--prepare" ]; then
   done
 fi
 
+# The API36 launcher may leave its own ANR dialog above every app at boot.
+# Repair only that evidenced CI condition before instrumentation, never an app failure.
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  sh scripts/android-emulator-ready.sh || exit "$?"
+fi
+
 # Isolated QA app: no live updater or system notification during UI assertions.
 # Preserve the full instrumentation class list and original test exit status.
 if sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true "-Pandroid.testInstrumentationRunnerArguments.class=$1" --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false; then

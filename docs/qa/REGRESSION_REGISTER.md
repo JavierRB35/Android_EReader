@@ -178,3 +178,8 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - ReadingHistoryExportTest: equivalencia CSV/JSON con empates, filtros y escapes; 250.003 registros sintéticos sin colección global, cada página escrita antes de pedir otra; error de destino aborta sin siguiente consulta. ReadingActivityStorageDeviceTest.keysetPagesPreserveTiedTimestampsAndEveryEvent verifica además JSON exportado desde Room con fronteras de página.
 - AnnotationEditorDeviceTest.notebookRelationsReuseCanonicalModelAndAnchorTheSelectedNote: crear desde ficha, guardar motivo, identidad común, conservar notas y releer desde menú general. La reconciliación A/B sigue cubierta por SharedLibraryJourneyTest.analyticEditsConvergeAndPreserveRawHistory.
 - Implementado; CI del nuevo HEAD pendiente. No equivale a medición de memoria extremo a extremo, SAF físico, integración completa #174 ni cierre AN-001–013.
+
+## #172 — Entorno API36 y selector de prueba (30/11)
+- Artefactos de 46394046039 intento 2 y 46417050270: Launcher3 genera ANR antes del comienzo de la suite y retiene mCurrentFocus. scripts/android-emulator-ready.sh restringe recuperación a ese ANR de launcher, solo en emulador CI API36 y una vez; exige foco estable y conserva cualquier fallo posterior. test_android_emulator_ready.py verifica seis escenarios sin dispositivo. No se relajan aserciones EPUB/MOBI.
+- AnnotationEditorDeviceTest limita el clic al texto de la tarjeta en RecyclerView; la búsqueda conserva el mismo texto. Causa acreditada por AmbiguousViewMatcherException de 46417050322. La prueba funcional sigue completa.
+- JVM de exportación (6 pruebas) y startup de e7eaf1a2 acreditados en 46417050362/46417050579. Nuevas correcciones pendientes de CI exacta.

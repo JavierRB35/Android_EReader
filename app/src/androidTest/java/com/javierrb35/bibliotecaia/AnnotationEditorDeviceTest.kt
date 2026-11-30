@@ -128,7 +128,12 @@ class AnnotationEditorDeviceTest {
         ) as KnowledgeActivity
         try {
             onView(withHint("Buscar en mi conocimiento")).perform(replaceText(first.body), closeSoftKeyboard())
-            onView(withText(org.hamcrest.Matchers.containsString(first.body))).perform(click())
+            onView(org.hamcrest.Matchers.allOf(
+                withText(org.hamcrest.Matchers.containsString(first.body)),
+                androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA(
+                    androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(
+                        androidx.recyclerview.widget.RecyclerView::class.java))
+            )).perform(click())
             onView(withText("Más opciones")).perform(click())
             onView(withText("Relaciones")).perform(click())
             onView(withText("Añadir relación")).perform(click())
