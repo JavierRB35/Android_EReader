@@ -251,6 +251,7 @@ class MobiReaderActivity : AppCompatActivity() {
         }, maySwipe = { !selectionActive })
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (loaded && fontReflowAnchor == null) {
+                activityCapture.movement()
                 pendingPosition?.cancel()
                 pendingPosition = lifecycleScope.launch {
                     delay(850)
@@ -333,6 +334,7 @@ class MobiReaderActivity : AppCompatActivity() {
 
     private fun showChunk(at: Int, recordPosition: Boolean = true) {
         if (!loaded) return
+        activityCapture.navigationBoundary()
         fontReflowAnchor = null
         if (speech.active() && !automaticSpeechAdvance) speech.stop()
         offset = at.coerceIn(0, text.lastIndex)
@@ -489,6 +491,7 @@ class MobiReaderActivity : AppCompatActivity() {
     /** Resize the current chunk in place: annotations, speech and absolute text offsets survive. */
     private fun applyFontSizeAt(anchor: Int) {
         if (loaded && fontReflowAnchor == null) {
+            activityCapture.navigationBoundary()
             fontReflowAnchor = anchor
             activityCapture.stateChanged()
             pendingPosition?.cancel()

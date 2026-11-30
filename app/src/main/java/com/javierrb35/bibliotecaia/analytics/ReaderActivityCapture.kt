@@ -41,6 +41,8 @@ internal class ReaderActivityCapture(
     private var writeTail: Job? = null
     private var changedSincePause = false
     private var lastInteractionElapsed: Long? = null
+    private var lastMovementElapsed: Long? = null
+    private var previousView: ReadingViewport? = null
     private val heartbeat = object : Runnable {
         override fun run() {
             if (!resumed) return
@@ -77,6 +79,8 @@ internal class ReaderActivityCapture(
         if (!resumed) return
         resumed = false
         lastInteractionElapsed = null
+        lastMovementElapsed = null
+        previousView = null
         handler.removeCallbacks(heartbeat)
         capture?.end(SystemClock.elapsedRealtime(), System.currentTimeMillis(), ZoneId.systemDefault().id)
         if (changedSincePause) {
@@ -93,6 +97,8 @@ internal class ReaderActivityCapture(
 
     fun navigationBoundary() {
         lastInteractionElapsed = null
+        lastMovementElapsed = null
+        previousView = null
         capture?.navigationBoundary()
     }
 
@@ -102,14 +108,25 @@ internal class ReaderActivityCapture(
         refresh(interaction = true)
     }
 
+    /** Scroll/gesture observation is separate from generic taps and controls. */
+    fun movement() {
+        val now = SystemClock.elapsedRealtime()
+        if (resumed && lastInteractionElapsed?.let { now - it in 0L..1_500L } == true)
+            lastMovementElapsed = now
+    }
+
     private fun refresh(interaction: Boolean = false, boundaryKnown: Boolean = true) {
         val mode = if (resumed && activity.hasWindowFocus() && power.isInteractive &&
             !activity.isFinishing && !activity.isDestroyed) visibleModality() else null
         val elapsed = SystemClock.elapsedRealtime()
         val view = if (mode == "VISUAL_ESTIMATED") visibleContent() else null
         val recent = lastInteractionElapsed?.let { elapsed - it in 0L..15_000L } ?: false
+        val moved = lastMovementElapsed?.let { elapsed - it in 0L..15_000L } ?: false
         capture?.update(mode, elapsed, System.currentTimeMillis(),
-            ZoneId.systemDefault().id, interaction, boundaryKnown, view, recent)
+            ZoneId.systemDefault().id, interaction, boundaryKnown, view, recent, moved)
+        // One movement signal cannot credit an unrelated later viewport change.
+        if (view == null || (previousView != null && previousView != view)) lastMovementElapsed = null
+        previousView = view
     }
 
     companion object {

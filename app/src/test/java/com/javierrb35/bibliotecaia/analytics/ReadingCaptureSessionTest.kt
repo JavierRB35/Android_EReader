@@ -72,6 +72,25 @@ class ReadingCaptureSessionTest {
         assertEquals(30_000L, events.sumOf { it.endMs - it.startMs })
     }
 
+    @Test fun movementEvidenceRequiresActualGestureAndNeverSurvivesNavigationBoundary() {
+        val a = ReadingViewport("chapter", 0, 100, 40)
+        val b = ReadingViewport("chapter", 80, 180, 40)
+        val c = ReadingViewport("chapter", 160, 260, 40)
+        val d = ReadingViewport("chapter", 240, 340, 40)
+        fun step(t: Long, view: ReadingViewport, moved: Boolean = false) =
+            session.update("VISUAL_ESTIMATED", t, 1_000_000L + t, "UTC",
+                viewport = view, recentInteraction = true, recentMovement = moved)
+        step(0, a)
+        step(10_000, b) // generic interaction is insufficient
+        assertTrue(events.all { it.advance == null })
+        step(20_000, c, true)
+        val observed = requireNotNull(events.last().advance)
+        assertEquals(80, com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence.decode(observed).from)
+        session.navigationBoundary()
+        step(30_000, d, true)
+        assertNull(events.last().advance)
+    }
+
     @Test fun listeningIgnoresVisibleTextBudgetAndUnknownGapsAreStillExcluded() {
         val view = ReadingViewport("chapter", 0, 100, 1)
         session.update("LISTENING", 0, 1_000_000, "UTC", viewport = view)

@@ -27,6 +27,10 @@ internal object ReadingReport {
         rows.add(Row("Indicadores", "Días con actividad", facts.activeDays.toLong().takeIf { facts.observed }, "días", note))
         rows.add(Row("Indicadores", "Obras con actividad", facts.books.toLong().takeIf { facts.observed }, "obras", note))
         rows.add(Row("Indicadores", "Sesiones registradas", facts.sessions.toLong().takeIf { facts.observed }, "sesiones", note))
+        rows.add(Row("Indicadores", "Avance observado", facts.advanceUnits, "unidades UTF-16",
+            "Cobertura de rangos estimados por motor/sección; no palabras, páginas ni comprensión"))
+        rows.add(Row("Indicadores", "Repetición observada", facts.repeatedUnits, "unidades UTF-16",
+            "Rangos repetidos con observaciones no simultáneas dentro del filtro; ausencia de evidencia es desconocida"))
         val patterns = ReadingPatterns.calculate(facts.dailyMs, scope.window, facts.hourlyMs)
         rows.add(Row("Continuidad", "Días del período", patterns.daysInWindow, "días"))
         rows.add(Row("Continuidad", "Mayor racha registrada", patterns.longestRecordedStreak.toLong().takeIf { facts.observed }, "días", note))

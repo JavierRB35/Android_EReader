@@ -29,7 +29,7 @@ class ReadingCorrectionExportTest {
         }
         assertEquals(3L, count)
         val doc = JSONObject(out.toString())
-        assertEquals("bibliotecaai-reading-corrections-v1", doc.getString("schema"))
+        assertEquals("bibliotecaai-reading-corrections-v2", doc.getString("schema"))
         val exported = doc.getJSONArray("corrections")
         assertEquals(5000L, exported.getJSONObject(0).getJSONObject("original").getLong("start_utc_ms"))
         assertEquals(1200L, exported.getJSONObject(0).getJSONObject("correction").getLong("startMs"))

@@ -31,8 +31,10 @@ internal object ReadingSummary {
             scratch = sql
             sql.execSQL("PRAGMA cache_size=-1024")
             sql.execSQL("PRAGMA temp_store=FILE")
-            sql.execSQL("CREATE TABLE events (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, book_hash TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, modality TEXT NOT NULL, is_current INTEGER NOT NULL, is_prior INTEGER NOT NULL)")
-            sql.compileStatement("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)").use { insert ->
+            sql.execSQL("CREATE TABLE events (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, book_hash TEXT NOT NULL, device_key TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, modality TEXT NOT NULL, is_current INTEGER NOT NULL, is_prior INTEGER NOT NULL)")
+            ReadingAdvanceCoverage.prepare(sql)
+            sql.compileStatement("INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)").use { insert ->
+              sql.compileStatement("INSERT INTO advance_ranges VALUES (?,?,?,?,?,?,?,?,?,?,?)").use { advanceInsert ->
                 db.withTransaction {
                     EffectiveReadingHistory.visit(db, from, until) { page ->
                         if (page.isNotEmpty()) {
@@ -45,10 +47,32 @@ internal object ReadingSummary {
                                     if (!current && !prior) continue
                                     insert.clearBindings()
                                     insert.bindString(1, row.id); insert.bindString(2, row.sessionId)
-                                    insert.bindString(3, row.bookHash); insert.bindLong(4, row.startMs)
-                                    insert.bindLong(5, row.endMs); insert.bindString(6, row.modality)
-                                    insert.bindLong(7, if (current) 1 else 0); insert.bindLong(8, if (prior) 1 else 0)
+                                    insert.bindString(3, row.bookHash); insert.bindString(4, row.deviceKey)
+                                    insert.bindLong(5, row.startMs); insert.bindLong(6, row.endMs)
+                                    insert.bindString(7, row.modality)
+                                    insert.bindLong(8, if (current) 1 else 0); insert.bindLong(9, if (prior) 1 else 0)
                                     insert.executeInsert()
+                                    // A traversal is observed at the end of its event, not spread
+                                    // across an arbitrary time filter or duplicated across hours.
+                                    row.advance?.let { encoded ->
+                                        val evidence = ReadingAdvanceEvidence.decode(encoded)
+                                        val instant = row.endMs - 1
+                                        val hour = java.time.Instant.ofEpochMilli(instant).atZone(zone).hour
+                                        val selectedHour = scope.dimensions.hours.isEmpty() || hour in scope.dimensions.hours
+                                        val currentAdvance = current && selectedHour && instant in currentFrom until until
+                                        val priorAdvance = prior && selectedHour && instant in from until priorUntil
+                                        if (currentAdvance || priorAdvance) {
+                                            advanceInsert.clearBindings()
+                                            advanceInsert.bindString(1, row.id); advanceInsert.bindString(2, row.sessionId)
+                                            advanceInsert.bindString(3, row.deviceKey); advanceInsert.bindString(4, row.bookHash)
+                                            advanceInsert.bindString(5, evidence.sectionKey)
+                                            advanceInsert.bindLong(6, evidence.from.toLong()); advanceInsert.bindLong(7, evidence.until.toLong())
+                                            advanceInsert.bindLong(8, row.startMs); advanceInsert.bindLong(9, row.endMs)
+                                            advanceInsert.bindLong(10, if (currentAdvance) 1 else 0)
+                                            advanceInsert.bindLong(11, if (priorAdvance) 1 else 0)
+                                            advanceInsert.executeInsert()
+                                        }
+                                    }
                                 }
                                 sql.setTransactionSuccessful()
                             } finally { sql.endTransaction() }
@@ -63,6 +87,7 @@ internal object ReadingSummary {
                         after = notes.last().id
                     }
                 }
+              }
             }
             val coroutine = currentCoroutineContext()
             coroutine.ensureActive()
@@ -80,7 +105,13 @@ internal object ReadingSummary {
                 return sql.compileStatement("SELECT COUNT(DISTINCT session_id) FROM events WHERE " + column + " = 1")
                     .use { Math.toIntExact(it.simpleQueryForLong()) }
             }
-            return aggregate.finish(sessions("is_current"), if (previous == null) 0 else sessions("is_prior"))
+            val result = aggregate.finish(sessions("is_current"), if (previous == null) 0 else sessions("is_prior"))
+            ReadingAdvanceCoverage.sessionBounds(sql)
+            val advance = ReadingAdvanceCoverage.calculate(sql, false, coroutine)
+            val priorAdvance = if (previous == null) null else ReadingAdvanceCoverage.calculate(sql, true, coroutine)
+            return result.copy(current = result.current.copy(advanceUnits = advance?.unique,
+                repeatedUnits = advance?.repeated), previous = result.previous?.copy(
+                advanceUnits = priorAdvance?.unique, repeatedUnits = priorAdvance?.repeated))
         } finally {
             scratch?.close()
             SQLiteDatabase.deleteDatabase(workspace)

@@ -81,6 +81,40 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
+    @Test fun traversalCoverageUnionsConcurrentDevicesAndOnlyCountsDisjointRepetition() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val day = java.time.LocalDate.of(2026, 11, 30)
+            val zone = java.time.ZoneId.of("UTC")
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            fun row(id: String, device: String, session: String, time: Long, lo: Int, hi: Int) =
+                event(id, start + time, start + time + 10_000).copy(deviceKey = device,
+                    sessionId = session, advance = com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence(
+                        "b".repeat(64), lo, hi).encode())
+            val rows = listOf(row("a", "A", "A1", 10_000, 0, 100),
+                row("b", "B", "B1", 12_000, 0, 100),
+                row("c", "A", "A1", 30_000, 50, 150),
+                row("d", "B", "B2", 60_000, 125, 175))
+            db.readingActivityDao().record(rows + rows)
+            val scope = ReadingDashboardView.Scope(ReadingDashboardFacts.Window(day, day.plusDays(1)),
+                null, ReadingDashboardView.Mode.READING)
+            val summary = ReadingSummary.load(app, db, emptyList(), scope, zone, null).current
+            assertEquals(175L, summary.advanceUnits)
+            assertEquals(75L, summary.repeatedUnits)
+            val exclusion = com.javierrb35.bibliotecaia.data.ReadingActivityCorrection(
+                com.javierrb35.bibliotecaia.data.ReadingActivityCorrection.Action.EXCLUDE)
+            db.readingAnalyticsEditDao().merge(listOf(com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit(
+                "event:c", "CORRECTION", exclusion.encode(), 1, "writer")))
+            val corrected = ReadingSummary.load(app, db, emptyList(), scope, zone, null).current
+            assertEquals(150L, corrected.advanceUnits)
+            assertEquals(0L, corrected.repeatedUnits)
+            assertEquals(rows[2], db.readingActivityDao().find("c"))
+            val empty = ReadingSummary.load(app, db, emptyList(), scope.copy(
+                window = ReadingDashboardFacts.Window(day.minusDays(1), day)), zone, null).current
+            assertNull(empty.advanceUnits)
+        }
+    }
+
     @Test fun keysetPagesPreserveTiedTimestampsAndEveryEvent() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->

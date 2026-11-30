@@ -27,7 +27,8 @@ internal class ReadingCaptureSession(
      */
     fun update(mode: String?, elapsed: Long, wall: Long, zoneId: String,
                interaction: Boolean = false, boundaryKnown: Boolean = true,
-               viewport: ReadingViewport? = null, recentInteraction: Boolean = false) {
+               viewport: ReadingViewport? = null, recentInteraction: Boolean = false,
+               recentMovement: Boolean = false) {
         val visual = mode == "VISUAL_ESTIMATED"
         val view = if (visual) viewport else null
         val deliberateMove = visual && view != visible && view != null && recentInteraction
@@ -55,7 +56,7 @@ internal class ReadingCaptureSession(
             val interval = clock?.sample(elapsed, wall, interaction || deliberateMove)
             if (visual && interval != null) estimate.credit(interval.second - interval.first)
             val evidence = if (visual) advance.observe(view, gap ?: 0L,
-                interval?.let { it.second - it.first } ?: 0L, deliberateMove) else null
+                interval?.let { it.second - it.first } ?: 0L, deliberateMove && recentMovement) else null
             interval?.let { record(it, evidence?.encode()) }
             if (visual) {
                 val limit = estimate.budget(view, deliberateMove)

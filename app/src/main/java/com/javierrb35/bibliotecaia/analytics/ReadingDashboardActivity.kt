@@ -392,6 +392,9 @@ class ReadingDashboardActivity : AppCompatActivity() {
         }
         results.addView(text(duration(f.totalMs), 30, true))
         results.addView(text("${f.activeDays} días registrados · ${f.books} libros · ${f.sessions} sesiones", 15))
+        results.addView(text(f.advanceUnits?.let { "Avance observado: $it unidades de texto; repetición observada: ${f.repeatedUnits ?: 0}." }
+            ?: "Avance y relectura: sin evidencia registrada.", 14))
+        results.addView(text("Rangos estimados UTF-16 por motor y sección; no son palabras, páginas ni comprensión. Solo repeticiones no simultáneas acreditadas en el filtro.", 12))
         result.previous?.let { prior ->
             results.addView(text(if (!prior.observed) "Período anterior equivalente: sin datos registrados."
                 else "Período anterior equivalente: ${duration(prior.totalMs)}. Comparación solo de registros disponibles.", 14))

@@ -24,6 +24,9 @@ internal object ReadingAnalystRequest {
             "Cartera actual en filtro: ${portfolio.total} obras; ${portfolio.observedBooks} con actividad registrada; " +
                 "${portfolio.noActivityRecord} sin registro; ${portfolio.historyWithoutCatalogue} obras del historial sin ficha."
         )
+        if (facts.advanceUnits != null)
+            context.add("Avance observado: ${facts.advanceUnits} unidades UTF-16; repetición observada: ${facts.repeatedUnits ?: 0}. " +
+                "Son rangos estimados por motor/sección, no páginas, palabras ni comprensión.")
         byBook.take(12).forEach { (title, ms) ->
             context.add("Obra con actividad: ${title.take(300)} · $ms ms registrados. Puede solaparse con otras obras.")
         }

@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #172 — Cobertura y repetición observada (30/11/2026)
+- 48cd067e ha superado los siete workflows. Esta unidad añade señal de movimiento distinta de pulsaciones, invalida navegación explícita/reflow y conserva evidencia solo para desplazamientos cercanos tras crédito continuo.
+- Panel, informes y analista utilizan rangos estimados UTF-16 por motor/sección. Unión espacial y repetición no simultánea por barrido SQLite temporal; se deduplican solapamientos, no se suman dos dispositivos. Se atribuye al final del evento dentro del filtro horario; correcciones REPLACE/EXCLUDE eliminan la evidencia efectiva, RESTORE recupera el original. Sin evidencia = desconocido. No se convierte a palabras/páginas ni comprensión; motores diferentes no comparten coordenadas.
+- Pruebas nuevas: captura sin pulsaciones, salto invalidado, persistencia/exportación y barrido real Room/SQLite con dispositivos concurrentes y repetición disjunta. Pendiente compilar/ejecutar sobre este HEAD; revisar esquema/migración y todas las referencias antes de promover. #174 sigue draft ajena. No fusionar WIP ni publicar hasta aceptación AN-001–013.
+
 ## #172 — Evidencia de avance observada, primera unidad (30/11/2026)
 - Rama propia next: detector conservador de movimiento cercano con crédito continuo, evidencia opcional por evento visual, hash de sección y rango UTF-16 (no páginas, palabras ni comprensión). Migración Room 9→10 aditiva; históricos desconocidos. Codec v1 intacto para eventos sin evidencia, v2 para bloques mixtos; corrección manual no hereda avance. Exportaciones v2 incluyen evidencia/ausencia.
 - Pruebas nuevas de detector, codec y exportación. Falta integrar invalidación de navegación explícita en los lectores, verificar las migraciones, agregar cobertura/relectura con memoria acotada, presentar resultados y auditar aceptación completa. No promover este WIP a #173 hasta completar esos puntos. No se toca main, #174 ni la CI activa de 48cd067e.
