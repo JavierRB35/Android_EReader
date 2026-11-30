@@ -124,6 +124,7 @@ public final class DefinitionUi {
         // Algunos TextView no se marcan como long-clickable por el motor de
         // selección; sin este ajuste la pulsación nunca lanza ActionMode.
         textView.setLongClickable(true);
+        final AutomaticDictionary.NativeSelection automatic=new AutomaticDictionary.NativeSelection(activity,textView);
         textView.setCustomSelectionActionModeCallback(new ActionMode.Callback(){
             private void ensureDefine(Menu menu){
                 if(menu.findItem(DEFINE_ACTION_ID)==null){
@@ -178,10 +179,12 @@ public final class DefinitionUi {
                 ensureUnderline(menu);
                 ensureExplainFragment(menu);
                 ensureViewSavedMark(menu,false);
+                automatic.start();
                 reportSelection();
                 return true;
             }
             private void reportSelection(){
+                automatic.refresh();
                 if(lifecycle!=null)
                     lifecycle.onSelectionChanged(textView.getSelectionStart(),
                         textView.getSelectionEnd());
@@ -246,6 +249,7 @@ public final class DefinitionUi {
                 return true;
             }
             @Override public void onDestroyActionMode(ActionMode mode){
+                automatic.stop();
                 if(lifecycle!=null)lifecycle.onSelectionFinished();
             }
         });
