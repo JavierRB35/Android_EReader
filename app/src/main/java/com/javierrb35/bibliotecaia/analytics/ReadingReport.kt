@@ -26,6 +26,21 @@ internal object ReadingReport {
         rows.add(Row("Indicadores", "Días con actividad", facts.activeDays.toLong().takeIf { facts.observed }, "días", note))
         rows.add(Row("Indicadores", "Obras con actividad", facts.books.toLong().takeIf { facts.observed }, "obras", note))
         rows.add(Row("Indicadores", "Sesiones registradas", facts.sessions.toLong().takeIf { facts.observed }, "sesiones", note))
+        val patterns = ReadingPatterns.calculate(facts.dailyMs, scope.window, facts.hourlyMs)
+        rows.add(Row("Continuidad", "Días del período", patterns.daysInWindow, "días"))
+        rows.add(Row("Continuidad", "Mayor racha registrada", patterns.longestRecordedStreak.toLong().takeIf { facts.observed }, "días", note))
+        rows.add(Row("Continuidad", "Tiempo medio por día registrado", patterns.averageActiveDayMs, "ms", note))
+        rows.add(Row("Continuidad", "Media últimos 7 días registrados", patterns.recent7.averageMs, "ms",
+            "${patterns.recent7.observedDays} días registrados"))
+        patterns.weekdays.forEach { (weekday, average) ->
+            rows.add(Row("Día de semana", java.time.DayOfWeek.of(weekday).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale("es")),
+                average.averageMs, "ms", "${average.observedDays} días registrados"))
+        }
+        patterns.months.toSortedMap().forEach { (month, observed) ->
+            rows.add(Row("Mes del año", java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale("es")),
+                observed.totalMs, "ms", "${observed.observedDays} días registrados; no acredita estacionalidad"))
+        }
+        patterns.hours.forEach { (hour, ms) -> rows.add(Row("Hora local", "%02d:00".format(hour), ms, "ms")) }
         previous?.let { rows.add(Row("Comparación", "Período anterior equivalente",
             it.totalMs.takeIf { _ -> it.observed }, "ms", if (it.observed) "Solo registros disponibles" else "Sin registro")) }
         facts.modalityMs.toSortedMap().forEach { (mode, ms) -> rows.add(Row("Modalidades", mode, ms, "ms", "No sumar modalidades solapadas")) }

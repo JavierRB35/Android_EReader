@@ -243,6 +243,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         results.addView(text("${date(w.from)} – ${date(w.until.minusDays(1))}", 16, true))
         val f = result.current
         results.addView(button("Objetivos y simulador") { ReadingPlannerDialog.show(this, db) })
+        results.addView(button("Patrones y continuidad") { showPatterns(result) })
         results.addView(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
         results.addView(button("Cartografía intelectual") { showMap(result.insights) })
         results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })
@@ -295,6 +296,36 @@ class ReadingDashboardActivity : AppCompatActivity() {
             val name = books.firstOrNull { it.first == hash }?.second ?: hash.take(12)
             results.addView(button("$name · ${duration(time)}") { book = hash; reload() })
         }
+    }
+
+    private fun showPatterns(result: Result) {
+        val p = ReadingPatterns.calculate(result.current.dailyMs, result.scope.window, result.current.hourlyMs)
+        val weekdays = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+        val message = buildString {
+            appendLine("Días con registro: ${result.current.activeDays} de ${p.daysInWindow}")
+            appendLine("Tiempo medio por día registrado: " + (p.averageActiveDayMs?.let(::duration) ?: "Sin registro"))
+            appendLine("Mayor continuidad registrada: ${p.longestRecordedStreak} días consecutivos")
+            appendLine("Media de los últimos 7 días del período: " +
+                (p.recent7.averageMs?.let(::duration) ?: "Sin registro") + " (${p.recent7.observedDays} días registrados)")
+            appendLine()
+            appendLine("Por día de la semana · media de días registrados")
+            for ((weekday, a) in p.weekdays) {
+                appendLine("${weekdays[weekday - 1]}: " + (a.averageMs?.let(::duration) ?: "Sin registro") +
+                    " (${a.observedDays} días)")
+            }
+            appendLine()
+            appendLine("Por mes del año · tiempo acumulado y días observados")
+            for ((month, m) in p.months.toSortedMap()) {
+                appendLine(java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) +
+                    ": ${duration(m.totalMs)} (${m.observedDays} días)")
+            }
+            appendLine()
+            appendLine("Por hora local · tiempo acumulado")
+            for ((hour, ms) in p.hours) appendLine("%02d:00 · %s".format(hour, duration(ms)))
+            appendLine()
+            appendLine("Solo actividad registrada. Los días u horas sin registro no son ceros medidos; el patrón mensual no acredita estacionalidad por sí solo.")
+        }
+        showTextDialog("Patrones y continuidad", message)
     }
 
     private fun askAnalyst(result: Result) {

@@ -4,3 +4,4 @@
 - Registro voluntario de lecturas conocidas y reflexiones; relaciones temáticas del catálogo y analista IA con consentimiento y hechos calculados localmente.
 - Informes de análisis filtrado en Markdown, Excel y PDF, con indicadores locales, cartera, cartografía y diario.
 - Informes periódicos opcionales semanales o mensuales, generados localmente en el formato elegido y exportables a petición.
+- Patrones de actividad por hora local, día de semana y mes, intensidad y continuidad de los registros disponibles.

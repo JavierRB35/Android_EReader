@@ -15,7 +15,7 @@ object ReadingDashboardFacts {
     }
     data class Facts(val totalMs: Long, val activeDays: Int, val books: Int,
         val sessions: Int, val dailyMs: Map<LocalDate, Long>, val observed: Boolean,
-        val modalityMs: Map<String, Long>)
+        val modalityMs: Map<String, Long>, val hourlyMs: Map<Int, Long> = emptyMap())
 
     fun calculate(events: List<ReadingActivityEntity>, window: Window, zone: ZoneId,
         bookHashes: Set<String>? = null, modalities: Set<String> = setOf("VISUAL_ESTIMATED", "LISTENING", "MANUAL")): Facts {
@@ -29,6 +29,6 @@ object ReadingDashboardFacts {
             selected.map { it.bookHash }.distinct().size, selected.map { it.sessionId }.distinct().size,
             daily, selected.isNotEmpty(), selected.groupBy { it.modality }.mapValues { (_, rows) ->
                 ReadingTimeAnalytics.totalMs(rows.map { it.interval() }, from, until)
-            })
+            }, ReadingPatterns.hours(intervals, from, until, zone))
     }
 }
