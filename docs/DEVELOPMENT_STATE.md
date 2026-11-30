@@ -4,6 +4,10 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #152 — segunda fase (30/11/2026)
+- Rama feature/knowledge-152-phase2 desde main c5f09516. PR #153 integrada, 4/4 controles verdes sobre 069b2b8. Incremento independiente: filtro por fecha de creación, agrupación por libro/fecha, filtros persistentes al reabrir y autor/tipo en tarjetas. Pruebas JVM de límites de fecha (incluido horario de verano) y agrupación sin alterar identidades.
+- #173 reserva Room, backup y sincronización; no modificar sus archivos. Se requiere coordinar metadatos de anotaciones, favoritos, etiquetas, relaciones manuales, borrado de marcas independientes, acciones masivas e IA puntual antes de completar. Sin cambios de esquema, Drive ni dependencias en este incremento; CI nuevo pendiente. No fusionar WIP ni publicar.
+ 
 ## #142 — Importación excepcional ChatGPT (29/11/2026)
 - Rama `feat/one-off-catalog-patch-142`. El propietario pide aplicar una sola vez el JSON privado de catalogación, incluidas etiquetas; no cambiar la catalogación habitual. Se descarta editar directamente Drive: `SharedLibrary` verifica SHA-256, generación e identidad de los estados por dispositivo; no introducir escritor externo.
 - `OneOffCatalogPatch`: lectura acotada del formato v1, hash único, coincidencia título/autor, exclusión de bajas y clasificaciones ya finalizadas, solo campos ausentes, argumentos preliminares visibles y revisión. Vista previa y revalidación transaccional tras actualizar catálogo; agenda sincronización existente. Acción temporal en Ajustes→IA, se oculta tras aplicar en esa instalación; retirar tras aceptación física. No se suben datos privados.

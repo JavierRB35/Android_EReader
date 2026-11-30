@@ -60,6 +60,46 @@ internal object KnowledgeBookIndex {
         }
     }
 
+    enum class Period(val title: String, val days: Long?) {
+        ALL("Cualquier fecha", null), WEEK("Últimos 7 días", 7), MONTH("Últimos 30 días", 30),
+        YEAR("Últimos 365 días", 365)
+    }
+
+    enum class Group(val title: String) {
+        NONE("Sin agrupar"), BOOK("Por libro"), DATE("Por fecha de creación")
+    }
+
+    fun byPeriod(notes: List<AnnotationEntity>, period: Period,
+                 today: java.time.LocalDate, zone: java.time.ZoneId): List<AnnotationEntity> {
+        val days = period.days ?: return notes
+        val start = today.minusDays(days - 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return notes.filter { it.createdAt >= start && it.createdAt < end }
+    }
+
+    data class Grouped(val notes: List<AnnotationEntity>, val headings: Map<String, String>)
+
+    fun grouped(notes: List<AnnotationEntity>, group: Group, titles: Map<String, String>,
+                zone: java.time.ZoneId): Grouped {
+        if (group == Group.NONE) return Grouped(notes, emptyMap())
+        val groups = notes.groupBy { note ->
+            when (group) {
+                Group.BOOK -> note.bookId ?: INDEPENDENT
+                Group.DATE -> java.time.Instant.ofEpochMilli(note.createdAt).atZone(zone).toLocalDate().toString()
+                Group.NONE -> error("No grouping")
+            }
+        }
+        val headings = groups.map { (key, members) ->
+            members.first().id to when (group) {
+                Group.BOOK -> if (key == INDEPENDENT) "Notas independientes" else titles[key] ?: "Obra no disponible"
+                Group.DATE -> java.time.LocalDate.parse(key).format(
+                    java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
+                Group.NONE -> error("No grouping")
+            }
+        }.toMap()
+        return Grouped(groups.values.flatten(), headings)
+    }
+
     fun byBook(notes: List<AnnotationEntity>, selected: String): List<AnnotationEntity> =
         when (selected) {
             ALL -> notes

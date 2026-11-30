@@ -105,3 +105,5 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 ## #142 — importación excepcional ChatGPT
 - `ClassificationSyncDeviceTest.exceptionalPatchPreservesExistingDataAndSynchronizesOnce` y `exceptionalPatchRejectsStalePreviewAndMarksDraftForReview`: comprobación de identidad, bajas, datos manuales, repetición, conflicto de vista previa, revisión explícita, versión del JSON y propagación por SHA-256. Pruebas escritas; ejecución CI pendiente.
 - Física: importar JSON privado desde Ajustes, comprobar recuentos, argumentos/etiquetas y ausencia de alteraciones de lectura; abrir segundo dispositivo y confirmar sincronización. La opción desaparece en la instalación tras aplicación; retirar de futuras versiones tras aceptar.
+
+- #152 fase 2: KnowledgeBookIndexTest.dateFilterUsesCalendarBoundariesAndCreationNotModification y groupingPreservesEveryIdentityAndRelativeOrderWithinEachBook. Filtros persistentes, agrupación y autores en tarjetas implementados en rama independiente; CI y UI física pendientes.

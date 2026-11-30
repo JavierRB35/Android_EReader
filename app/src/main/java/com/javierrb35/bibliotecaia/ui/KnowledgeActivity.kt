@@ -41,7 +41,10 @@ class KnowledgeActivity : AppCompatActivity() {
     private val kindFilter = MutableStateFlow("ALL")
     private val bookFilter = MutableStateFlow(KnowledgeBookIndex.ALL)
     private val sortFilter = MutableStateFlow(KnowledgeBookIndex.Sort.MODIFIED)
-    private var savedAuthor = ""
+    private val authorFilter = MutableStateFlow("")
+    private val dateFilter = MutableStateFlow(KnowledgeBookIndex.Period.ALL)
+    private val groupFilter = MutableStateFlow(KnowledgeBookIndex.Group.NONE)
+    private val filterPreferences by lazy { getSharedPreferences("knowledge_filters", Context.MODE_PRIVATE) }
     private var bookTitles = emptyMap<String, String>()
     private var bookAuthors = emptyMap<String, String>()
     private var availableBookChoices = emptyList<KnowledgeBookIndex.Choice>()
@@ -95,17 +98,23 @@ class KnowledgeActivity : AppCompatActivity() {
         selectedIds.addAll(savedInstanceState?.getStringArrayList("selected_notes").orEmpty())
         pendingExportIds = if (savedInstanceState?.getBoolean("export_all") == true) null
             else savedInstanceState?.getStringArrayList("export_ids").orEmpty()
-        bookFilter.value = savedInstanceState?.getString("selected_book_filter")
-            ?: KnowledgeBookIndex.ALL
+        fun preference(key: String, fallback: String): String =
+            savedInstanceState?.getString(key) ?: filterPreferences.getString(key, fallback) ?: fallback
+        bookFilter.value = preference("selected_book_filter", KnowledgeBookIndex.ALL)
+        authorFilter.value = preference("knowledge_author", "")
+        dateFilter.value = KnowledgeBookIndex.Period.entries.firstOrNull { it.name == preference("knowledge_date", "ALL") }
+            ?: KnowledgeBookIndex.Period.ALL
+        groupFilter.value = KnowledgeBookIndex.Group.entries.firstOrNull { it.name == preference("knowledge_group", "NONE") }
+            ?: KnowledgeBookIndex.Group.NONE
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.bia_background))
         }
 
         trash.value = savedInstanceState?.getBoolean("premium_trash") ?: false
-        kindFilter.value = savedInstanceState?.getString("selected_kind_filter") ?: "ALL"
-        query.value = savedInstanceState?.getString("knowledge_query").orEmpty()
-        sortFilter.value = KnowledgeBookIndex.Sort.entries.firstOrNull { it.name == savedInstanceState?.getString("knowledge_sort") }
+        kindFilter.value = preference("selected_kind_filter", "ALL")
+        query.value = preference("knowledge_query", "")
+        sortFilter.value = KnowledgeBookIndex.Sort.entries.firstOrNull { it.name == preference("knowledge_sort", "MODIFIED") }
             ?: KnowledgeBookIndex.Sort.MODIFIED
         val brand = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -240,7 +249,6 @@ class KnowledgeActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.bia_text_secondary))
             setPadding(0, dp(4), 0, dp(4))
         }
-        val authorFilter = MutableStateFlow(savedInstanceState?.getString("knowledge_author").orEmpty())
         val authorButton = button("Autor") {
             val authors = bookAuthors.values.filter { it.isNotBlank() }.distinct().sorted()
             val options = listOf("Todos los autores") + authors
@@ -250,7 +258,30 @@ class KnowledgeActivity : AppCompatActivity() {
                     dialog.dismiss()
                 }.setNegativeButton("Cerrar", null).show()
         }
-        controls.addView(authorButton, LinearLayout.LayoutParams(-1, -2))
+        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        filterRow.addView(authorButton, LinearLayout.LayoutParams(-2, -2))
+        val dateButton = button("Fecha") {
+            val options = KnowledgeBookIndex.Period.entries
+            MaterialAlertDialogBuilder(this).setTitle("Fecha de creación")
+                .setSingleChoiceItems(options.map { it.title }.toTypedArray(), options.indexOf(dateFilter.value)) { dialog, index ->
+                    dateFilter.value = options[index]
+                    dialog.dismiss()
+                }.setNegativeButton("Cerrar", null).show()
+        }
+        filterRow.addView(dateButton, LinearLayout.LayoutParams(-2, -2))
+        val groupButton = button("Agrupar") {
+            val options = KnowledgeBookIndex.Group.entries
+            MaterialAlertDialogBuilder(this).setTitle("Agrupar anotaciones")
+                .setSingleChoiceItems(options.map { it.title }.toTypedArray(), options.indexOf(groupFilter.value)) { dialog, index ->
+                    groupFilter.value = options[index]
+                    dialog.dismiss()
+                }.setNegativeButton("Cerrar", null).show()
+        }
+        filterRow.addView(groupButton, LinearLayout.LayoutParams(-2, -2))
+        controls.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(filterRow)
+        })
         val filterTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         filterTools.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
         val sortButton = button("Ordenar") {
@@ -268,6 +299,8 @@ class KnowledgeActivity : AppCompatActivity() {
             kindFilter.value = "ALL"
             sortFilter.value = KnowledgeBookIndex.Sort.MODIFIED
             authorFilter.value = ""
+            dateFilter.value = KnowledgeBookIndex.Period.ALL
+            groupFilter.value = KnowledgeBookIndex.Group.NONE
             updateTabs("ALL")
         }.apply { textSize = 12f }
         filterTools.addView(clearButton, LinearLayout.LayoutParams(-2, -2))
@@ -337,7 +370,10 @@ class KnowledgeActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(query, trash, kindFilter, bookFilter, sortFilter) { q, t, kind, book, sort ->
                     arrayOf(q, if (t) "1" else "0", kind, book, sort.name)
-                }.combine(authorFilter) { state, author -> state + author }.flatMapLatest { state ->
+                }.combine(authorFilter) { state, author -> state + author }
+                    .combine(dateFilter) { state, period -> state + period.name }
+                    .combine(groupFilter) { state, group -> state + group.name }
+                    .flatMapLatest { state ->
                     combine(
                         db.readingDao().notebook("", state[1] == "1"),
                         db.bookDao().observeAll()
@@ -348,8 +384,11 @@ class KnowledgeActivity : AppCompatActivity() {
                         val kindFiltered = KnowledgeBookIndex.byKind(matches, state[2]).filter { note ->
                             state[5].isBlank() || authors[note.bookId] == state[5]
                         }
-                        val choices = KnowledgeBookIndex.choices(kindFiltered, titles)
-                        val visible = KnowledgeBookIndex.sorted(KnowledgeBookIndex.byBook(kindFiltered, state[3]),
+                        val zone = java.time.ZoneId.systemDefault()
+                        val dated = KnowledgeBookIndex.byPeriod(kindFiltered, KnowledgeBookIndex.Period.valueOf(state[6]),
+                            java.time.LocalDate.now(zone), zone)
+                        val choices = KnowledgeBookIndex.choices(dated, titles)
+                        val visible = KnowledgeBookIndex.sorted(KnowledgeBookIndex.byBook(dated, state[3]),
                             KnowledgeBookIndex.Sort.valueOf(state[4]), titles, state[0])
                         Pair(Triple(visible, titles, choices), authors)
                     }
@@ -357,8 +396,19 @@ class KnowledgeActivity : AppCompatActivity() {
                     val (notes, titles, choices) = result
                     bookTitles = titles
                     bookAuthors = authors
-                    savedAuthor = authorFilter.value
-                    authorButton.text = savedAuthor.ifBlank { "Todos los autores" }
+                    authorButton.text = authorFilter.value.ifBlank { "Todos los autores" }
+                    dateButton.text = dateFilter.value.title
+                    groupButton.text = groupFilter.value.title
+                    val grouped = KnowledgeBookIndex.grouped(notes, groupFilter.value, titles, java.time.ZoneId.systemDefault())
+                    filterPreferences.edit()
+                        .putString("selected_book_filter", bookFilter.value)
+                        .putString("selected_kind_filter", kindFilter.value)
+                        .putString("knowledge_query", query.value)
+                        .putString("knowledge_author", authorFilter.value)
+                        .putString("knowledge_sort", sortFilter.value.name)
+                        .putString("knowledge_date", dateFilter.value.name)
+                        .putString("knowledge_group", groupFilter.value.name)
+                        .apply()
                     availableBookChoices = choices
                     bookIndex.text = "Libro: " + (choices.firstOrNull {
                         it.id == bookFilter.value
@@ -366,16 +416,19 @@ class KnowledgeActivity : AppCompatActivity() {
                     status.text = (if (trash.value) "Papelera · " else "") + "${notes.size} apuntes"
                     sortButton.contentDescription = "Ordenar: " + sortFilter.value.title
                     clearButton.visibility = if (query.value.isNotBlank() || bookFilter.value != KnowledgeBookIndex.ALL ||
-                        kindFilter.value != "ALL" || sortFilter.value != KnowledgeBookIndex.Sort.MODIFIED || savedAuthor.isNotBlank()) View.VISIBLE else View.GONE
-                    visibleNotes = notes
+                        kindFilter.value != "ALL" || sortFilter.value != KnowledgeBookIndex.Sort.MODIFIED || authorFilter.value.isNotBlank() ||
+                        dateFilter.value != KnowledgeBookIndex.Period.ALL || groupFilter.value != KnowledgeBookIndex.Group.NONE) View.VISIBLE else View.GONE
+                    visibleNotes = grouped.notes
                     selectedIds.retainAll(notes.map { it.id }.toSet())
-                    adapter.submit(notes, titles)
+                    adapter.submit(grouped.notes, titles, authors, grouped.headings)
                     refreshSelection()
                     empty.visibility = if (notes.isEmpty()) View.VISIBLE else View.GONE
                     empty.text = when {
                         query.value.isNotEmpty() -> "No hay resultados para esta búsqueda."
                         bookFilter.value != KnowledgeBookIndex.ALL ->
                             "No hay anotaciones de esta obra con los filtros actuales."
+                        authorFilter.value.isNotBlank() || dateFilter.value != KnowledgeBookIndex.Period.ALL ->
+                            "No hay anotaciones con los filtros actuales."
                         trash.value -> "La papelera está vacía."
                         kindFilter.value == "QUOTE" -> "Aquí aparecerán los fragmentos que guardes al leer."
                         kindFilter.value == "IDEAS" -> "Aquí aparecerán tus notas independientes."
@@ -391,7 +444,9 @@ class KnowledgeActivity : AppCompatActivity() {
         outState.putString("selected_kind_filter", kindFilter.value)
         outState.putString("knowledge_query", query.value)
         outState.putBoolean("premium_trash", trash.value)
-        outState.putString("knowledge_author", savedAuthor)
+        outState.putString("knowledge_author", authorFilter.value)
+        outState.putString("knowledge_date", dateFilter.value.name)
+        outState.putString("knowledge_group", groupFilter.value.name)
         outState.putString("knowledge_sort", sortFilter.value.name)
         outState.putStringArrayList("selected_notes", ArrayList(selectedIds))
         outState.putBoolean("export_all", pendingExportIds == null)
@@ -522,6 +577,8 @@ class KnowledgeActivity : AppCompatActivity() {
 
         private var notes = emptyList<AnnotationEntity>()
         private var titles = emptyMap<String, String>()
+        private var authors = emptyMap<String, String>()
+        private var headings = emptyMap<String, String>()
         private var selected = emptySet<String>()
         fun setSelection(ids: Set<String>) {
             val next = ids.toSet()
@@ -532,14 +589,18 @@ class KnowledgeActivity : AppCompatActivity() {
                 if ((note.id in old) != (note.id in next)) notifyItemChanged(index)
             }
         }
-        fun submit(value: List<AnnotationEntity>, bookTitles: Map<String, String>) {
+        fun submit(value: List<AnnotationEntity>, bookTitles: Map<String, String>,
+                   bookAuthors: Map<String, String>, groupHeadings: Map<String, String>) {
             notes = value
             titles = bookTitles
+            authors = bookAuthors
+            headings = groupHeadings
             notifyDataSetChanged()
         }
 
         class Holder(
             val card: MaterialCardView,
+            val group: TextView,
             val title: TextView,
             val quote: TextView,
             val body: TextView,
@@ -593,6 +654,14 @@ class KnowledgeActivity : AppCompatActivity() {
                 setTextColor(ctx.getColor(R.color.bia_accent))
                 setPadding(0, d(8), 0, 0)
             }
+            val group = TextView(ctx).apply {
+                textSize = 14f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(ctx.getColor(R.color.bia_accent))
+                setPadding(0, 0, 0, d(8))
+                androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+            }
+            box.addView(group)
             box.addView(heading)
             box.addView(quote)
             box.addView(body)
@@ -602,13 +671,15 @@ class KnowledgeActivity : AppCompatActivity() {
             box.addView(divider, LinearLayout.LayoutParams(-1, d(1)))
             box.addView(date)
             card.addView(box)
-            return Holder(card, heading, quote, body, date)
+            return Holder(card, group, heading, quote, body, date)
         }
 
         override fun getItemCount(): Int = notes.size
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val note = notes[position]
+            holder.group.text = headings[note.id].orEmpty()
+            holder.group.visibility = if (holder.group.text.isNotBlank()) View.VISIBLE else View.GONE
             val firstLine = note.body.lineSequence().firstOrNull { it.isNotBlank() }
                 ?: note.quote.lineSequence().firstOrNull { it.isNotBlank() }
                 ?: label(note.kind)
@@ -620,11 +691,14 @@ class KnowledgeActivity : AppCompatActivity() {
                 note.body else ""
             holder.body.visibility = if (holder.body.text.isNotBlank()) View.VISIBLE else View.GONE
             val source = note.bookId?.let { titles[it] ?: "Obra no disponible" } ?: "Nota independiente"
-            holder.date.text = source + "  ·  " + label(note.kind) + "  ·  " +
+            val author = authors[note.bookId].orEmpty()
+            val sourceWithAuthor = listOf(source, author).filter { it.isNotBlank() }.joinToString(" · ")
+            val kind = if (note.kind == "NOTE" && note.bookId == null) "Idea" else label(note.kind)
+            holder.date.text = sourceWithAuthor + "  ·  " + kind + "  ·  " +
                 DateFormat.getDateInstance().format(Date(note.updatedAt)) +
                 if (note.deletedAt != null) "  ·  Papelera" else ""
-            holder.card.contentDescription = source + ", " +
-                label(note.kind) + ": " + firstLine.take(80)
+            holder.card.contentDescription = sourceWithAuthor + ", " +
+                kind + ": " + firstLine.take(80)
             val checked = note.id in selected
             holder.card.isSelected = checked
             holder.card.strokeColor = holder.card.context.getColor(if (checked) R.color.bia_accent else R.color.bia_accent_low)

@@ -71,6 +71,30 @@ class KnowledgeBookIndexTest {
         assertEquals(listOf("one", "two", "idea"), records.map { it.id })
     }
 
+    @Test fun dateFilterUsesCalendarBoundariesAndCreationNotModification() {
+        val zone = java.time.ZoneId.of("Europe/Madrid")
+        val today = java.time.LocalDate.of(2026, 3, 29)
+        val boundary = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val records = listOf(entries[0].copy(createdAt = boundary - 1, updatedAt = boundary + 1),
+            entries[1].copy(createdAt = boundary), entries[2].copy(createdAt = end - 1),
+            entries[3].copy(createdAt = end))
+        assertEquals(listOf("two", "three"),
+            KnowledgeBookIndex.byPeriod(records, KnowledgeBookIndex.Period.WEEK, today, zone).map { it.id })
+        assertEquals(records, KnowledgeBookIndex.byPeriod(records, KnowledgeBookIndex.Period.ALL, today, zone))
+    }
+
+    @Test fun groupingPreservesEveryIdentityAndRelativeOrderWithinEachBook() {
+        val result = KnowledgeBookIndex.grouped(entries, KnowledgeBookIndex.Group.BOOK,
+            mapOf("book-A" to "Obra A", "book-B" to "Obra B"), java.time.ZoneId.of("UTC"))
+        assertEquals(listOf("one", "three", "two", "idea"), result.notes.map { it.id })
+        assertEquals(mapOf("one" to "Obra A", "two" to "Obra B", "idea" to "Notas independientes"), result.headings)
+        val dates = KnowledgeBookIndex.grouped(entries, KnowledgeBookIndex.Group.DATE, emptyMap(), java.time.ZoneId.of("UTC"))
+        assertEquals(entries, dates.notes)
+        assertEquals(setOf("one"), dates.headings.keys)
+        assertEquals(entries, KnowledgeBookIndex.grouped(entries, KnowledgeBookIndex.Group.NONE, emptyMap(), java.time.ZoneId.of("UTC")).notes)
+    }
+
     @Test fun fragmentAndIdeaFiltersHaveNoFalseMatches() {
         assertEquals(3, KnowledgeBookIndex.byKind(entries, "QUOTE").size)
         assertEquals(listOf("idea"), KnowledgeBookIndex.byKind(entries, "IDEAS").map { it.id })

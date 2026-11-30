@@ -5,3 +5,5 @@
 - Ordenación por fecha de creación, modificación, libro o relevancia, y limpieza de filtros.
 
 - Selección múltiple de anotaciones y exportación individual, por selección o del cuaderno completo en Markdown y texto.
+
+- Filtro por fecha de creación, agrupación por libro o fecha, filtros recordados al reabrir Conocimiento y autor visible en tarjetas cuando está disponible.
