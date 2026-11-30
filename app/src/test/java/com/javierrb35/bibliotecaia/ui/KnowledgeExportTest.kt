@@ -19,6 +19,17 @@ class KnowledgeExportTest {
         assertTrue(KnowledgeExport.scoped(all, emptySet()).isEmpty())
     }
 
+    @Test fun staleExplicitSelectionCannotSilentlyExportOnlyPartOfTheRequest() {
+        val a = note("a")
+        try {
+            KnowledgeExport.scoped(listOf(a), setOf("a", "missing"))
+            fail("Expected incomplete selection to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // No partial document is returned to the writer.
+        }
+        assertEquals(listOf(a), KnowledgeExport.scoped(listOf(a, a), setOf("a")))
+    }
+
     @Test fun markdownAndTextPreserveOriginalAndReflectionSeparately() {
         val notes = listOf(note("a", "book"))
         val markdown = KnowledgeExport.render(notes, mapOf("book" to "Obra"), mapOf("book" to "Autora"), true)
