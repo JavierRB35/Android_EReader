@@ -122,38 +122,58 @@ public final class AutomaticDictionary {
     }
     private int dp(int n) { return Math.round(activity.getResources().getDisplayMetrics().density*n); }
 
-    /** Observe handle movements as well as ActionMode callbacks, without polling. */
+    /** Observe actual native selection, not only the delayed Android text-classifier toolbar. */
     static final class NativeSelection implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
         final Activity activity;
         final TextView text;
         AutomaticDictionary dictionary;
-        boolean active;
+        boolean observing, modeActive, suppressed;
+        int suppressedStart=-1, suppressedEnd=-1;
         NativeSelection(Activity activity,TextView text) { this.activity=activity; this.text=text; }
-        void start() {
-            if(active || !text.isAttachedToWindow()) return;
-            active=true;
-            dictionary=new AutomaticDictionary(activity);
-            text.getViewTreeObserver().addOnPreDrawListener(this);
+        void observe() {
             text.addOnAttachStateChangeListener(this);
+            if(text.isAttachedToWindow()) onViewAttachedToWindow(text);
+        }
+        void start() {
+            modeActive=true;
+            suppressed=false;
             refresh();
         }
         void refresh() {
-            if(!active) return;
+            if(!observing) return;
             int a=text.getSelectionStart(), b=text.getSelectionEnd();
             CharSequence value=text.getText();
             int start=Math.min(a,b),end=Math.max(a,b);
-            dictionary.update(start>=0 && end>start && end<=value.length()?value.subSequence(start,end).toString():null);
+            boolean valid=start>=0 && end>start && end<=value.length();
+            if(!valid) suppressed=false;
+            if(suppressed && (start!=suppressedStart || end!=suppressedEnd)) suppressed=false;
+            String word=valid && !suppressed && (text.hasFocus() || modeActive)
+                && text.isShown() && text.hasWindowFocus()
+                ? DictionaryLookup.word(value.subSequence(start,end).toString()) : null;
+            if(word==null) {
+                if(dictionary!=null) { dictionary.clear(); dictionary=null; }
+                return;
+            }
+            if(dictionary==null) dictionary=new AutomaticDictionary(activity);
+            dictionary.update(word);
         }
         void stop() {
-            if(!active) return;
-            active=false;
-            if(text.getViewTreeObserver().isAlive()) text.getViewTreeObserver().removeOnPreDrawListener(this);
-            text.removeOnAttachStateChangeListener(this);
-            dictionary.clear();
-            dictionary=null;
+            modeActive=false;
+            suppressed=true;
+            suppressedStart=Math.min(text.getSelectionStart(),text.getSelectionEnd());
+            suppressedEnd=Math.max(text.getSelectionStart(),text.getSelectionEnd());
+            if(dictionary!=null) { dictionary.clear(); dictionary=null; }
         }
         @Override public boolean onPreDraw() { refresh(); return true; }
-        @Override public void onViewAttachedToWindow(View v) {}
-        @Override public void onViewDetachedFromWindow(View v) { stop(); }
+        @Override public void onViewAttachedToWindow(View v) {
+            if(observing) return;
+            observing=true;
+            text.getViewTreeObserver().addOnPreDrawListener(this);
+        }
+        @Override public void onViewDetachedFromWindow(View v) {
+            stop();
+            observing=false;
+            if(text.getViewTreeObserver().isAlive()) text.getViewTreeObserver().removeOnPreDrawListener(this);
+        }
     }
 }
