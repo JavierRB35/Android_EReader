@@ -105,3 +105,8 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 ## #142 — importación excepcional ChatGPT
 - `ClassificationSyncDeviceTest.exceptionalPatchPreservesExistingDataAndSynchronizesOnce` y `exceptionalPatchRejectsStalePreviewAndMarksDraftForReview`: comprobación de identidad, bajas, datos manuales, repetición, conflicto de vista previa, revisión explícita, versión del JSON y propagación por SHA-256. Pruebas escritas; ejecución CI pendiente.
 - Física: importar JSON privado desde Ajustes, comprobar recuentos, argumentos/etiquetas y ausencia de alteraciones de lectura; abrir segundo dispositivo y confirmar sincronización. La opción desaparece en la instalación tras aplicación; retirar de futuras versiones tras aceptar.
+
+
+## #177 — Retirada local no depende de errores ajenos
+- B10/B14/B16: verificar SHA-256 y tamaño de todos los seleccionados antes de borrar cualquiera; no abrir originales ajenos al lote para auditar su integridad ni exigir publicación del catálogo al retirar un original ya recuperable. En ausencia de un original, publicar el seleccionado y verificarlo de nuevo; preservar locales ante fallo. Sincronizar datos aparte, conservar notas y progreso. No relajar guardas de importación o baja global.
+- Regresión: `SharedLibraryJourneyTest.localEvictionChecksOnlySelectionDespiteUnrelatedErrors` (startup smoke), junto a `batchCentralEvictionVerifiesAllBeforeRemovingAnyLocalOriginal`. CI y físico A/B pendientes. No considerar cerrada hasta APK oficial y retirada/descarga real.

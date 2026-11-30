@@ -1114,27 +1114,29 @@ object SharedLibrary {
             }
         }
     }
-    /** One directed publication and one independent verification pass for a selection.
-     * No unrelated original needs to be opened. */
+    /** Local removal is independent of routine catalogue publication. Verify
+     * only selected originals; publish a missing selected original if necessary. */
     internal suspend fun evictSelection(context: Context, db: AppDatabase, expectedUri: Uri,
                                         books: List<BookEntity>,
                                         onProgress: suspend (Int, Int) -> Unit = { _, _ -> },
                                         cancelled: () -> Boolean = { false }): Int {
         require(books.isNotEmpty() && namedFolderMode(context))
         if (cancelled()) return 0
-        val requested = books.map { it.contentHash }.toSet()
-        val result = publishImports(context, db, expectedUri, requested)
-        require(result.errors.isEmpty() && result.verified == requested.size) {
-            "No se han comprobado todos los originales seleccionados. Se conservan las copias locales."
-        }
-        if (cancelled()) return 0
         return withContext(Dispatchers.IO) {
             mutex.withLock {
-                require(uri(context) == expectedUri) { "La ubicación de biblioteca ha cambiado." }
-                val removed = store(context).use { evictVerifiedBatch(it, db, context.filesDir, books, onProgress = onProgress, cancelled = cancelled) }
+                require(uri(context) == expectedUri && namedFolderMode(context)) { "La ubicación de biblioteca ha cambiado." }
+                val removed = store(context).use {
+                    evictVerifiedBatch(it, db, context.filesDir, books,
+                        repairOwner = ReadingPositionSafSync.deviceId(context),
+                        onProgress = onProgress, cancelled = cancelled)
+                }
                 changes.value += 1
                 removed
-            }.also { scheduleCovers(context) }
+            }
+        }.also {
+            // Room retains notes, positions and catalogue; publish them separately.
+            // A pending metadata/retention operation is not a failure of local eviction.
+            schedule(context, immediate = true)
         }
     }
     /** Caller has just published the shared catalogue. Validate every remote
@@ -1152,20 +1154,57 @@ object SharedLibrary {
 
     internal suspend fun evictVerifiedBatch(store: SharedStore, db: AppDatabase, filesDir: File,
                                             books: List<BookEntity>,
+                                            repairOwner: String? = null,
                                             onProgress: suspend (Int, Int) -> Unit = { _, _ -> },
                                             cancelled: () -> Boolean = { false }): Int {
         if (cancelled()) return 0
-        val inv = inventory(store)
-        require(inv.errors.isEmpty()) { "No se ha podido verificar la biblioteca." }
-        val latest = books.map { imported ->
-            if (cancelled()) return 0
-            val book = db.bookDao().findById(imported.id) ?: error("No se encuentra el libro importado.")
+        require(repairOwner == null || store.namedOriginals)
+        var inv = inventory(store)
+        // Import staging and legacy callers keep their strict preconditions.
+        // For explicit local removal, an unrelated inventory warning is not
+        // evidence that the exact selected original is unsafe to recover.
+        if (repairOwner == null)
+            require(inv.errors.isEmpty()) { "No se ha podido verificar la biblioteca." }
+        suspend fun current(imported: BookEntity): BookEntity {
+            val book = db.bookDao().findById(imported.id) ?: error("No se encuentra el libro seleccionado.")
             require(book.localPath == imported.localPath && book.contentHash == imported.contentHash &&
                 book.sizeBytes == imported.sizeBytes && CentralCatalogue.local(book)) { "El original local ha cambiado." }
-            require(inv.receipts[book.contentHash].orEmpty().any { receipt ->
+            return book
+        }
+        fun verified(book: BookEntity): Boolean =
+            inv.receipts[book.contentHash].orEmpty().any { receipt ->
                 receipt.bytes == book.sizeBytes && inv.resolve(receipt) != null
-            }) { "No se pudo comprobar el original central de " + book.title }
-            book
+            }
+        var latest = books.map { imported ->
+            if (cancelled()) return 0
+            current(imported)
+        }
+        val missing = mutableListOf<BookEntity>()
+        for (book in latest) {
+            if (cancelled()) return 0
+            if (!verified(book)) missing.add(book)
+        }
+        if (missing.isNotEmpty() && repairOwner != null) {
+            // An incomplete inventory cannot establish safe deduplication for a
+            // new publication. Keep every local copy in that case.
+            require(inv.errors.isEmpty()) { "No se puede guardar el original seleccionado: catálogo compartido incompleto." }
+            if (cancelled()) return 0
+            syncStore(store, db, repairOwner, filesDir, verifyOriginals = false,
+                requiredHashes = missing.map { it.contentHash }.toSet())
+            if (cancelled()) return 0
+            // Independent read-back after repair. Ignore unrelated retention
+            // warnings but require fresh exact proof for every selected book.
+            inv = inventory(store)
+            latest = books.map { imported ->
+                if (cancelled()) return 0
+                current(imported)
+            }
+            for (book in latest) {
+                if (cancelled()) return 0
+                require(verified(book)) { "No se pudo comprobar el original central de " + book.title }
+            }
+        } else {
+            require(missing.isEmpty()) { "No se pudo comprobar el original central de " + missing.first().title }
         }
         var removed = 0
         for (book in latest) {
