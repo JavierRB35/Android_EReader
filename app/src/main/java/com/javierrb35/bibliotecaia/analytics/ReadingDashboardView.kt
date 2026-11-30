@@ -44,7 +44,7 @@ object ReadingDashboardView {
     fun select(events: List<ReadingActivityEntity>, scope: Scope, zone: ZoneId): List<ReadingActivityEntity> {
         val from = scope.window.from.atStartOfDay(zone).toInstant().toEpochMilli()
         val until = scope.window.until.atStartOfDay(zone).toInstant().toEpochMilli()
-        return events.filter { it.startMs < until && it.endMs > from &&
+        return ReadingHourFilter.clip(events, from.coerceAtLeast(0), until, zone, scope.dimensions.hours).filter { it.startMs < until && it.endMs > from &&
             (scope.book == null || it.bookHash == scope.book) && it.modality in scope.mode.values }
     }
 

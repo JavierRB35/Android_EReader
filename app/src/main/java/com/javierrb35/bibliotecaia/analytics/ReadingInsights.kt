@@ -48,7 +48,8 @@ internal object ReadingInsights {
         }
         val notesByDay = notes.asSequence().filter { note ->
             note.deletedAt == null && note.createdAt >= from && note.createdAt < until &&
-                (if (scope.dimensions.active || scope.book != null) note.bookId in hashById else true)
+                (scope.dimensions.hours.isEmpty() || java.time.Instant.ofEpochMilli(note.createdAt).atZone(zone).hour in scope.dimensions.hours) &&
+                (if (scope.dimensions.catalogueActive || scope.book != null) note.bookId in hashById else true)
         }.groupingBy { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }.eachCount()
         val diary = (daily.keys + notesByDay.keys).sortedDescending().map {
             DiaryDay(it, daily[it] ?: 0L, booksByDay[it]?.size ?: 0, notesByDay[it] ?: 0)

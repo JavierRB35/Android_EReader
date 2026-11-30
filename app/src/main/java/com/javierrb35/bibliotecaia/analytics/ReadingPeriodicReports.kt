@@ -103,8 +103,10 @@ internal object ReadingPeriodicReports {
         val priorWindow = if (compare) window.previous() else null
         val catalogue = db.bookDao().searchDocuments().first()
         val hashes = scope.dimensions.hashes(catalogue, scope.book)
-        val rows = EffectiveReadingHistory.between(db, stamp(priorWindow?.from ?: window.from), stamp(window.until))
-            .filter { hashes == null || it.bookHash in hashes }
+        val from = stamp(priorWindow?.from ?: window.from)
+        val until = stamp(window.until)
+        val rows = ReadingHourFilter.clip(EffectiveReadingHistory.between(db, from, until)
+            .filter { hashes == null || it.bookHash in hashes }, from, until, zone, scope.dimensions.hours)
         val current = ReadingDashboardFacts.calculate(rows, window, zone, hashes, scope.mode.values)
         val prior = priorWindow?.let { ReadingDashboardFacts.calculate(rows, it, zone, hashes, scope.mode.values) }
         val names = catalogue.associate { it.book.contentHash to it.book.title }

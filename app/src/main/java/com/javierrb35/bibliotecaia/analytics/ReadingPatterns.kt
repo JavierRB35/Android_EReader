@@ -74,17 +74,8 @@ object ReadingPatterns {
     fun hours(intervals: Iterable<ReadingInterval>, from: Long, until: Long, zone: ZoneId): Map<Int, Long> {
         val result = sortedMapOf<Int, Long>()
         for ((start, end) in ReadingTimeAnalytics.merged(intervals, from, until)) {
-            var cursor = start
-            while (cursor < end) {
-                val instant = Instant.ofEpochMilli(cursor)
-                val local = instant.atZone(zone)
-                val nextWall = local.toLocalDateTime().truncatedTo(ChronoUnit.HOURS).plusHours(1)
-                val boundary = nextWall.toInstant(local.offset).toEpochMilli()
-                val transition = zone.rules.nextTransition(instant)?.instant?.toEpochMilli() ?: Long.MAX_VALUE
-                val next = minOf(end, boundary, transition)
-                check(next > cursor) { "Hour boundary did not advance" }
-                result[local.hour] = (result[local.hour] ?: 0L) + next - cursor
-                cursor = next
+            for (slice in ReadingHourFilter.slices(start, end, zone)) {
+                result[slice.hour] = (result[slice.hour] ?: 0L) + slice.end - slice.start
             }
         }
         return result

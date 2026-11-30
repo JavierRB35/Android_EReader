@@ -91,4 +91,25 @@ class ReadingDashboardDeviceTest {
             }
         }
     }
+
+    @Test fun localHoursRemainSelectedAfterRecreation() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("reading_dashboard", android.content.Context.MODE_PRIVATE)
+        val previous = prefs.getString("dimensions", null)
+        prefs.edit().putString("dimensions", ReadingDimensions(hours = setOf(1)).encode()).commit()
+        try {
+            ActivityScenario.launch(ReadingDashboardActivity::class.java).use { scenario ->
+                repeat(2) { round ->
+                    if (round == 1) scenario.recreate()
+                    onView(withText("Horas del día")).perform(click())
+                    onView(withText("01:00–02:00")).check(matches(isChecked()))
+                    onView(withText("00:00–01:00")).check(matches(org.hamcrest.Matchers.not(isChecked())))
+                    onView(withText("Cancelar")).perform(click())
+                }
+            }
+        } finally {
+            if (previous == null) prefs.edit().remove("dimensions").commit()
+            else prefs.edit().putString("dimensions", previous).commit()
+        }
+    }
 }

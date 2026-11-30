@@ -8,6 +8,7 @@ import com.javierrb35.bibliotecaia.data.*
 import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
 import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.time.*
 
 /** Correction workflow retains original evidence, and supports undo via a new revision. */
@@ -26,7 +27,16 @@ internal object ReadingCorrectionDialog {
                         if (row.id !in raw) dao.find(row.id)?.let { raw[row.id] = it }
                     }
                     val edits = db.readingAnalyticsEditDao().all().associateBy { it.id }
-                    raw.values.filter { scope.book == null || it.bookHash == scope.book }
+                    val hashes = scope.dimensions.hashes(db.bookDao().searchDocuments().first(), scope.book)
+                    val selected: (ReadingActivityEntity) -> Boolean = {
+                        (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values &&
+                            ReadingHourFilter.intersects(it, from, until, zone, scope.dimensions.hours)
+                    }
+                    raw.values.filter { original ->
+                        val edit = edits["event:" + original.id]
+                        if (edit == null) selected(original)
+                        else ReadingCorrectionExport.matches(original, edit, from, until, selected)
+                    }
                         .sortedByDescending { it.startMs }.take(250).map { it to edits["event:" + it.id] }
                 }
                 if (rows.isEmpty()) { Toast.makeText(activity, "No hay eventos originales en el período.", Toast.LENGTH_LONG).show(); return@launch }

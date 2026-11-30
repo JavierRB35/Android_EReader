@@ -122,6 +122,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         content.addView(bookButton)
         content.addView(modeButton)
         content.addView(button("Filtros avanzados") { chooseDimensions() })
+        content.addView(button("Horas del día") { chooseHours() })
         content.addView(button("Vistas guardadas") { chooseSavedView() })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(button("Limpiar") { period = ReadingDashboardView.Period.WEEK; book = null; mode = ReadingDashboardView.Mode.READING; dimensions = ReadingDimensions(); reload() }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -194,6 +195,27 @@ class ReadingDashboardActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this).setTitle("Modalidad")
             .setItems(items.map { it.title }.toTypedArray()) { _, index -> mode = items[index]; reload() }
             .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun chooseHours() {
+        val selected = BooleanArray(24) { dimensions.hours.isEmpty() || it in dimensions.hours }
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("Horas del día · " + zone.id)
+            .setMultiChoiceItems((0..23).map { "%02d:00–%02d:00".format(it, it + 1) }.toTypedArray(), selected) { _, index, checked ->
+                selected[index] = checked
+            }.setNegativeButton("Cancelar", null)
+            .setNeutralButton("Todas") { _, _ -> dimensions = dimensions.copy(hours = emptySet()); reload() }
+            .setPositiveButton("Aplicar", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val hours = (0..23).filter { selected[it] }.toSet()
+                if (hours.isEmpty()) toast("Selecciona al menos una hora.")
+                else {
+                    dimensions = dimensions.copy(hours = if (hours.size == 24) emptySet() else hours)
+                    dialog.dismiss(); reload()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun chooseDimensions() {
@@ -316,7 +338,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     val until = window.until.atStartOfDay(selectedZone).toInstant().toEpochMilli()
                     val catalogue = db.bookDao().searchDocuments().first()
                     val hashes = selectedDimensions.hashes(catalogue, selectedBook)
-                    val rows = EffectiveReadingHistory.between(db, from, until).filter { hashes == null || it.bookHash in hashes }
+                    val rows = ReadingHourFilter.clip(EffectiveReadingHistory.between(db, from, until)
+                        .filter { hashes == null || it.bookHash in hashes }, from, until, selectedZone, selectedDimensions.hours)
                     val facts = ReadingDashboardFacts.calculate(rows, window, selectedZone, hashes, selectedMode.values)
                     val prior = previous?.let { ReadingDashboardFacts.calculate(rows, it, selectedZone, hashes, selectedMode.values) }
                     val titles = catalogue.associate { it.book.contentHash to (it.book.title + (it.book.authors?.let { a -> " · " + a } ?: "")) }
@@ -678,7 +701,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
                         val exported = staged.bufferedWriter(Charsets.UTF_8).use { writer ->
                             db.withTransaction {
                                 val selected: (com.javierrb35.bibliotecaia.data.ReadingActivityEntity) -> Boolean = {
-                                    (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values
+                                    (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values &&
+                                        ReadingHourFilter.intersects(it, from, until, z, scope.dimensions.hours)
                                 }
                                 if (corrections) ReadingCorrectionExport.paged(writer, from, until,
                                     filters = org.json.JSONObject()

@@ -1,0 +1,3 @@
+- Filtros por horas locales para análisis, comparativas e informes, conservados en las vistas guardadas.
+- Los cambios de horario se calculan con su duración real. La exportación conserva los eventos originales completos.
+- La selección de eventos para corregir respeta también modalidad y filtros avanzados.
