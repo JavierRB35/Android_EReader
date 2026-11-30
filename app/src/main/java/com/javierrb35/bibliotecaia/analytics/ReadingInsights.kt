@@ -19,8 +19,9 @@ internal object ReadingInsights {
 
     fun calculate(documents: List<CatalogSearchDocument>, rows: List<ReadingActivityEntity>,
                   notes: List<AnnotationEntity>, scope: ReadingDashboardView.Scope, zone: ZoneId): Result {
-        val selected = ReadingDashboardView.select(rows, scope, zone)
-        val catalog = documents.filter { scope.book == null || it.book.contentHash == scope.book }
+        val hashes = scope.dimensions.hashes(documents, scope.book)
+        val selected = ReadingDashboardView.select(rows, scope, zone).filter { hashes == null || it.bookHash in hashes }
+        val catalog = documents.filter { (scope.book == null || it.book.contentHash == scope.book) && scope.dimensions.matches(it) }
         val hashById = catalog.associate { it.book.id to it.book.contentHash }
         val from = scope.window.from.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
         val until = scope.window.until.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -46,7 +47,7 @@ internal object ReadingInsights {
         }
         val notesByDay = notes.asSequence().filter { note ->
             note.deletedAt == null && note.createdAt >= from && note.createdAt < until &&
-                (scope.book == null || hashById[note.bookId] == scope.book)
+                (if (scope.dimensions.active || scope.book != null) note.bookId in hashById else true)
         }.groupingBy { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }.eachCount()
         val diary = (daily.keys + notesByDay.keys).sortedDescending().map {
             DiaryDay(it, daily[it] ?: 0L, booksByDay[it]?.size ?: 0, notesByDay[it] ?: 0)

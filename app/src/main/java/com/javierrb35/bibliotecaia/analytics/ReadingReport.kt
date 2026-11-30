@@ -19,6 +19,7 @@ internal object ReadingReport {
         rows.add(Row("Ámbito", "Zona horaria", null, "", zone.id))
         rows.add(Row("Ámbito", "Modalidad", null, "", scope.mode.title))
         rows.add(Row("Ámbito", "Obra", null, "", bookTitle ?: "Todos los libros"))
+        scope.dimensions.labels().forEach { rows.add(Row("Ámbito", "Filtro", null, "", it)) }
         rows.add(Row("Metodología", "Cobertura", null, "", "Solo registros disponibles. Ausencia de registro no equivale a ausencia de lectura."))
         rows.add(Row("Metodología", "Tiempo", null, "", "Unión de intervalos; dimensiones y libros pueden solaparse. La actividad no mide comprensión."))
         val note = if (facts.observed) "" else "Sin registro"

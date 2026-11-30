@@ -151,3 +151,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 incremento 23: causa startup 46384680737 corregida en TestStore.create sin modificar aserción original; ReadingActivityStorageDeviceTest.keysetPagesPreserveTiedTimestampsAndEveryEvent cubre paginación con empates y vista efectiva. CI pendiente.
 
 - #172 ReadingPatternsTest: rachas observadas, media sobre días registrados, horas repetidas DST y conservación de duración en transición de 30 minutos; CI pendiente.
+
+- #172 ReadingDimensionsTest: intersección de dimensiones, estado/formato/favorito, identidad y round-trip; CI pendiente.

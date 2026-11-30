@@ -21,7 +21,8 @@ object ReadingDashboardView {
         NAVIGATION("Navegación", setOf("NAVIGATION")),
         AI("Consulta IA", setOf("AI"))
     }
-    data class Scope(val window: ReadingDashboardFacts.Window, val book: String?, val mode: Mode)
+    data class Scope(val window: ReadingDashboardFacts.Window, val book: String?, val mode: Mode,
+                     val dimensions: ReadingDimensions = ReadingDimensions())
     data class Bucket(val from: LocalDate, val until: LocalDate, val observedMs: Long?)
 
     fun window(period: Period, today: LocalDate, earliest: Long?, zone: ZoneId): ReadingDashboardFacts.Window {

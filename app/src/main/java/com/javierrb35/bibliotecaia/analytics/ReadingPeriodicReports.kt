@@ -24,7 +24,8 @@ internal object ReadingPeriodicReports {
         PDF("PDF", "pdf", "application/pdf")
     }
     data class Settings(val cadence: Cadence, val format: Format, val book: String?,
-                        val mode: ReadingDashboardView.Mode, val zone: ZoneId, val token: String)
+                        val mode: ReadingDashboardView.Mode, val zone: ZoneId, val token: String,
+                        val dimensions: ReadingDimensions = ReadingDimensions())
     private const val WORK = "reading-periodic-report"
     private const val PREFIX = "reading-periodic-latest-"
     private fun file(context: Context, token: String, until: LocalDate): File {
@@ -44,7 +45,7 @@ internal object ReadingPeriodicReports {
             Settings(Cadence.valueOf(requireNotNull(p.getString("cadence", null))),
                 Format.valueOf(requireNotNull(p.getString("format", null))),
                 p.getString("book", null), ReadingDashboardView.Mode.valueOf(requireNotNull(p.getString("mode", null))),
-                ZoneId.of(requireNotNull(p.getString("zone", null))), requireNotNull(p.getString("token", null)))
+                ZoneId.of(requireNotNull(p.getString("zone", null))), requireNotNull(p.getString("token", null)), ReadingDimensions.decode(p.getString("dimensions", "").orEmpty()))
         }.getOrNull()
     }
     fun completedWindow(cadence: Cadence, today: LocalDate): ReadingDashboardFacts.Window {
@@ -58,7 +59,7 @@ internal object ReadingPeriodicReports {
         val token = java.util.UUID.randomUUID().toString()
         check(prefs(context).edit().clear().putBoolean("enabled", true).putString("cadence", cadence.name)
             .putString("format", format.name).putString("book", scope.book).putString("mode", scope.mode.name)
-            .putString("zone", zone.id).putString("token", token).commit())
+            .putString("zone", zone.id).putString("token", token).putString("dimensions", scope.dimensions.encode()).commit())
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.REPLACE,
             PeriodicWorkRequestBuilder<ReadingPeriodicReportWorker>(24, TimeUnit.HOURS).build())
     }
@@ -100,11 +101,12 @@ internal object ReadingPeriodicReports {
         val window = scope.window
         fun stamp(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
         val priorWindow = if (compare) window.previous() else null
+        val catalogue = db.bookDao().searchDocuments().first()
+        val hashes = scope.dimensions.hashes(catalogue, scope.book)
         val rows = EffectiveReadingHistory.between(db, stamp(priorWindow?.from ?: window.from), stamp(window.until))
-        val hashes = scope.book?.let { setOf(it) }
+            .filter { hashes == null || it.bookHash in hashes }
         val current = ReadingDashboardFacts.calculate(rows, window, zone, hashes, scope.mode.values)
         val prior = priorWindow?.let { ReadingDashboardFacts.calculate(rows, it, zone, hashes, scope.mode.values) }
-        val catalogue = db.bookDao().searchDocuments().first()
         val names = catalogue.associate { it.book.contentHash to it.book.title }
         val byBook = ReadingDashboardView.select(rows, scope, zone).groupBy { it.bookHash }.map { (hash, events) ->
             (names[hash] ?: "Obra sin ficha · " + hash.take(12)) to
@@ -123,7 +125,7 @@ class ReadingPeriodicReportWorker(context: Context, params: WorkerParameters) : 
         val temp = File.createTempFile("reading-report-", ".tmp", applicationContext.cacheDir)
         try {
             val report = ReadingPeriodicReports.generate(AppDatabase.get(applicationContext),
-                ReadingDashboardView.Scope(window, settings.book, settings.mode), settings.zone, true)
+                ReadingDashboardView.Scope(window, settings.book, settings.mode, settings.dimensions), settings.zone, true)
             temp.outputStream().use { output ->
                 when (settings.format) {
                     ReadingPeriodicReports.Format.MARKDOWN -> output.bufferedWriter(Charsets.UTF_8).use { ReadingReport.markdown(report, it) }
