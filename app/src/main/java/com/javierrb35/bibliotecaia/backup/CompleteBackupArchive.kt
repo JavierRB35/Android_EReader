@@ -1,6 +1,7 @@
 package com.javierrb35.bibliotecaia.backup
 
 import com.javierrb35.bibliotecaia.data.BookEntity
+import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
@@ -35,7 +36,8 @@ object CompleteBackupArchive {
 
     data class Contents(val json: String, val staged: Map<String, File>, val bytes: Long,
                         val missingHashes: Set<String> = emptySet(),
-                        val coverFiles: Map<String, File> = emptyMap()) {
+                        val coverFiles: Map<String, File> = emptyMap(),
+                        val readingActivity: List<ReadingActivityEntity> = emptyList()) {
         val bookCount: Int get() = staged.size
     }
 
@@ -58,7 +60,8 @@ object CompleteBackupArchive {
         return hashes.toSet()
     }
 
-    fun write(output: OutputStream, json: String, books: List<BookEntity>): Long {
+    fun write(output: OutputStream, json: String, books: List<BookEntity>,
+              readingActivity: List<ReadingActivityEntity> = emptyList()): Long {
         validateCompleteMetadata(json)
         val snapshot = BackupCodec.fromJson(json)
         val missing = missingOriginals(json, snapshot.books)
@@ -69,8 +72,14 @@ object CompleteBackupArchive {
         }
         require(books.size <= MAX_BOOKS) { "Demasiados libros para una sola copia." }
         val entries = portableEntries(included)
+        val blocks = ReadingHistoryBlocks.partition(readingActivity).toList()
         val metadata = JSONObject(json).apply {
-            getJSONObject("manifest").put(LAYOUT_KEY, PORTABLE_LAYOUT)
+            val manifest = getJSONObject("manifest")
+            require(!manifest.has("readingHistoryBlocks")) { "Manifiesto de historial ya existente." }
+            manifest.put(LAYOUT_KEY, PORTABLE_LAYOUT)
+            if (blocks.isNotEmpty()) manifest.put("readingHistoryBlocks", org.json.JSONArray().apply {
+                blocks.forEach { put(JSONObject().put("name", it.name).put("count", it.count)) }
+            })
         }.toString().toByteArray(Charsets.UTF_8)
         require(metadata.size in 1..MAX_JSON_BYTES) { "Los metadatos superan el límite de seguridad." }
         var total = 0L
@@ -78,6 +87,11 @@ object CompleteBackupArchive {
             zip.putNextEntry(ZipEntry(METADATA))
             zip.write(metadata)
             zip.closeEntry()
+            for (block in blocks) {
+                zip.putNextEntry(ZipEntry("history/" + block.name))
+                zip.write(block.bytes)
+                zip.closeEntry()
+            }
             val buffer = ByteArray(64 * 1024)
             for (book in books.sortedBy { it.id }) {
                 validateBook(book)
@@ -121,6 +135,9 @@ object CompleteBackupArchive {
         val staged = linkedMapOf<String, File>()
         val covers = linkedMapOf<String, File>()
         val coverEntries = hashSetOf<String>()
+        val historyEntries = hashSetOf<String>()
+        val history = mutableListOf<ReadingActivityEntity>()
+        var expectedHistory = emptyMap<String, Int>()
         var declaredHashes: Set<String> = emptySet()
         var coverBytes = 0L
         var total = 0L
@@ -158,6 +175,19 @@ object CompleteBackupArchive {
                     missing = missingOriginals(json, books)
                     val included = books.filter { it.contentHash !in missing }
                     val manifest = JSONObject(json).getJSONObject("manifest")
+                    if (manifest.has("readingHistoryBlocks")) {
+                        val declared = manifest.getJSONArray("readingHistoryBlocks")
+                        expectedHistory = buildMap {
+                            for (i in 0 until declared.length()) {
+                                val block = declared.getJSONObject(i)
+                                val name = block.getString("name")
+                                val count = block.getInt("count")
+                                require(ReadingHistoryBlocks.isName(name) && count in 1..ReadingHistoryBlocks.MAX_ROWS)
+                                require(put("history/" + name, count) == null) { "Bloque de historial repetido." }
+                            }
+                        }
+                        require(expectedHistory.isNotEmpty())
+                    }
                     expected = when (manifest.optString(LAYOUT_KEY, "")) {
                         "" -> included.associateBy { entryName(it.id) }
                         PORTABLE_LAYOUT -> {
@@ -171,7 +201,19 @@ object CompleteBackupArchive {
                     // Migrator thumbnails (issue #155): derived art for a declared
                     // book, staged for publication without reopening any original.
                     val coverMatch = COVER_ENTRY.matchEntire(entry.name)
-                    if (coverMatch != null) {
+                    if (entry.name in expectedHistory) {
+                        val bytes = java.io.ByteArrayOutputStream()
+                        while (true) {
+                            val n = zip.read(buffer)
+                            if (n < 0) break
+                            require(bytes.size() <= ReadingHistoryBlocks.MAX_BYTES - n)
+                            bytes.write(buffer, 0, n)
+                        }
+                        val rows = ReadingHistoryBlocks.decode(entry.name.removePrefix("history/"), bytes.toByteArray())
+                        require(rows.size == expectedHistory.getValue(entry.name)) { "Recuento de historial incorrecto." }
+                        history.addAll(rows)
+                        historyEntries.add(entry.name)
+                    } else if (coverMatch != null) {
                         val bookHash = coverMatch.groupValues[1]
                         require(bookHash in declaredHashes) {
                             "La copia contiene una portada de un libro no declarado."
@@ -234,10 +276,15 @@ object CompleteBackupArchive {
             }
         }
         val metadata = json ?: throw IllegalArgumentException("No es una copia completa de Biblioteca IA.")
-        require(expected!!.keys == seen - METADATA - coverEntries) {
+        require(expectedHistory.keys == historyEntries) { "Faltan bloques de historial lector." }
+        require(expected!!.keys == seen - METADATA - coverEntries - historyEntries) {
             "Faltan originales: el archivo no es una copia completa."
         }
-        return Contents(metadata, staged, total, missing, covers)
+        val verifiedHistory = ReadingHistoryCodec.union(history)
+        require(verifiedHistory.size == history.size) { "Eventos repetidos entre bloques de historial." }
+        // Validate legacy/partitioned identity conflicts before any database mutation.
+        ReadingHistoryCodec.union(BackupCodec.fromJson(metadata).readingActivity, verifiedHistory)
+        return Contents(metadata, staged, total, missing, covers, verifiedHistory)
     }
 
     /** Legacy JSON import is allowed separately; a ZIP must preserve ALL sections. */

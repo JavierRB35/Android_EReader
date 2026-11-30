@@ -867,7 +867,7 @@ object SharedLibrary {
             }
         }
         // No availableOriginals paths: all ZIP originals remain in Drive.
-        manager.restoreJson(content.json, synchronize = true)
+        manager.restoreJson(content.json, synchronize = true, additionalReadingActivity = content.readingActivity)
         onProgress("Publicando y verificando el catálogo compartido…")
         val outcome = publish(owner, store, db, known.values.flatten())
         if (outcome == PublishOutcome.HISTORY_PENDING)

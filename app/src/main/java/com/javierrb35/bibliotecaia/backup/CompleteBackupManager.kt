@@ -44,7 +44,7 @@ class CompleteBackupManager(
                 "Hay una copia anterior pendiente de recuperación. Recupérala antes de guardar otra."
             }
             val manager = BackupManager(database, appVersion)
-            val json = manager.exportJson()
+            val json = manager.exportJson(includeReadingActivity = false)
             // BackupCodec deliberately clears localPath for safe *restoration*.
             // Export must read the original private paths from Room instead.
             val described = BackupCodec.fromJson(json).books
@@ -76,14 +76,9 @@ class CompleteBackupManager(
                 val priorMetadata = priorSnapshot?.books.orEmpty()
                 // Never replace the last verified ZIP with a history subset, even
                 // if the device has just been restored or was offline for weeks.
-                val backupSnapshot = BackupCodec.fromJson(json)
-                val history = ReadingHistoryCodec.union(backupSnapshot.readingActivity,
-                    priorSnapshot?.readingActivity.orEmpty())
-                val mergedJson = if (history == backupSnapshot.readingActivity) json else {
-                    database.readingActivityDao().record(history)
-                    BackupCodec.toJson(backupSnapshot.copy(readingActivity = history), appVersion,
-                        org.json.JSONObject(json).getJSONObject("manifest").getLong("exportedAt"))
-                }
+                val history = ReadingHistoryCodec.union(database.readingActivityDao().all(),
+                    priorSnapshot?.readingActivity.orEmpty(), previous?.readingActivity.orEmpty())
+                database.readingActivityDao().record(history)
                 val priorBooks = priorMetadata.filter { it.contentHash !in previous?.missingHashes.orEmpty() }
                 require(priorMetadata.all { prior -> books.any { it.contentHash == prior.contentHash } }) {
                     "Hay libros centrales que aún no están en este catálogo. Abre Biblioteca completa antes de guardar."
@@ -119,9 +114,9 @@ class CompleteBackupManager(
                     }
                 }
                 val bytes = archive.outputStream().use { output ->
-                    val backupJson = if (unavailable.isEmpty()) mergedJson else
-                        CompleteBackupArchive.withMissingOriginals(mergedJson, unavailable.map { it.contentHash }.toSet())
-                    CompleteBackupArchive.write(output, backupJson, sources)
+                    val backupJson = if (unavailable.isEmpty()) json else
+                        CompleteBackupArchive.withMissingOriginals(json, unavailable.map { it.contentHash }.toSet())
+                    CompleteBackupArchive.write(output, backupJson, sources, history)
                 }
                 if (replaceExisting) {
                     val currentHash = context.contentResolver.openInputStream(uri)?.use(::sha256)
@@ -345,7 +340,7 @@ class CompleteBackupManager(
             // Room transaction restores metadata and file paths together.
             // Staged originals are verified/materialized before any DB mutation.
             val report = BackupManager(database, appVersion, context.filesDir)
-                .restoreJson(content.json, finalPaths)
+                .restoreJson(content.json, finalPaths, additionalReadingActivity = content.readingActivity)
             committed = true
             ImportResult(report, finalPaths.size, content.bytes, included.map { it.contentHash }.toSet(),
                 fromArchive.filter { it.contentHash in content.missingHashes }.map { it.title })

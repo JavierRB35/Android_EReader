@@ -46,9 +46,11 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
     }
 
     suspend fun restoreJson(json: String, availableOriginals: Map<String, String> = emptyMap(),
-                            synchronize: Boolean = false): RestoreReport {
+                            synchronize: Boolean = false,
+                            additionalReadingActivity: List<com.javierrb35.bibliotecaia.data.ReadingActivityEntity> = emptyList()): RestoreReport {
         // Validación ANTES de tocar la base (Issue #10.4): estructura, versión y entradas.
-        val incomingSnapshot = BackupCodec.fromJson(json)
+        val decoded = BackupCodec.fromJson(json)
+        val incomingSnapshot = decoded.copy(readingActivity = ReadingHistoryCodec.union(decoded.readingActivity, additionalReadingActivity))
         val removed = mutableListOf<BookEntity>()
         val report = db.withTransaction {
             val dao = db.backupDao()

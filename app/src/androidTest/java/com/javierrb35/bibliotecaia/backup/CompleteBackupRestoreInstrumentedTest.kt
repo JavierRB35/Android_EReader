@@ -29,12 +29,14 @@ class CompleteBackupRestoreInstrumentedTest {
             val second = first.copy(id = "second", deviceKey = "device-b", startMs = 3000, endMs = 4000)
             a.readingActivityDao().record(listOf(first))
             b.readingActivityDao().record(listOf(second))
-            val json = BackupManager(a, "test").exportJson(0)
+            val json = BackupManager(a, "test").exportJson(0, includeReadingActivity = false)
             val zip = File(dir, "history.zip")
-            zip.outputStream().use { CompleteBackupArchive.write(it, json, emptyList()) }
+            zip.outputStream().use { CompleteBackupArchive.write(it, json, emptyList(), a.readingActivityDao().all()) }
             val stage = File(dir, "stage").apply { mkdirs() }
             val read = zip.inputStream().use { CompleteBackupArchive.read(it, stage) }
-            repeat(2) { BackupManager(b, "test").restoreJson(read.json) }
+            assertTrue(BackupCodec.fromJson(read.json).readingActivity.isEmpty())
+            assertEquals(listOf(first), read.readingActivity)
+            repeat(2) { BackupManager(b, "test").restoreJson(read.json, additionalReadingActivity = read.readingActivity) }
             assertEquals(setOf(first, second), b.readingActivityDao().all().toSet())
             assertTrue(b.backupDao().booksAll().isEmpty())
         } finally { a.close(); b.close(); dir.deleteRecursively() }
