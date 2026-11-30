@@ -13,8 +13,9 @@ internal object ReadingInsights {
     data class DiaryDay(val day: LocalDate, val observedMs: Long, val books: Int, val annotations: Int)
     data class Portfolio(val total: Int, val statuses: Map<ReadingStatus, Int>, val observedBooks: Int,
                          val noActivityRecord: Int, val historyWithoutCatalogue: Int)
+    data class Relation(val label: String, val titles: List<String>)
     data class Result(val authors: List<Dimension>, val categories: List<Dimension>, val tags: List<Dimension>,
-        val diary: List<DiaryDay>, val portfolio: Portfolio)
+        val diary: List<DiaryDay>, val portfolio: Portfolio, val relations: List<Relation>)
 
     fun calculate(documents: List<CatalogSearchDocument>, rows: List<ReadingActivityEntity>,
                   notes: List<AnnotationEntity>, scope: ReadingDashboardView.Scope, zone: ZoneId): Result {
@@ -53,8 +54,16 @@ internal object ReadingInsights {
         val portfolio = Portfolio(catalog.size, catalog.groupingBy { it.book.readingStatus }.eachCount(),
             observed.count { it in hashById.values }, catalog.count { it.book.contentHash !in observed },
             observed.count { it !in hashById.values })
+        val relationGroups = catalog.flatMap { doc ->
+            val names = (doc.categories.orEmpty().lines().map { "Categoría: " + it.trim() }.filter { it != "Categoría: " } +
+                doc.tags.orEmpty().lines().map { "Etiqueta: " + it.trim() }.filter { it != "Etiqueta: " }).distinct()
+            names.map { it to doc.book }
+        }.groupBy({ it.first }, { it.second }).mapNotNull { (label, books) ->
+            val unique = books.distinctBy { it.contentHash }
+            if (unique.size < 2) null else Relation(label, unique.map { it.title }.sorted())
+        }.sortedBy { it.label }
         return Result(dimension { listOfNotNull(it.book.authors) },
             dimension { it.categories.orEmpty().lines() }, dimension { it.tags.orEmpty().lines() },
-            diary, portfolio)
+            diary, portfolio, relationGroups)
     }
 }

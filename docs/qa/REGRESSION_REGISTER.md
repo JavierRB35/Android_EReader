@@ -129,3 +129,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 ZIP particionado: CompleteBackupRestoreInstrumentedTest.fullZipPreservesActivityWithoutCatalogueAndRestoresAdditively y ReadingHistoryZipTest comprueban datos separados del JSON, identidad, restauración aditiva, falta/alteración de bloque. CI pendiente.
 
 - #172: corrección del comparador ReadingInsights en 46380548905; se conserva la prueba que falló. UI de objetivos usa ReadingPlanningTest y ReadingForecastTest como regresiones de cálculo; UI física y CI pendientes.
+
+- #172 ManualReadingTest (hora DST ambigua/inexistente, futuro, duplicados y duración explícita); ReadingAnalystRequestTest (alcance acotado, datos ausentes, referencias inválidas y candidatas). CI pendiente, IA real con claves del propietario solo tras APK.

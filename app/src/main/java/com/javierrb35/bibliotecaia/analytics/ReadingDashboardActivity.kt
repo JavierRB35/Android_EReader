@@ -39,6 +39,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private var exportScope: ReadingDashboardView.Scope? = null
     private var exportZone: String? = null
     private var loadJob: Job? = null
+    private var analysisRunning = false
     private lateinit var periodButton: MaterialButton
     private lateinit var bookButton: MaterialButton
     private lateinit var modeButton: MaterialButton
@@ -148,7 +149,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private data class Result(val scope: ReadingDashboardView.Scope,
         val current: ReadingDashboardFacts.Facts, val previous: ReadingDashboardFacts.Facts?,
         val buckets: List<ReadingDashboardView.Bucket>, val titles: List<Pair<String, String>>,
-        val byBook: List<Pair<String, Long>>, val insights: ReadingInsights.Result)
+        val byBook: List<Pair<String, Long>>, val insights: ReadingInsights.Result,
+        val candidates: List<String>)
 
     private fun reload() {
         loadJob?.cancel()
@@ -183,7 +185,9 @@ class ReadingDashboardActivity : AppCompatActivity() {
                             window.from.atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0), until)
                     }.sortedByDescending { it.second }
                     val insights = ReadingInsights.calculate(catalogue, rows, db.readingDao().allNotes(), scope, selectedZone)
-                    Result(scope, facts, prior, ReadingDashboardView.buckets(window, facts), choices, byBook, insights)
+                    val candidates = catalogue.filter { it.book.readingStatus == com.javierrb35.bibliotecaia.data.ReadingStatus.PENDING }
+                        .map { it.book.title + (it.book.authors?.let { a -> " · " + a } ?: "") }.sorted()
+                    Result(scope, facts, prior, ReadingDashboardView.buckets(window, facts), choices, byBook, insights, candidates)
                 }
                 show(result)
             } catch (e: CancellationException) { throw e }
@@ -206,6 +210,15 @@ class ReadingDashboardActivity : AppCompatActivity() {
         results.addView(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
         results.addView(button("Cartografía intelectual") { showMap(result.insights) })
         results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })
+        results.addView(button("Registrar lectura voluntaria") { ManualReadingDialog.show(this, db, books) { reload() } })
+        results.addView(button("Escribir reflexión") {
+            lifecycleScope.launch {
+                val selected = book?.let { hash -> withContext(Dispatchers.IO) { db.bookDao().findByHash(hash) } }
+                // A reflection is dated at creation; it never asserts historical reading time.
+                com.javierrb35.bibliotecaia.ui.AnnotationEditor.show(this@ReadingDashboardActivity, selected?.id, null, "", "NOTE")
+            }
+        })
+        results.addView(button("Analista IA") { askAnalyst(result) })
         if (!f.observed) {
             results.addView(text("Sin actividad registrada para estos filtros. No equivale a no haber leído.", 16))
             return
@@ -244,6 +257,39 @@ class ReadingDashboardActivity : AppCompatActivity() {
         }
     }
 
+    private fun askAnalyst(result: Result) {
+        if (analysisRunning) { toast("Ya hay una consulta en curso."); return }
+        val named = result.byBook.map { (hash, ms) ->
+            (result.titles.firstOrNull { it.first == hash }?.second ?: "Obra sin ficha") to ms
+        }
+        val request = ReadingAnalystRequest.build(result.scope, result.current, result.previous,
+            result.insights.portfolio, named, result.candidates)
+        val preview = request.fragments.mapIndexed { i, value -> "[${i + 1}] $value" }.joinToString("\n\n")
+        MaterialAlertDialogBuilder(this).setTitle("Enviar hechos al analista IA")
+            .setMessage("Se enviarán únicamente estos indicadores y títulos a Gemini o Groq según tus claves y autorización de respaldo. No se enviará texto de notas, identificadores ni historial granular.\n\n" + preview)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Enviar") { _, _ ->
+                if (analysisRunning) return@setPositiveButton
+                analysisRunning = true
+                val loading = MaterialAlertDialogBuilder(this).setTitle("Analizando registros")
+                    .setMessage("Consultando el proveedor configurado…").setCancelable(false).create()
+                loading.show()
+                lifecycleScope.launch {
+                    try {
+                        val answer = withContext(Dispatchers.IO) { ReadingAnalystClient.ask(applicationContext, request) }
+                        loading.dismiss()
+                        val warning = if (ReadingAnalystRequest.referencesInRange(answer.text, request))
+                            "Referencias dentro del conjunto enviado; su interpretación requiere revisión."
+                            else "Aviso: la respuesta no contiene referencias válidas suficientes."
+                        showTextDialog("Analista IA · " + if (answer.provider == "gemini") "Gemini" else "Groq",
+                            warning + "\n\n" + answer.text + "\n\nHechos enviados:\n" + preview)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { toast("No se pudo consultar IA. Comprueba claves, conexión y cuota.") }
+                    finally { analysisRunning = false; loading.dismiss() }
+                }
+            }.show()
+    }
+
     private fun showPortfolio(p: ReadingInsights.Portfolio) {
         val labels = mapOf("PENDING" to "Pendientes", "READING" to "En lectura", "FINISHED" to "Terminados", "ABANDONED" to "Abandonados")
         val message = buildString {
@@ -262,7 +308,14 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private fun showMap(insights: ReadingInsights.Result) {
         val sections = listOf("Autores" to insights.authors, "Categorías" to insights.categories, "Etiquetas" to insights.tags)
         MaterialAlertDialogBuilder(this).setTitle("Cartografía intelectual")
-            .setItems(sections.map { it.first }.toTypedArray()) { _, index ->
+            .setItems((sections.map { it.first } + "Relaciones por temas").toTypedArray()) { _, index ->
+                if (index == sections.size) {
+                    val relations = insights.relations.joinToString("\n\n") { relation ->
+                        relation.label + " · ${relation.titles.size} obras\n" + relation.titles.joinToString("\n")
+                    }.ifBlank { "No hay obras con categorías o etiquetas compartidas." }
+                    showTextDialog("Relaciones por temas", relations + "\n\nRelaciones derivadas de etiquetas y categorías reales; no implican afinidad intelectual demostrada.")
+                    return@setItems
+                }
                 val (title, rows) = sections[index]
                 val message = rows.joinToString("\n") {
                     "${it.label} · ${it.books} obras · " + (it.observedMs?.let(::duration) ?: "Sin registro")
