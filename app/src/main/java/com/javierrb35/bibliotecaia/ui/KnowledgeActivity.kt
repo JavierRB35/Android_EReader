@@ -79,7 +79,11 @@ class KnowledgeActivity : AppCompatActivity() {
             try {
                 val dao = db.readingDao()
                 val notes = if (ids == null) dao.allNotes() else ids.mapNotNull { dao.annotation(it) }
-                val scoped = KnowledgeExport.scoped(notes, ids?.toSet())
+                val scoped = try {
+                    KnowledgeExport.scoped(notes, ids?.toSet())
+                } catch (_: IllegalArgumentException) {
+                    toast("La selección ha cambiado. Vuelve a seleccionar las anotaciones."); return@launch
+                }
                 if (scoped.isEmpty()) { toast("No hay anotaciones disponibles para exportar."); return@launch }
                 val books = scoped.mapNotNull { it.bookId }.distinct().mapNotNull { db.bookDao().findById(it) }
                 withContext(Dispatchers.IO) {
