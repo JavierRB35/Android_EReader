@@ -81,7 +81,11 @@ class MobiReaderActivity : AppCompatActivity() {
     private lateinit var speechButton: com.google.android.material.button.MaterialButton
     private var audioReading = false
     private val activityCapture by lazy {
-        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this) { activityModality() }
+        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this, visibleContent = {
+            if (loaded && ::content.isInitialized && fontReflowAnchor == null)
+                com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(
+                    content, "mobi", offset) else null
+        }) { activityModality() }
     }
 
     override fun onResume() {

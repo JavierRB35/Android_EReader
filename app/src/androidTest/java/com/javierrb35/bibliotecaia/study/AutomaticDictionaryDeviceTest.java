@@ -45,6 +45,37 @@ public class AutomaticDictionaryDeviceTest {
             scenario.onActivity(activity->assertEquals(initial[0],root[0].getChildCount()));
         } finally { release.countDown(); }
     }
+
+    @Test public void nativeBackConsumesOnlyBackAndLateToolbarCannotRestoreDismissedRange() {
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity->{
+                TextView text=new TextView(activity);
+                text.setText("rijoso",TextView.BufferType.SPANNABLE);
+                text.setTextIsSelectable(true);
+                FrameLayout root=activity.findViewById(android.R.id.content);
+                root.addView(text,new FrameLayout.LayoutParams(-1,200));
+                AutomaticDictionary.NativeSelection selection=new AutomaticDictionary.NativeSelection(activity,text);
+                selection.observe();
+                android.text.Selection.setSelection((android.text.Spannable)text.getText(),0,6);
+                selection.dictionary=new AutomaticDictionary(activity,word->null);
+                selection.dictionary.update("rijoso");
+                assertFalse(selection.onKey(text,android.view.KeyEvent.KEYCODE_A,
+                    new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_A)));
+                assertTrue(selection.onKey(text,android.view.KeyEvent.KEYCODE_BACK,
+                    new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_BACK)));
+                assertTrue(selection.onKey(text,android.view.KeyEvent.KEYCODE_BACK,
+                    new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,android.view.KeyEvent.KEYCODE_BACK)));
+                assertNull(root.findViewWithTag("automatic-dictionary-panel"));
+                assertEquals(text.getSelectionStart(),text.getSelectionEnd());
+                // Simulate a delayed classifier callback with its obsolete range.
+                android.text.Selection.setSelection((android.text.Spannable)text.getText(),0,6);
+                selection.start(null);
+                assertNull(root.findViewWithTag("automatic-dictionary-panel"));
+                assertFalse(activity.isFinishing());
+                root.removeView(text);
+            });
+        }
+    }
     private static boolean contains(View view,String text) {
         if(view instanceof TextView && ((TextView)view).getText().toString().contains(text)) return true;
         if(view instanceof ViewGroup) {

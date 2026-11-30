@@ -19,13 +19,19 @@ data class ReadingInterval(val id: String, val bookKey: String, val deviceKey: S
  * The caller persists returned intervals using their stable ID before synchronization.
  */
 class ReadingActivityClock(
-    private val inactivityMs: Long = 180_000L,
+    private var inactivityMs: Long = 180_000L,
     private val heartbeatLimitMs: Long = 30_000L
 ) {
     init { require(inactivityMs > 0 && heartbeatLimitMs > 0) }
     private var lastElapsed: Long? = null
     private var lastWall: Long = 0
     private var lastInteraction: Long = 0
+
+    /** Applies to future samples only; the caller first samples with the old limit. */
+    fun setInactivityLimit(limitMs: Long) {
+        require(limitMs > 0)
+        inactivityMs = limitMs
+    }
 
     fun start(elapsedMs: Long, wallMs: Long) {
         require(elapsedMs >= 0 && wallMs >= 0)

@@ -149,7 +149,22 @@ class MobiReadingJourneyDeviceTest {
             val opened = open(id)
             reader = opened
             waitUntil("MOBI must be focused") { opened.hasWindowFocus() }
-            instrumentation.runOnMainSync { opened.onUserInteraction() }
+            instrumentation.runOnMainSync {
+                val scroller = requireNotNull(findScroll(opened))
+                val textView = scroller.getChildAt(0) as TextView
+                val oldScroll = scroller.scrollY
+                val oldStart = textView.selectionStart
+                val oldEnd = textView.selectionEnd
+                val window = requireNotNull(
+                    com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(textView, "mobi"))
+                assertTrue(window.units > 0)
+                assertTrue(window.end > window.start)
+                assertTrue(window.end - window.start <= 16_384)
+                assertEquals(oldScroll, scroller.scrollY)
+                assertEquals(oldStart, textView.selectionStart)
+                assertEquals(oldEnd, textView.selectionEnd)
+                opened.onUserInteraction()
+            }
             Thread.sleep(400)
             finish(opened)
             waitUntil("Visible MOBI activity must persist") {

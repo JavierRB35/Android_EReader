@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class ReaderActivityCapture(
     private val activity: Activity,
+    private val visibleContent: () -> ReadingViewport? = { null },
     private val visibleModality: () -> String?
 ) {
     private val app = activity.applicationContext
@@ -39,6 +40,7 @@ internal class ReaderActivityCapture(
     private var capture: ReadingCaptureSession? = null
     private var writeTail: Job? = null
     private var changedSincePause = false
+    private var lastInteractionElapsed: Long? = null
     private val heartbeat = object : Runnable {
         override fun run() {
             if (!resumed) return
@@ -74,6 +76,7 @@ internal class ReaderActivityCapture(
     fun pause() {
         if (!resumed) return
         resumed = false
+        lastInteractionElapsed = null
         handler.removeCallbacks(heartbeat)
         capture?.end(SystemClock.elapsedRealtime(), System.currentTimeMillis(), ZoneId.systemDefault().id)
         if (changedSincePause) {
@@ -89,13 +92,19 @@ internal class ReaderActivityCapture(
     }
 
     fun stateChanged() = refresh()
-    fun interaction() = refresh(interaction = true)
+    fun interaction() {
+        lastInteractionElapsed = SystemClock.elapsedRealtime()
+        refresh(interaction = true)
+    }
 
     private fun refresh(interaction: Boolean = false, boundaryKnown: Boolean = true) {
         val mode = if (resumed && activity.hasWindowFocus() && power.isInteractive &&
             !activity.isFinishing && !activity.isDestroyed) visibleModality() else null
-        capture?.update(mode, SystemClock.elapsedRealtime(), System.currentTimeMillis(),
-            ZoneId.systemDefault().id, interaction, boundaryKnown)
+        val elapsed = SystemClock.elapsedRealtime()
+        val view = if (mode == "VISUAL_ESTIMATED") visibleContent() else null
+        val recent = lastInteractionElapsed?.let { elapsed - it in 0L..15_000L } ?: false
+        capture?.update(mode, elapsed, System.currentTimeMillis(),
+            ZoneId.systemDefault().id, interaction, boundaryKnown, view, recent)
     }
 
     companion object {

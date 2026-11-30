@@ -112,7 +112,11 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
     private val speech = ReaderSpeech()
     private var audioReading = false
     private val activityCapture by lazy {
-        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this) { activityModality() }
+        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this, visibleContent = {
+            if (nativeMode && ::nativeText.isInitialized && !nativeRestoring)
+                com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(
+                    nativeText, nativeChapter?.href.orEmpty()) else null
+        }) { activityModality() }
     }
 
     override fun onResume() {

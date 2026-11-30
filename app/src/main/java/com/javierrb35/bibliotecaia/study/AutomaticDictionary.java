@@ -123,11 +123,11 @@ public final class AutomaticDictionary {
     private int dp(int n) { return Math.round(activity.getResources().getDisplayMetrics().density*n); }
 
     /** Observe actual native selection, not only the delayed Android text-classifier toolbar. */
-    static final class NativeSelection implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+    static final class NativeSelection implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener, View.OnKeyListener {
         final Activity activity;
         final TextView text;
         AutomaticDictionary dictionary;
-        boolean observing, modeActive, suppressed;
+        boolean observing, modeActive, suppressed, backKeyTracking;
         android.view.ActionMode actionMode;
         androidx.activity.OnBackPressedCallback back;
         int suppressedStart=-1, suppressedEnd=-1;
@@ -139,7 +139,7 @@ public final class AutomaticDictionary {
         void start(android.view.ActionMode mode) {
             actionMode=mode;
             modeActive=true;
-            suppressed=false;
+            // A delayed platform toolbar must not resurrect a dismissed range.
             refresh();
         }
         void refresh() {
@@ -171,27 +171,44 @@ public final class AutomaticDictionary {
             suppressedEnd=Math.max(text.getSelectionStart(),text.getSelectionEnd());
             if(dictionary!=null) { dictionary.clear(); dictionary=null; }
         }
+
+        private void dismissSelection() {
+            android.view.ActionMode mode=actionMode;
+            stop();
+            CharSequence value=text.getText();
+            if(value instanceof android.text.Spannable) {
+                int end=text.getSelectionEnd();
+                if(end>=0 && end<=value.length())
+                    android.text.Selection.setSelection((android.text.Spannable)value,end);
+                else android.text.Selection.removeSelection((android.text.Spannable)value);
+            }
+            if(mode!=null) mode.finish();
+            text.invalidate();
+        }
+        @Override public boolean onKey(View view,int keyCode,android.view.KeyEvent event) {
+            if(keyCode!=android.view.KeyEvent.KEYCODE_BACK) return false;
+            // Hardware/key Back reaches the focused TextView before Activity.
+            // The dispatcher remains responsible for the system back gesture.
+            if(event.getAction()==android.view.KeyEvent.ACTION_DOWN) {
+                if(event.getRepeatCount()==0) backKeyTracking=dictionary!=null;
+                return backKeyTracking;
+            }
+            if(event.getAction()==android.view.KeyEvent.ACTION_UP && backKeyTracking) {
+                backKeyTracking=false;
+                if(!event.isCanceled()) dismissSelection();
+                return true;
+            }
+            return false;
+        }
         @Override public boolean onPreDraw() { refresh(); return true; }
         @Override public void onViewAttachedToWindow(View v) {
             if(observing) return;
             observing=true;
+            text.setOnKeyListener(this);
             if(activity instanceof androidx.activity.ComponentActivity) {
                 back=new androidx.activity.OnBackPressedCallback(false) {
                     @Override public void handleOnBackPressed() {
-                        android.view.ActionMode mode=actionMode;
-                        stop();
-                        // When the text classifier has not opened its toolbar yet,
-                        // no platform ActionMode exists to consume Back. Clear the
-                        // actual range as well as the panel, without navigating away.
-                        CharSequence value=text.getText();
-                        if(value instanceof android.text.Spannable) {
-                            int end=text.getSelectionEnd();
-                            if(end>=0 && end<=value.length())
-                                android.text.Selection.setSelection((android.text.Spannable)value,end);
-                            else android.text.Selection.removeSelection((android.text.Spannable)value);
-                        }
-                        if(mode!=null) mode.finish();
-                        text.invalidate();
+                        dismissSelection();
                     }
                 };
                 ((androidx.activity.ComponentActivity)activity).getOnBackPressedDispatcher().addCallback(back);
@@ -201,6 +218,8 @@ public final class AutomaticDictionary {
         @Override public void onViewDetachedFromWindow(View v) {
             stop();
             observing=false;
+            backKeyTracking=false;
+            text.setOnKeyListener(null);
             if(back!=null) { back.remove(); back=null; }
             if(text.getViewTreeObserver().isAlive()) text.getViewTreeObserver().removeOnPreDrawListener(this);
         }

@@ -47,4 +47,38 @@ class ReadingCaptureSessionTest {
         update(null, 220_000)
         assertEquals(185_000L, events.sumOf { it.endMs - it.startMs })
     }
+
+    @Test fun shortVisibleContentStopsAtAdaptiveLimitAndTouchNeverBackfills() {
+        val view = ReadingViewport("chapter", 0, 100, 10)
+        fun step(t: Long, touch: Boolean = false) = session.update(
+            "VISUAL_ESTIMATED", t, 1_000_000L + t, "Europe/Madrid", touch,
+            viewport = view, recentInteraction = touch)
+        step(0)
+        for (i in 1..6) step(i * 10_000L)
+        assertEquals(30_000L, events.sumOf { it.endMs - it.startMs })
+        step(65_000, true)
+        step(70_000)
+        assertEquals(35_000L, events.sumOf { it.endMs - it.startMs })
+    }
+
+    @Test fun changedLayoutWithoutInteractionCannotResumeAnInactiveReader() {
+        val small = ReadingViewport("chapter", 0, 100, 10)
+        session.update("VISUAL_ESTIMATED", 0, 1_000_000, "UTC", viewport = small)
+        for (i in 1..4) session.update("VISUAL_ESTIMATED", i * 10_000L,
+            1_000_000L + i * 10_000, "UTC", viewport = small)
+        val large = ReadingViewport("chapter", 0, 1000, 300)
+        session.update("VISUAL_ESTIMATED", 50_000, 1_050_000, "UTC", viewport = large)
+        session.update("VISUAL_ESTIMATED", 60_000, 1_060_000, "UTC", viewport = large)
+        assertEquals(30_000L, events.sumOf { it.endMs - it.startMs })
+    }
+
+    @Test fun listeningIgnoresVisibleTextBudgetAndUnknownGapsAreStillExcluded() {
+        val view = ReadingViewport("chapter", 0, 100, 1)
+        session.update("LISTENING", 0, 1_000_000, "UTC", viewport = view)
+        for (i in 1..6) session.update("LISTENING", i * 10_000L,
+            1_000_000L + i * 10_000, "UTC", viewport = view)
+        session.update(null, 100_000, 1_100_000, "UTC", boundaryKnown = false)
+        assertEquals(60_000L, events.sumOf { it.endMs - it.startMs })
+    }
+
 }
