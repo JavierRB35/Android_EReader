@@ -40,6 +40,7 @@ public final class AutomaticDictionary {
         View content=activity.findViewById(android.R.id.content);
         root=content instanceof FrameLayout ? (FrameLayout)content : null;
         panel=new LinearLayout(activity);
+        panel.setTag("automatic-dictionary-panel");
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(18),dp(12),dp(18),dp(12));
         boolean dark=(activity.getResources().getConfiguration().uiMode & 48)==32;
@@ -74,7 +75,7 @@ public final class AutomaticDictionary {
     }
     public void update(String selection) {
         String word=DictionaryLookup.word(selection);
-        if(word==null) { clear(); return; }
+        if(word==null) { if(selected!=null) clear(); return; }
         if(root==null || activity.isFinishing() || activity.isDestroyed()) return;
         if(word.equals(selected)) return;
         clear();
