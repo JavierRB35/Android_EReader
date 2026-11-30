@@ -105,3 +105,8 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 ## #142 — importación excepcional ChatGPT
 - `ClassificationSyncDeviceTest.exceptionalPatchPreservesExistingDataAndSynchronizesOnce` y `exceptionalPatchRejectsStalePreviewAndMarksDraftForReview`: comprobación de identidad, bajas, datos manuales, repetición, conflicto de vista previa, revisión explícita, versión del JSON y propagación por SHA-256. Pruebas escritas; ejecución CI pendiente.
 - Física: importar JSON privado desde Ajustes, comprobar recuentos, argumentos/etiquetas y ausencia de alteraciones de lectura; abrir segundo dispositivo y confirmar sincronización. La opción desaparece en la instalación tras aplicación; retirar de futuras versiones tras aceptar.
+
+
+## #175 — diccionario automático
+- Causa de fallo inicial: `DictionaryLookup.java:24`, colisión `Map.Entry` / `DictionaryLookup.Entry`, corregida por tipo explícito en 646ddd24; cinco gates superados sobre ese HEAD.
+- Contrato permanente: selección de una sola palabra en EPUB nativo/original y MOBI; panel inferior no modal, definición con fuente, sin IA; cerrar al cancelar/ampliar/salir y descartar respuestas tardías. Mantener menú nativo, notas, subrayados, gestos y posición. `DictionaryLookupTest`, `AutomaticDictionaryDeviceTest`, `AutomaticDictionaryGestureDeviceTest` incorporadas a JVM y gate Scriptura-style annotation parity. CI nuevo y prueba física pendientes; página pública Wikcionario de «rijoso» comprobada, respuesta directa de la API todavía no acreditada.
