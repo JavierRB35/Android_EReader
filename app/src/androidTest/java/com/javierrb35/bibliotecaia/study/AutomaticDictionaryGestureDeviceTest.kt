@@ -48,6 +48,8 @@ class AutomaticDictionaryGestureDeviceTest {
             scenario.onActivity { activity ->
                 assertNull("Back must dismiss the dictionary", activity.findViewById<FrameLayout>(android.R.id.content)
                     .findViewWithTag<View>("automatic-dictionary-panel"))
+                assertTrue("Back must clear the actual word selection", reader.selectionStart == reader.selectionEnd || reader.selectionStart < 0 || reader.selectionEnd < 0)
+                assertFalse("Back must not close the reader window", activity.isFinishing)
             }
         }
     }
