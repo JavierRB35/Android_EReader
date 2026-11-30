@@ -1,5 +1,7 @@
 package com.javierrb35.bibliotecaia.sync
 
+import android.database.sqlite.SQLiteDatabase
+import java.io.File
 import com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
@@ -27,7 +29,8 @@ internal object SharedReadingHistory {
                           listing: List<SharedDocumentStore.Item>): Boolean = lock.withLock {
         require(store.namedOriginals)
         val cache = caches.getOrPut(db) { linkedMapOf() }
-        val visible = listing.map { it.uri.toString() }.toSet()
+        val visible = listing.asSequence().filter { !it.directory && ReadingHistoryBlocks.isName(it.name) }
+            .map { it.uri.toString() }.toSet()
         cache.keys.retainAll(visible)
         val now = android.os.SystemClock.elapsedRealtime()
         fun remember(item: SharedDocumentStore.Item, rows: List<ReadingActivityEntity>) {
@@ -37,9 +40,11 @@ internal object SharedReadingHistory {
                 cache.remove(cache.keys.first())
         }
         val dao = db.readingActivityDao()
-        // record() verifies collisions against immutable Room rows. A set of
-        // verified IDs suffices; do not retain a second unbounded copy of events.
-        val verified = hashSetOf<String>()
+        // Verified IDs live in a disposable, indexed SQLite file rather than an
+        // event-sized heap set. If scratch creation fails, preserve local history
+        // and signal HISTORY_PENDING; never authorize retention on incomplete proof.
+        val verified = try { VerifiedHistoryIndex() } catch (_: Exception) { return@withLock false }
+        try {
         var success = true
         for (item in listing.filter { !it.directory && ReadingHistoryBlocks.isName(it.name) }) {
             coroutineContext.ensureActive()
@@ -49,7 +54,10 @@ internal object SharedReadingHistory {
                     item.modifiedAt != null && it.item == item && now - it.checkedAt in 0 until AUDIT_MS
                 }
                 if (cached != null) {
-                    cached.rows.forEach { verified.add(it.id) }
+                    // Replay verified cached bytes into Room as well: a restore may
+                    // have changed local rows while keeping this Room instance.
+                    dao.record(cached.rows)
+                    verified.add(cached.rows)
                     continue
                 }
                 cache.remove(item.uri.toString())
@@ -66,7 +74,7 @@ internal object SharedReadingHistory {
                 }
                 val events = ReadingHistoryBlocks.decode(item.name, bytes)
                 dao.record(events)
-                events.forEach { verified.add(it.id) }
+                verified.add(events)
                 remember(item, events)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { success = false }
@@ -80,7 +88,7 @@ internal object SharedReadingHistory {
                 val page = dao.pageAfter(after, ReadingHistoryBlocks.MAX_ROWS)
                 if (page.isEmpty()) break
                 after = page.last().id
-                val missing = page.filter { it.id !in verified }
+                val missing = verified.missing(page)
                 for (block in ReadingHistoryBlocks.partition(missing)) {
                 coroutineContext.ensureActive()
                 if (!occupied.add(block.name)) { success = false; continue }
@@ -97,5 +105,50 @@ internal object SharedReadingHistory {
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { success = false }
         success
+        } finally { verified.close() }
     }
 }
+
+/** Scratch index contains only proven stable IDs; transaction boundaries never
+ * cross a suspension. SQLite's bounded cache keeps reconciliation heap use
+ * independent of the total event count. */
+internal class VerifiedHistoryIndex(directory: File? = null) : java.io.Closeable {
+    private val file = File.createTempFile("reading-verified-", ".sqlite", directory)
+    private val sql: SQLiteDatabase
+    init {
+        var opened: SQLiteDatabase? = null
+        try {
+            val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+            opened = db
+            db.execSQL("PRAGMA cache_size=-1024")
+            db.execSQL("CREATE TABLE verified (id TEXT PRIMARY KEY NOT NULL)")
+            sql = db
+        } catch (e: Exception) {
+            opened?.close()
+            SQLiteDatabase.deleteDatabase(file)
+            throw e
+        }
+    }
+    fun add(rows: List<ReadingActivityEntity>) {
+        sql.beginTransaction()
+        try {
+            sql.compileStatement("INSERT OR IGNORE INTO verified(id) VALUES (?)").use { insert ->
+                rows.forEach { row -> insert.bindString(1, row.id); insert.executeInsert() }
+            }
+            sql.setTransactionSuccessful()
+        } finally { sql.endTransaction() }
+    }
+    fun missing(rows: List<ReadingActivityEntity>): List<ReadingActivityEntity> =
+        rows.chunked(256).flatMap { page ->
+            val marks = page.joinToString(",") { "?" }
+            val found = HashSet<String>()
+            sql.rawQuery("SELECT id FROM verified WHERE id IN ($marks)", page.map { it.id }.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) found.add(cursor.getString(0))
+            }
+            page.filter { it.id !in found }
+        }
+    override fun close() {
+        try { sql.close() } finally { SQLiteDatabase.deleteDatabase(file) }
+    }
+}
+

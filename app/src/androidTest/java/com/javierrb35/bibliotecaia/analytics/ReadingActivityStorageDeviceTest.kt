@@ -158,6 +158,24 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
+    @Test fun verifiedHistoryIndexDeduplicatesAcrossBlocksAndRemovesScratch() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = java.io.File(app.cacheDir, "verified-test-" + UUID.randomUUID())
+        assertTrue(directory.mkdirs())
+        try {
+            val rows = (0 until 8193).map { event("verified-" + it) }
+            val index = com.javierrb35.bibliotecaia.sync.VerifiedHistoryIndex(directory)
+            index.use {
+                rows.chunked(4096).forEach { page -> it.add(page); it.add(page.take(2)) }
+                assertTrue(it.missing(rows.take(4096)).isEmpty())
+                val extra = event("unverified")
+                assertEquals(listOf(extra), it.missing(rows.takeLast(4096) + extra))
+                assertTrue(it.missing(emptyList()).isEmpty())
+            }
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        } finally { directory.deleteRecursively() }
+    }
+
     @Test fun keysetPagesPreserveTiedTimestampsAndEveryEvent() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
