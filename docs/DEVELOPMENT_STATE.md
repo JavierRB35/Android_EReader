@@ -416,3 +416,13 @@ El agente de diseño dejó pendiente la «revisión visual real… hasta dispone
 
 ## Cierre obligatorio de modificaciones — 25/11/2026
 - Directriz del propietario: validar → fusionar en main → publicar nueva APK oficial verificada → eliminar rama de trabajo fusionada, tras verificar HEAD y ausencia de dependencias o cambios pendientes. Registrada en AGENTS.md y protocolo. Se mantienen las puertas de calidad, la numeración creciente y la conservación de ramas activas/protegidas. Cambio documental; no se eliminan ramas existentes en esta actuación.
+
+
+## #175 — Diccionario automático (30/11/2026)
+- PR #176, rama `feature/automatic-word-dictionary`. HEAD 646ddd24: cinco gates SUCCESS (46381132504, 46381132412, 46381132407, 46381132335, 46381132430), corregida colisión Java en caché de definiciones. No equivale aún a aceptación funcional.
+- Siguiente incremento: decorador ReadiumDictionaryCallback, una sola asignación del callback en EpubReaderActivity, sin cambiar captura #173 ni su rama; coordinación registrada en #173. Panel nativo EPUB/MOBI y maquetación original Readium; consulta Wikcionario sin claves, caché acotada. Pruebas específicas de pulsación larga, Back, definición renderizada y cancelación incorporadas al gate de paridad (antes solo se compilaban).
+- Pendientes del nuevo HEAD: controles obligatorios, consulta API real y aceptación física. No fusionar ni publicar WIP. Tras validación, integrar y publicar versión creciente con firma/checksum y enlace directo.
+
+- HEAD f6e8f3e3: cuatro gates verdes; 46383628217 y 46383628122 fallaron por la misma aserción de gesto: XML del artefacto 15360351882 acredita selección «rijoso» correcta, panel ausente (línea 43); 46383628203 falló por HTTP 429 al descargar JUnit/Hamcrest, no por aserciones. Corrección: observación de rango nativo desde attach/pre-draw, independiente del ActionMode asíncrono, supresión tras cierre y limpieza al desmontar. Prueba de gesto íntegra con mensajes de diagnóstico. Nuevo gate Dictionary live service acceptance usa cliente de producción para rijoso/ávido/rijosos y archiva XML de resultados; los tests normales no dependen de red. No se ha acreditado aún la respuesta API ni la corrección en emulador. No fusionar hasta CI verde y prueba real. 
+
+- 30/11: HEAD 3d77da6e acreditado 8/8, incluida regresión integral reintentada 46393186683 (job 141788375411) y consulta real 46393186703. Back colapsa rango sin cerrar lector; paridad API34/API36 verde. Físico pendiente. Integración con P0 #178 conserva ambas entradas; validar combinación.
