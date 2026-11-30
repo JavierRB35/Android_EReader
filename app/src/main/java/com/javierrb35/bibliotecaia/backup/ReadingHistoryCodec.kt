@@ -19,6 +19,7 @@ import org.json.JSONObject
  */
 internal object ReadingHistoryCodec {
     private const val FORMAT = "gzip-tuples-v1"
+    private const val FORMAT_ADVANCE = "gzip-tuples-v2"
     private const val MAX_EVENTS = 500_000
     private const val MAX_PACKED_BYTES = 6 * 1024 * 1024
 
@@ -40,6 +41,7 @@ internal object ReadingHistoryCodec {
     fun encode(events: List<ReadingActivityEntity>): JSONObject {
         val rows = union(events)
         require(rows.size <= MAX_EVENTS) { "Historial lector supera el límite de una instantánea." }
+        val withAdvance = rows.any { it.advance != null }
         val bytes = ByteArrayOutputStream()
         DataOutputStream(GZIPOutputStream(bytes)).use { out ->
             out.writeInt(rows.size)
@@ -52,15 +54,20 @@ internal object ReadingHistoryCodec {
                 out.writeLong(e.endMs)
                 out.writeUTF(e.zoneId)
                 out.writeUTF(e.modality)
+                if (withAdvance) {
+                    out.writeBoolean(e.advance != null)
+                    e.advance?.let { out.writeUTF(it) }
+                }
             }
         }
         require(bytes.size() <= MAX_PACKED_BYTES) { "Historial lector supera el límite de una instantánea." }
-        return JSONObject().put("encoding", FORMAT)
+        return JSONObject().put("encoding", if (withAdvance) FORMAT_ADVANCE else FORMAT)
             .put("data", Base64.getEncoder().encodeToString(bytes.toByteArray()))
     }
 
     fun decode(section: JSONObject, declaredCount: Int): List<ReadingActivityEntity> {
-        require(declaredCount in 0..MAX_EVENTS && section.optString("encoding") == FORMAT) {
+        val format = section.optString("encoding")
+        require(declaredCount in 0..MAX_EVENTS && format in setOf(FORMAT, FORMAT_ADVANCE)) {
             "Formato o recuento del historial lector no válido."
         }
         try {
@@ -75,7 +82,8 @@ internal object ReadingHistoryCodec {
                 repeat(declaredCount) {
                     val event = ReadingActivityEntity(input.readUTF(), input.readUTF(),
                         input.readUTF(), input.readUTF(), input.readLong(), input.readLong(),
-                        input.readUTF(), input.readUTF())
+                        input.readUTF(), input.readUTF(),
+                        if (format == FORMAT_ADVANCE && input.readBoolean()) input.readUTF() else null)
                     validate(event)
                     require(ids.add(event.id)) { "Identificador de actividad duplicado." }
                     result.add(event)

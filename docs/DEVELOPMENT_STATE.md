@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #172 — Evidencia de avance observada, primera unidad (30/11/2026)
+- Rama propia next: detector conservador de movimiento cercano con crédito continuo, evidencia opcional por evento visual, hash de sección y rango UTF-16 (no páginas, palabras ni comprensión). Migración Room 9→10 aditiva; históricos desconocidos. Codec v1 intacto para eventos sin evidencia, v2 para bloques mixtos; corrección manual no hereda avance. Exportaciones v2 incluyen evidencia/ausencia.
+- Pruebas nuevas de detector, codec y exportación. Falta integrar invalidación de navegación explícita en los lectores, verificar las migraciones, agregar cobertura/relectura con memoria acotada, presentar resultados y auditar aceptación completa. No promover este WIP a #173 hasta completar esos puntos. No se toca main, #174 ni la CI activa de 48cd067e.
+- Pendiente CI exacta de este incremento. No se afirma compilación ni aceptación física.
+
 ## #172 — Reparación compilación de agregación paginada (30/11/2026)
 - HEAD 9c08892d: 7/7 workflows fallidos; calidad 46433925956, job 141900718289, acredita referencia Kotlin ensureActive sin resolver en ReadingPeriodicReports.kt:116, tanto debug como release. Se incorpora el import de la extensión de coroutines; no se elimina la comprobación de cancelación ni se modifica ninguna prueba. Nuevo commit pendiente de CI exacta.
 - PR #174 permanece ajena en 20bf8ca7. Restan avance/relectura, auditoría AN-001–013/Conocimiento, controles finales y publicación. No declarar aceptación física ni publicar WIP.

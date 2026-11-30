@@ -28,7 +28,7 @@ internal object ReadingCorrectionExport {
         loadOriginal: suspend (String) -> ReadingActivityEntity?,
         loadPage: suspend (String, Int) -> List<ReadingAnalyticsEdit>): Long {
         require(from >= 0 && until >= from && pageSize in 1..2048)
-        output.write("{\"schema\":\"bibliotecaai-reading-corrections-v1\",\"scope\":")
+        output.write("{\"schema\":\"bibliotecaai-reading-corrections-v2\",\"scope\":")
         output.write(JSONObject().put("from_utc_ms", from).put("until_utc_ms", until)
             .put("membership", "original_or_corrected_event_matches_filters").put("filters", filters).toString())
         output.write(",\"corrections\":[")
@@ -53,6 +53,7 @@ internal object ReadingCorrectionExport {
                     .put("book_sha256", original.bookHash).put("device_key", original.deviceKey)
                     .put("start_utc_ms", original.startMs).put("end_utc_ms", original.endMs)
                     .put("zone_id", original.zoneId).put("modality", original.modality)
+                    .put("advance", original.advance ?: JSONObject.NULL)
                 output.write(JSONObject().put("id", edit.id).put("kind", edit.kind)
                     .put("revision", edit.revision).put("writer", edit.writer)
                     .put("correction", JSONObject(edit.payload)).put("original", raw).toString())

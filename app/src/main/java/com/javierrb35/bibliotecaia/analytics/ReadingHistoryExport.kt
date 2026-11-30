@@ -9,7 +9,7 @@ import kotlinx.coroutines.ensureActive
 /** AN-012: portable, lossless event export. No credentials, paths or network. */
 object ReadingHistoryExport {
     private val columns = listOf("id", "session_id", "book_sha256", "device_key",
-        "start_utc_ms", "end_utc_ms", "zone_id", "modality")
+        "start_utc_ms", "end_utc_ms", "zone_id", "modality", "advance")
 
     private fun ordered(events: List<ReadingActivityEntity>): List<ReadingActivityEntity> {
         val unique = linkedMapOf<String, ReadingActivityEntity>()
@@ -22,11 +22,11 @@ object ReadingHistoryExport {
     }
 
     private fun values(e: ReadingActivityEntity): List<Any> = listOf(e.id, e.sessionId,
-        e.bookHash, e.deviceKey, e.startMs, e.endMs, e.zoneId, e.modality)
+        e.bookHash, e.deviceKey, e.startMs, e.endMs, e.zoneId, e.modality, e.advance ?: JSONObject.NULL)
 
     // Spreadsheet formula injection protection for imported text. JSON remains lossless.
     private fun csvCell(value: Any): String {
-        var raw = value.toString()
+        var raw = if (value == JSONObject.NULL) "" else value.toString()
         if (value is String && (raw.trimStart().firstOrNull() in listOf('=', '+', '-', '@') ||
                 raw.firstOrNull() in listOf('\t', '\r', '\n'))) raw = "'" + raw
         return "\"" + raw.replace("\"", "\"\"") + "\""
@@ -40,7 +40,7 @@ object ReadingHistoryExport {
 
     fun json(events: List<ReadingActivityEntity>, output: Writer) {
         val rows = ordered(events)
-        output.write("{\"schema\":\"bibliotecaai-reading-events-v1\",\"coverage\":\"observed_events_only\",\"events\":[")
+        output.write("{\"schema\":\"bibliotecaai-reading-events-v2\",\"coverage\":\"observed_events_only\",\"events\":[")
         rows.forEachIndexed { index, event ->
             if (index != 0) output.write(",")
             val obj = JSONObject()
@@ -63,7 +63,7 @@ object ReadingHistoryExport {
         var afterStart = -1L
         var afterId = ""
         var count = 0L
-        if (json) output.write("{\"schema\":\"bibliotecaai-reading-events-v1\",\"coverage\":\"observed_events_only\",\"events\":[")
+        if (json) output.write("{\"schema\":\"bibliotecaai-reading-events-v2\",\"coverage\":\"observed_events_only\",\"events\":[")
         else output.write(columns.joinToString(",") + "\r\n")
         while (true) {
             currentCoroutineContext().ensureActive()

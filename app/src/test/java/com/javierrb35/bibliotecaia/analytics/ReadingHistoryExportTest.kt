@@ -30,6 +30,15 @@ class ReadingHistoryExportTest {
         assertEquals(1000L, event.getLong("start_utc_ms"))
     }
 
+    @Test fun exportPreservesAdvanceAndExplicitUnknown() {
+        val evidence = com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 1, 100).encode()
+        val out = StringWriter()
+        ReadingHistoryExport.json(listOf(row, row.copy(id = "observed", advance = evidence)), out)
+        val events = JSONObject(out.toString()).getJSONArray("events")
+        assertTrue(events.getJSONObject(0).isNull("advance"))
+        assertEquals(evidence, events.getJSONObject(1).getString("advance"))
+    }
+
     @Test fun conflictFailsBeforeWriting() {
         val out = StringWriter()
         assertThrows(IllegalArgumentException::class.java) {

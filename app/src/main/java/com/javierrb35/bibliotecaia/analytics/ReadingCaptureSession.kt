@@ -16,6 +16,7 @@ internal class ReadingCaptureSession(
     private var modality: String? = null
     private var zone = ""
     private val estimate = AdaptiveReadingEstimate()
+    private val advance = ReadingAdvanceTracker()
     private var visible: ReadingViewport? = null
     private var previousElapsed: Long? = null
     private var previousWall: Long? = null
@@ -31,11 +32,12 @@ internal class ReadingCaptureSession(
         val view = if (visual) viewport else null
         val deliberateMove = visual && view != visible && view != null && recentInteraction
         if (mode != modality || (mode != null && zoneId != zone)) {
-            if (boundaryKnown) clock?.stop(elapsed, wall)?.let(::record)
+            if (boundaryKnown) clock?.stop(elapsed, wall)?.let { record(it) }
             clock = null
             modality = mode
             zone = zoneId
             estimate.interrupt()
+            advance.reset(view)
             if (mode != null) {
                 clock = ReadingActivityClock(
                     inactivityMs = if (mode == "LISTENING") Long.MAX_VALUE else estimate.budget(view, false))
@@ -48,10 +50,13 @@ internal class ReadingCaptureSession(
             if (gap != null && (gap !in 0L..30_000L || oldWall == null ||
                 wall < oldWall || kotlin.math.abs((wall - oldWall) - gap) > 2_000L)) {
                 estimate.interrupt()
+                advance.reset()
             }
             val interval = clock?.sample(elapsed, wall, interaction || deliberateMove)
             if (visual && interval != null) estimate.credit(interval.second - interval.first)
-            interval?.let(::record)
+            val evidence = if (visual) advance.observe(view, gap ?: 0L,
+                interval?.let { it.second - it.first } ?: 0L, deliberateMove) else null
+            interval?.let { record(it, evidence?.encode()) }
             if (visual) {
                 val limit = estimate.budget(view, deliberateMove)
                 // A changed layout alone cannot wake an inactive reader.
@@ -63,14 +68,20 @@ internal class ReadingCaptureSession(
         previousWall = wall
     }
 
+    fun navigationBoundary() {
+        advance.reset()
+        visible = null
+        estimate.interrupt()
+    }
+
     fun end(elapsed: Long, wall: Long, zoneId: String) {
         update(null, elapsed, wall, zoneId)
         sessionId = id()
         eventSequence = 0L
     }
 
-    private fun record(interval: Pair<Long, Long>) {
+    private fun record(interval: Pair<Long, Long>, evidence: String? = null) {
         emit(ReadingActivityEntity(sessionId + ":" + (++eventSequence), sessionId, bookHash, deviceKey, interval.first,
-            interval.second, zone, checkNotNull(modality)))
+            interval.second, zone, checkNotNull(modality), evidence))
     }
 }

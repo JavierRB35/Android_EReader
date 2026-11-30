@@ -56,7 +56,7 @@ class ReadingActivityStorageDeviceTest {
                 sql.version = 7
             }
             fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
+                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
             open().withClosed { db ->
                 assertEquals("Libro de prueba", db.bookDao().findById("book-local-id")?.title)
                 db.openHelper.readableDatabase.query("SELECT locator FROM reading_positions WHERE bookId='book-local-id'").use {
@@ -73,7 +73,7 @@ class ReadingActivityStorageDeviceTest {
             }
             open().withClosed { db ->
                 assertEquals(listOf(event()), db.readingActivityDao().forBook(hash))
-                assertEquals(9, db.openHelper.readableDatabase.version)
+                assertEquals(10, db.openHelper.readableDatabase.version)
                 assertTrue(db.readingAnalyticsEditDao().all().isEmpty())
             }
         } finally {
@@ -185,7 +185,7 @@ class ReadingActivityStorageDeviceTest {
             db.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE", profile.copy(deleted = true).encode(), "writer", edit)
             assertFalse(ReadingDimensions(language = "Español").matches(db.bookDao().searchDocuments().first().single()))
             assertEquals(book, db.bookDao().findById(book.id))
-            assertEquals(9, db.openHelper.readableDatabase.version)
+            assertEquals(10, db.openHelper.readableDatabase.version)
         }
     }
 
@@ -231,7 +231,7 @@ class ReadingActivityStorageDeviceTest {
                 .take(250).map { it.id }, candidates.map { it.first.id })
             assertEquals(beforeFiles, app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("reading-query-") }.map { it.name }.toSet())
             assertEquals(rows.first(), db.readingActivityDao().find(rows.first().id))
-            assertEquals(9, db.openHelper.readableDatabase.version)
+            assertEquals(10, db.openHelper.readableDatabase.version)
         }
     }
 

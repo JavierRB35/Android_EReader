@@ -23,6 +23,21 @@ class ReadingHistoryCodecTest {
         assertEquals(2, JSONObject(json).getJSONObject("manifest").getJSONObject("counts").getInt("readingActivity"))
     }
 
+    @Test fun advanceRoundTripsMixedWithLegacyAndConflictsFailClosed() {
+        val old = row("old")
+        val evidence = com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 100, 200).encode()
+        val observed = row("new", 2000).copy(advance = evidence)
+        val legacy = ReadingHistoryCodec.encode(listOf(old))
+        assertEquals("gzip-tuples-v1", legacy.getString("encoding"))
+        assertEquals(listOf(old), ReadingHistoryCodec.decode(legacy, 1))
+        val encoded = ReadingHistoryCodec.encode(listOf(old, observed))
+        assertEquals("gzip-tuples-v2", encoded.getString("encoding"))
+        assertEquals(listOf(old, observed), ReadingHistoryCodec.decode(encoded, 2))
+        assertThrows(IllegalArgumentException::class.java) {
+            ReadingHistoryCodec.union(listOf(observed), listOf(observed.copy(advance = null)))
+        }
+    }
+
     @Test fun missingAndCorruptSectionsFailClosed() {
         val json = BackupCodec.toJson(snapshot(listOf(row("a"))), "test", 0)
         val missing = JSONObject(json).apply { remove("readingActivity") }

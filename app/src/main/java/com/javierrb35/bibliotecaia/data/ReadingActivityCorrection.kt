@@ -22,7 +22,7 @@ data class ReadingActivityCorrection(val action: Action, val startMs: Long? = nu
         Action.RESTORE -> original
         Action.EXCLUDE -> null
         Action.REPLACE -> original.copy(startMs = requireNotNull(startMs), endMs = requireNotNull(endMs),
-            zoneId = requireNotNull(zoneId), modality = "MANUAL")
+            zoneId = requireNotNull(zoneId), modality = "MANUAL", advance = null)
     }
     companion object {
         fun decode(payload: String): ReadingActivityCorrection {

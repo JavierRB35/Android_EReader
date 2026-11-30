@@ -91,6 +91,11 @@ internal class ReaderActivityCapture(
         }
     }
 
+    fun navigationBoundary() {
+        lastInteractionElapsed = null
+        capture?.navigationBoundary()
+    }
+
     fun stateChanged() = refresh()
     fun interaction() {
         lastInteractionElapsed = SystemClock.elapsedRealtime()

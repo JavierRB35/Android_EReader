@@ -42,7 +42,8 @@ internal object ReadingHourFilter {
             if (start >= end) emptyList() else slices(start, end, zone).filter { it.hour in hours }.map {
                 if (it.start == event.startMs && it.end == event.endMs) event
                 else event.copy(id = event.id + "@hour:" + it.start + ":" + it.end,
-                    startMs = it.start, endMs = it.end)
+                    startMs = it.start, endMs = it.end,
+                    advance = event.advance.takeIf { _ -> it.end == event.endMs })
             }.toList()
         }
     }

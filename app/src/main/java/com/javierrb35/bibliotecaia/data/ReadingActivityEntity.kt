@@ -29,7 +29,8 @@ data class ReadingActivityEntity(
     val startMs: Long,
     val endMs: Long,
     val zoneId: String,
-    val modality: String
+    val modality: String,
+    val advance: String? = null
 ) {
     fun validate() {
         require(id.isNotBlank() && sessionId.isNotBlank() && deviceKey.isNotBlank())
@@ -37,6 +38,7 @@ data class ReadingActivityEntity(
         require(startMs >= 0 && endMs > startMs)
         ZoneId.of(zoneId)
         require(modality in setOf("VISUAL_ESTIMATED", "LISTENING", "ANNOTATION", "NAVIGATION", "AI", "MANUAL"))
+        advance?.let { require(modality == "VISUAL_ESTIMATED"); ReadingAdvanceEvidence.decode(it) }
     }
 
     fun interval(): ReadingInterval = ReadingInterval(id, bookHash, deviceKey, startMs, endMs)
