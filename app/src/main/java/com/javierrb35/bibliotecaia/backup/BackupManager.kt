@@ -76,6 +76,15 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                     db.bookDao().update(MetadataReconciler.apply(existing, plan))
                     booksRepaired++
                 }
+                // Independent of bibliographic repairs and position reconciliation.
+                // Match by SHA-256, never overwrite the local file or other book fields.
+                if (incoming.readingStatusUpdatedAt > 0L &&
+                    (incoming.readingStatusUpdatedAt > existing.readingStatusUpdatedAt ||
+                        incoming.readingStatusUpdatedAt == existing.readingStatusUpdatedAt &&
+                        incoming.readingStatus.name > existing.readingStatus.name)) {
+                    db.readingDao().mergeReadingStatus(existing.id, incoming.readingStatus.name,
+                        incoming.readingStatusUpdatedAt)
+                }
             }
 
             val categoriesToInsert = snapshot.categories.map {
