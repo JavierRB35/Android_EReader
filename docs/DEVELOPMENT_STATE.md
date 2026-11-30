@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #172 — C01 cerrado (30/11/2026)
+- HEAD probado ae1735b5776354e8f885b7da79664801a38f0005: quality 46475537420 SUCCESS; artefacto KSP 15404928182, schema 9 versionado 9bbfccbe578422f4d86e2bcb28933ca84437ddd3, blob exacto 8938379945603513d9e7c98aeea144bd3592fc6c. Inventario actualizado dceb861dea83f7a22019141940a7feddb501c36c.
+- Run 46475537413: Room 11/11, BackupRestore 7/7, CompleteBackupRestore 2/2; suite global 160/161, único fallo AutomaticDictionaryGestureDeviceTest (coordinar #175). No publicar ni fusionar. Aceptación física pendiente.
+- SIGUIENTE EJECUCIÓN: C02, auditar captura diferenciada navegación/anotación y pruebas EPUB/MOBI, corregir defectos demostrados, verificar CI nuevo HEAD. C03 solo tras cierre C02.
+
 ## #172 — Preparación del gate integral de avance (30/11/2026)
 - 48cd067ef2486f5d806dab62b97bbf8b7b40c1dc acreditado 7/7 SUCCESS. Calidad 46435444669, regresión 46435444510, paridad 46435444494, startup 46435444667, editor 46435444575, renderizado 46435444634 y recorridos 46435444603. No reutilizar como acreditación de la nueva unidad.
 - Añadidas regresiones de migración v9 con actividad histórica, ZIP de historial mixto, reconciliación A/B por bloques y exclusión de avance corregido; documentación de formatos y notas españolas. Sin evidencia, el cálculo omite barrido espacial. Pendiente CI del nuevo HEAD y revisión AN-001–013/Conocimiento.
