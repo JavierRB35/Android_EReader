@@ -34,7 +34,7 @@ internal object ReadingInsights {
                 val events = unique.flatMap { byHash[it].orEmpty() }
                 Dimension(name, unique.size, if (events.isEmpty()) null else
                     ReadingTimeAnalytics.totalMs(events.map { it.interval() }, from, until))
-            }.sortedWith(compareByDescending<Dimension> { it.observedMs ?: -1 }.thenBy { it.label })
+            }.sortedWith(compareByDescending<Dimension> { it.observedMs ?: -1L }.thenBy { it.label })
 
         val daily = ReadingTimeAnalytics.byDay(selected.map { it.interval() }, from, until, zone)
         val booksByDay = mutableMapOf<LocalDate, MutableSet<String>>()

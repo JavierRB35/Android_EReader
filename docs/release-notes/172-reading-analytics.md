@@ -1,2 +1,3 @@
 - Análisis de lectura accesible desde Inicio con indicadores de actividad observada, filtros temporales, por libro y modalidad, comparación de períodos, desglose y exportación CSV/JSON.
 - Cartera bibliográfica por estados, cartografía por autores/categorías/etiquetas y diario de actividad registrada, con acceso a detalle diario.
+- Objetivos opcionales y simulación de ritmos de lectura, previsiones con semanas confirmadas y error retrospectivo cuando existen datos suficientes.

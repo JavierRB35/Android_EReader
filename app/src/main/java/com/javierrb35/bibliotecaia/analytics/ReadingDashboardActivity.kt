@@ -202,6 +202,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         val w = result.scope.window
         results.addView(text("${date(w.from)} – ${date(w.until.minusDays(1))}", 16, true))
         val f = result.current
+        results.addView(button("Objetivos y simulador") { ReadingPlannerDialog.show(this, db) })
         results.addView(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
         results.addView(button("Cartografía intelectual") { showMap(result.insights) })
         results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })

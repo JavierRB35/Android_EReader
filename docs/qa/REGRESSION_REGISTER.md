@@ -127,3 +127,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 SharedLibraryJourneyTest.readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent: bloques técnicos separados, recuperación en tercera instalación, idempotencia y unión de actividad concurrente. CI pendiente; Drive real A/B y escala de muchos años pendientes.
 
 - #172 ZIP particionado: CompleteBackupRestoreInstrumentedTest.fullZipPreservesActivityWithoutCatalogueAndRestoresAdditively y ReadingHistoryZipTest comprueban datos separados del JSON, identidad, restauración aditiva, falta/alteración de bloque. CI pendiente.
+
+- #172: corrección del comparador ReadingInsights en 46380548905; se conserva la prueba que falló. UI de objetivos usa ReadingPlanningTest y ReadingForecastTest como regresiones de cálculo; UI física y CI pendientes.
