@@ -182,6 +182,17 @@ class BackupRestoreInstrumentedTest {
             assertEquals(ReadingStatus.WANT_TO_READ, updated.readingStatus)
             assertEquals(100L, updated.readingStatusUpdatedAt)
             assertEquals(original.localPath, updated.localPath)
+            // Independent actions must never write the stale BookEntity captured before sync.
+            db.bookDao().setLocalPath(original.id, original.contentHash, "/offline/new.epub")
+            db.bookDao().toggleFavorite(original.id)
+            db.bookDao().setBibliographicMetadata(original.id, "Título editado", "Autor")
+            val edited = db.bookDao().findById(original.id)!!
+            assertEquals(ReadingStatus.WANT_TO_READ, edited.readingStatus)
+            assertEquals(100L, edited.readingStatusUpdatedAt)
+            assertEquals("/offline/new.epub", edited.localPath)
+            assertFalse(edited.favorite)
+            assertEquals("Título editado", edited.title)
+            assertEquals(.75f, edited.progress, 0f)
             assertTrue(updated.favorite)
             assertEquals(.75f, updated.progress, 0f)
             assertEquals(1, db.backupDao().annotationsAll().size)

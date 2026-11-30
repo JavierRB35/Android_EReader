@@ -483,7 +483,9 @@ class BookDetailActivity : AppCompatActivity() {
                     Toast.makeText(this@BookDetailActivity,
                         R.string.detail_link_nomatch, Toast.LENGTH_LONG).show()
                 } else {
-                    db.bookDao().update(linked)
+                    check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) {
+                        "El libro ya no pertenece a la biblioteca."
+                    }
                     Toast.makeText(this@BookDetailActivity,
                         R.string.detail_link_ok, Toast.LENGTH_SHORT).show()
                     load(current.id)
@@ -720,7 +722,7 @@ class BookDetailActivity : AppCompatActivity() {
     private fun toggleFavorite() {
         val current = book ?: return
         lifecycleScope.launch {
-            db.bookDao().update(current.copy(favorite = !current.favorite))
+            db.bookDao().toggleFavorite(current.id)
             load(current.id)
         }
     }
@@ -747,7 +749,7 @@ class BookDetailActivity : AppCompatActivity() {
                 if (newTitle.isEmpty()) return@setPositiveButton
                 val newAuthors = authorsInput.text.toString().trim().ifEmpty { null }
                 lifecycleScope.launch {
-                    db.bookDao().update(current.copy(title = newTitle, authors = newAuthors))
+                    db.bookDao().setBibliographicMetadata(current.id, newTitle, newAuthors)
                     load(current.id)
                 }
             }
