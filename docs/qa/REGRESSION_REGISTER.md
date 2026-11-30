@@ -143,3 +143,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 ReadingCorrectionTest: excluir/restaurar, movimiento entre fechas, modalidad corregida y preservación del evento original; CI pendiente.
 
 - #172 ReadingBookRelationTest: identidad de relación simétrica, rechazo de autorrelación, motivo obligatorio y tombstone; CI pendiente.
+
+- #172 ReadingPeriodicReportsTest: períodos completos semanal/mensual, año bisiesto y cambio de año. Prueba de Worker/SAF en dispositivo pendiente; no certificar ejecución exacta por Android.

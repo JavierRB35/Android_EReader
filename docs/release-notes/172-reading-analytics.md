@@ -3,3 +3,4 @@
 - Objetivos opcionales y simulación de ritmos de lectura, previsiones con semanas confirmadas y error retrospectivo cuando existen datos suficientes.
 - Registro voluntario de lecturas conocidas y reflexiones; relaciones temáticas del catálogo y analista IA con consentimiento y hechos calculados localmente.
 - Informes de análisis filtrado en Markdown, Excel y PDF, con indicadores locales, cartera, cartografía y diario.
+- Informes periódicos opcionales semanales o mensuales, generados localmente en el formato elegido y exportables a petición.

@@ -39,6 +39,25 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private var exportScope: ReadingDashboardView.Scope? = null
     private var exportZone: String? = null
     private var exportCompare = false
+    private var periodicExport: ReadingPeriodicReports.Latest? = null
+    private val periodicPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val selected = periodicExport
+        periodicExport = null
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null && selected != null) {
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
+                        stream.use { ReadingPeriodicReports.copyLatest(applicationContext, selected.token,
+                            selected.until.toString(), selected.format, it) }
+                    }
+                    toast("Informe periódico guardado.")
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { toast("El informe cambió o no se pudo guardar. Selecciónalo de nuevo.") }
+            }
+        }
+    }
     private var loadJob: Job? = null
     private var analysisRunning = false
     private lateinit var periodButton: MaterialButton
@@ -62,6 +81,12 @@ class ReadingDashboardActivity : AppCompatActivity() {
         book = intent.getStringExtra("book_hash") ?: setting("book", "").ifBlank { null }
         custom = parseWindow(setting("from", ""), setting("until", ""))
         if (period == ReadingDashboardView.Period.CUSTOM && custom == null) period = ReadingDashboardView.Period.WEEK
+        periodicExport = runCatching {
+            ReadingPeriodicReports.Latest(
+                ReadingPeriodicReports.Format.valueOf(requireNotNull(savedInstanceState?.getString("periodic_format"))),
+                LocalDate.parse(requireNotNull(savedInstanceState?.getString("periodic_until"))),
+                requireNotNull(savedInstanceState?.getString("periodic_token")))
+        }.getOrNull()
         val pending = parseWindow(savedInstanceState?.getString("export_from").orEmpty(),
             savedInstanceState?.getString("export_until").orEmpty())
         if (pending != null) {
@@ -109,6 +134,11 @@ class ReadingDashboardActivity : AppCompatActivity() {
             outState.putString("export_book", it.book); outState.putString("export_mode", it.mode.name)
             outState.putString("export_zone", exportZone)
             outState.putBoolean("export_compare", exportCompare)
+        }
+        periodicExport?.let {
+            outState.putString("periodic_format", it.format.name)
+            outState.putString("periodic_until", it.until.toString())
+            outState.putString("periodic_token", it.token)
         }
         super.onSaveInstanceState(outState)
     }
@@ -227,6 +257,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         })
         results.addView(button("Analista IA") { askAnalyst(result) })
         results.addView(button("Informes") { chooseReport(result) })
+        results.addView(button("Informes periódicos") { choosePeriodicReport(result.scope) })
         results.addView(button("Actualizar datos") { reload() })
         if (!f.observed) {
             results.addView(text("Sin actividad registrada para estos filtros. No equivale a no haber leído.", 16))
@@ -358,6 +389,51 @@ class ReadingDashboardActivity : AppCompatActivity() {
             .setPositiveButton("Cerrar", null).show()
     }
 
+    private fun choosePeriodicReport(scope: ReadingDashboardView.Scope) {
+        val settings = ReadingPeriodicReports.settings(this)
+        val latest = ReadingPeriodicReports.latest(this)
+        val message = if (settings == null) "Desactivados." else
+            "${settings.cadence.label} · ${settings.format.label} · ${settings.mode.title}\n" +
+                (latest?.let { "Último período cerrado hasta ${date(it.until.minusDays(1))}." } ?: "Todavía no hay informe generado.")
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("Informes periódicos")
+            .setMessage(message + "\n\nGeneración local del último período completo, cuando Android permita la ejecución. Conserva el último informe; no envía datos.")
+            .setPositiveButton("Configurar") { _, _ ->
+                val cadences = ReadingPeriodicReports.Cadence.entries
+                MaterialAlertDialogBuilder(this).setTitle("Frecuencia")
+                    .setItems(cadences.map { it.label }.toTypedArray()) { _, i ->
+                        val formats = ReadingPeriodicReports.Format.entries
+                        MaterialAlertDialogBuilder(this).setTitle("Formato")
+                            .setItems(formats.map { it.label }.toTypedArray()) { _, j ->
+                                MaterialAlertDialogBuilder(this).setTitle("Activar informes periódicos")
+                                    .setMessage("Se guardará un informe local con el libro y modalidad seleccionados. No se enviará ni exportará automáticamente.")
+                                    .setNegativeButton("Cancelar", null)
+                                    .setPositiveButton("Activar") { _, _ ->
+                                        try {
+                                            ReadingPeriodicReports.configure(applicationContext, cadences[i], formats[j], scope, zone)
+                                            toast("Informes periódicos activados.")
+                                        } catch (_: Exception) { toast("No se pudo programar el informe.") }
+                                    }.show()
+                            }.setNegativeButton("Cancelar", null).show()
+                    }.setNegativeButton("Cancelar", null).show()
+            }.setNegativeButton("Cerrar", null)
+        if (settings != null) dialog.setNeutralButton("Desactivar") { _, _ ->
+            ReadingPeriodicReports.disable(applicationContext)
+            toast("Informes periódicos desactivados.")
+        }
+        dialog.show()
+        if (latest != null) MaterialAlertDialogBuilder(this).setTitle("Último informe disponible")
+            .setMessage("Puedes guardar una copia fuera de la aplicación mediante el selector de archivos.")
+            .setNegativeButton("Cerrar", null)
+            .setPositiveButton("Guardar copia") { _, _ ->
+                periodicExport = latest
+                periodicPicker.launch(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    type = latest.format.mime
+                    putExtra(android.content.Intent.EXTRA_TITLE, "informe-lectura-" + latest.until.minusDays(1) + "." + latest.format.extension)
+                })
+            }.show()
+    }
+
     private fun chooseReport(result: Result) {
         MaterialAlertDialogBuilder(this).setTitle("Informe de análisis lector")
             .setItems(arrayOf("Markdown (.md)", "Excel (.xlsx)", "PDF (.pdf)")) { _, index ->
@@ -380,22 +456,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
             try {
                 withContext(Dispatchers.IO) {
                     val z = ZoneId.of(storedZone)
-                    val window = scope.window
-                    fun stamp(day: LocalDate) = day.atStartOfDay(z).toInstant().toEpochMilli().coerceAtLeast(0)
-                    val priorWindow = if (compare) window.previous() else null
-                    val rows = EffectiveReadingHistory.between(db, stamp(priorWindow?.from ?: window.from), stamp(window.until))
-                    val hashes = scope.book?.let { setOf(it) }
-                    val current = ReadingDashboardFacts.calculate(rows, window, z, hashes, scope.mode.values)
-                    val prior = priorWindow?.let { ReadingDashboardFacts.calculate(rows, it, z, hashes, scope.mode.values) }
-                    val catalogue = db.bookDao().searchDocuments().first()
-                    val names = catalogue.associate { it.book.contentHash to it.book.title }
-                    val title = scope.book?.let { names[it] ?: "Obra sin ficha" }
-                    val byBook = ReadingDashboardView.select(rows, scope, z).groupBy { it.bookHash }.map { (hash, events) ->
-                        (names[hash] ?: "Obra sin ficha · " + hash.take(12)) to
-                            ReadingTimeAnalytics.totalMs(events.map { it.interval() }, stamp(window.from), stamp(window.until))
-                    }.sortedByDescending { it.second }
-                    val insights = ReadingInsights.calculate(catalogue, rows, db.readingDao().allNotes(), scope, z)
-                    val report = ReadingReport.build(scope, z, title, current, prior, insights, byBook)
+                    val report = ReadingPeriodicReports.generate(db, scope, z, compare)
                     val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
                     stream.use {
                         when (format) {
