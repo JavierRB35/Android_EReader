@@ -40,13 +40,13 @@ class AutomaticDictionaryGestureDeviceTest {
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
                 assertEquals("rijoso", reader.text.subSequence(reader.selectionStart, reader.selectionEnd).toString())
-                assertNotNull(activity.findViewById<FrameLayout>(android.R.id.content)
+                assertNotNull("The selected word must show its dictionary panel", activity.findViewById<FrameLayout>(android.R.id.content)
                     .findViewWithTag<View>("automatic-dictionary-panel"))
             }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
-                assertNull(activity.findViewById<FrameLayout>(android.R.id.content)
+                assertNull("Back must dismiss the dictionary", activity.findViewById<FrameLayout>(android.R.id.content)
                     .findViewWithTag<View>("automatic-dictionary-panel"))
             }
         }
