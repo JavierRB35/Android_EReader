@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -167,6 +168,24 @@ class ReadingActivityStorageDeviceTest {
             assertEquals(listOf(first), dao.between(1500, 2000))
             assertTrue(dao.between(2000, 3000).isEmpty())
             assertTrue(dao.between(0, 1000).isEmpty())
+        }
+    }
+
+    @Test fun catalogueProjectionUsesSharedProfileWithoutChangingBookOrSchema() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val book = com.javierrb35.bibliotecaia.data.BookEntity("profile-book", "Libro", null,
+                com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "book.epub", "", hash, 1, 1)
+            db.bookDao().insert(book)
+            assertNull(db.bookDao().searchDocuments().first().single().readingProfile)
+            val profile = com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile(hash, "Español", "Siglo XIX")
+            val edit = db.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE", profile.encode(), "writer", null)
+            assertTrue(ReadingDimensions(language = "Español", era = "Siglo XIX")
+                .matches(db.bookDao().searchDocuments().first().single()))
+            db.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE", profile.copy(deleted = true).encode(), "writer", edit)
+            assertFalse(ReadingDimensions(language = "Español").matches(db.bookDao().searchDocuments().first().single()))
+            assertEquals(book, db.bookDao().findById(book.id))
+            assertEquals(9, db.openHelper.readableDatabase.version)
         }
     }
 }

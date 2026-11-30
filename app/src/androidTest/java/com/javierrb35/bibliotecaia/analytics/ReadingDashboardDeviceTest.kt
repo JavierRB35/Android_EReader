@@ -50,4 +50,45 @@ class ReadingDashboardDeviceTest {
             onView(withText("Limpiar")).perform(click())
         }
     }
+
+    @Test fun bibliographicEditorSavesExplicitLanguageAndEra() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(context)
+        val hash = java.util.UUID.randomUUID().toString().replace("-", "") +
+            java.util.UUID.randomUUID().toString().replace("-", "")
+        val profile = com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile(hash)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                var opening: kotlinx.coroutines.Job? = null
+                scenario.onActivity { activity ->
+                    opening = ReadingBibliographyDialog.show(activity, db, listOf(hash to "Obra de prueba"), hash) {}
+                }
+                kotlinx.coroutines.runBlocking { requireNotNull(opening).join() }
+                onView(withHint("Idioma")).perform(androidx.test.espresso.action.ViewActions.replaceText("Español"),
+                    androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+                onView(withHint("Época")).perform(androidx.test.espresso.action.ViewActions.replaceText("Siglo XIX"),
+                    androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+                onView(withText("Guardar")).perform(click())
+                var saved: com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit? = null
+                kotlinx.coroutines.runBlocking {
+                    repeat(50) {
+                        if (saved == null) {
+                            saved = db.readingAnalyticsEditDao().find(profile.id)
+                            if (saved == null) kotlinx.coroutines.delay(100)
+                        }
+                    }
+                }
+                org.junit.Assert.assertNotNull("Profile must be committed", saved)
+                val value = com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile.decode(requireNotNull(saved).payload)
+                org.junit.Assert.assertEquals("Español", value.language)
+                org.junit.Assert.assertEquals("Siglo XIX", value.era)
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking {
+                val old = db.readingAnalyticsEditDao().find(profile.id)
+                if (old != null) db.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE",
+                    profile.copy(deleted = true).encode(), "test-cleanup", old)
+            }
+        }
+    }
 }

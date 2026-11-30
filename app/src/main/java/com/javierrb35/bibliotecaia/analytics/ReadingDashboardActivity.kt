@@ -204,13 +204,15 @@ class ReadingDashboardActivity : AppCompatActivity() {
             Triple("Etiqueta", dimensions.tag, docs.flatMap { it.tags.orEmpty().lines() }),
             Triple("Colección", dimensions.collection, docs.flatMap { it.collections.orEmpty().lines() }),
             Triple("Estado", dimensions.status, com.javierrb35.bibliotecaia.data.ReadingStatus.entries.map { it.name }),
-            Triple("Formato", dimensions.format, com.javierrb35.bibliotecaia.data.BookFormat.entries.map { it.name }))
+            Triple("Formato", dimensions.format, com.javierrb35.bibliotecaia.data.BookFormat.entries.map { it.name }),
+            Triple("Idioma", dimensions.language, docs.mapNotNull { com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile.from(it)?.language }),
+            Triple("Época", dimensions.era, docs.mapNotNull { com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile.from(it)?.era }))
         MaterialAlertDialogBuilder(this).setTitle("Filtros combinables")
             .setItems((fields.map { "${it.first}: ${it.second.ifBlank { "Todos" }}" } +
                 listOf("Solo favoritos: " + if (dimensions.favorite) "Sí" else "No", "Limpiar filtros avanzados")).toTypedArray()) { _, i ->
                 when (i) {
-                    6 -> { dimensions = dimensions.copy(favorite = !dimensions.favorite); reload() }
-                    7 -> { dimensions = ReadingDimensions(); reload() }
+                    8 -> { dimensions = dimensions.copy(favorite = !dimensions.favorite); reload() }
+                    9 -> { dimensions = ReadingDimensions(); reload() }
                     else -> {
                         val options = listOf("") + (fields[i].third + fields[i].second).filter { it.isNotBlank() }.distinct().sorted()
                         MaterialAlertDialogBuilder(this).setTitle(fields[i].first)
@@ -223,7 +225,9 @@ class ReadingDashboardActivity : AppCompatActivity() {
                                     2 -> dimensions.copy(tag = value)
                                     3 -> dimensions.copy(collection = value)
                                     4 -> dimensions.copy(status = value)
-                                    else -> dimensions.copy(format = value)
+                                    5 -> dimensions.copy(format = value)
+                                    6 -> dimensions.copy(language = value)
+                                    else -> dimensions.copy(era = value)
                                 }
                                 dialog.dismiss(); reload()
                             }.setNegativeButton("Cancelar", null).show()
@@ -500,9 +504,13 @@ class ReadingDashboardActivity : AppCompatActivity() {
     }
 
     private fun showMap(insights: ReadingInsights.Result) {
-        val sections = listOf("Autores" to insights.authors, "Categorías" to insights.categories, "Etiquetas" to insights.tags)
+        val sections = listOf("Autores" to insights.authors, "Categorías" to insights.categories, "Etiquetas" to insights.tags, "Idiomas" to insights.languages, "Épocas" to insights.eras)
         MaterialAlertDialogBuilder(this).setTitle("Cartografía intelectual")
-            .setItems((sections.map { it.first } + listOf("Relaciones por temas", "Relaciones manuales entre obras", "Relaciones entre anotaciones")).toTypedArray()) { _, index ->
+            .setItems((sections.map { it.first } + listOf("Relaciones por temas", "Relaciones manuales entre obras", "Relaciones entre anotaciones", "Editar idioma y época")).toTypedArray()) { _, index ->
+                if (index == sections.size + 3) {
+                    ReadingBibliographyDialog.show(this, db, books, book) { reload() }
+                    return@setItems
+                }
                 if (index == sections.size + 2) {
                     AnnotationRelationsDialog.show(this, db)
                     return@setItems

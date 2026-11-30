@@ -37,4 +37,18 @@ class ReadingInsightsTest {
         assertEquals(0, result.portfolio.observedBooks)
         assertEquals(listOf(ReadingInsights.DiaryDay(day, 0, 0, 1)), result.diary)
     }
+
+    @Test fun languageAndEraUseDeclaredMetadataAndDoNotCountOverlappingTimeTwice() {
+        val a = com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile("a".repeat(64), "Español", "Siglo XIX")
+        val b = a.copy(bookHash = "b".repeat(64))
+        val docs = listOf(doc("a", null).copy(readingProfile = a.encode()),
+            doc("b", null).copy(readingProfile = b.encode()), doc("c", null))
+        val scope = ReadingDashboardView.Scope(ReadingDashboardFacts.Window(day, day.plusDays(1)),
+            null, ReadingDashboardView.Mode.READING)
+        val result = ReadingInsights.calculate(docs, listOf(event("a", "a"), event("b", "b", 1000)),
+            emptyList(), scope, zone)
+        assertEquals(3000L, result.languages.single { it.label == "Español" }.observedMs)
+        assertEquals(2, result.eras.single { it.label == "Siglo XIX" }.books)
+        assertNull(result.languages.single { it.label == "Sin clasificar" }.observedMs)
+    }
 }

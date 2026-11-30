@@ -32,6 +32,7 @@ data class ReadingAnalyticsEdit(
                 require(id.startsWith("event:") && id.length > 6)
                 ReadingActivityCorrection.decode(payload)
             }
+            "BOOK_PROFILE" -> require(ReadingBibliographicProfile.decode(payload).id == id)
             "BOOK_RELATION" -> require(ReadingBookRelation.decode(payload).id == id)
             "HISTORICAL" -> require(HistoricalReading.decode(payload).id == id)
             "ANNOTATION_RELATION" -> require(AnnotationRelation.decode(payload).id == id)

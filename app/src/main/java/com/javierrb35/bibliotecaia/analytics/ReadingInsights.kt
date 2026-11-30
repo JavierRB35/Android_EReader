@@ -15,7 +15,8 @@ internal object ReadingInsights {
                          val noActivityRecord: Int, val historyWithoutCatalogue: Int)
     data class Relation(val label: String, val titles: List<String>)
     data class Result(val authors: List<Dimension>, val categories: List<Dimension>, val tags: List<Dimension>,
-        val diary: List<DiaryDay>, val portfolio: Portfolio, val relations: List<Relation>)
+        val diary: List<DiaryDay>, val portfolio: Portfolio, val relations: List<Relation>,
+        val languages: List<Dimension> = emptyList(), val eras: List<Dimension> = emptyList())
 
     fun calculate(documents: List<CatalogSearchDocument>, rows: List<ReadingActivityEntity>,
                   notes: List<AnnotationEntity>, scope: ReadingDashboardView.Scope, zone: ZoneId): Result {
@@ -65,6 +66,8 @@ internal object ReadingInsights {
         }.sortedBy { it.label }
         return Result(dimension { listOfNotNull(it.book.authors) },
             dimension { it.categories.orEmpty().lines() }, dimension { it.tags.orEmpty().lines() },
-            diary, portfolio, relationGroups)
+            diary, portfolio, relationGroups,
+            dimension { listOfNotNull(com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile.from(it)?.language) },
+            dimension { listOfNotNull(com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile.from(it)?.era) })
     }
 }

@@ -58,7 +58,7 @@ internal object ReadingReport {
         rows.add(Row("Cartera actual", "Sin registro en el filtro", p.noActivityRecord.toLong(), "obras", "No implica abandono"))
         rows.add(Row("Cartera actual", "Historial sin ficha", p.historyWithoutCatalogue.toLong(), "obras"))
         for ((title, ms) in byBook) rows.add(Row("Por libro", title, ms, "ms"))
-        for ((section, dimensions) in listOf("Autores" to insights.authors, "Categorías" to insights.categories, "Etiquetas" to insights.tags)) {
+        for ((section, dimensions) in listOf("Autores" to insights.authors, "Categorías" to insights.categories, "Etiquetas" to insights.tags, "Idiomas" to insights.languages, "Épocas" to insights.eras)) {
             for (d in dimensions) rows.add(Row(section, d.label, d.observedMs, "ms",
                 "${d.books} obras" + if (d.observedMs == null) "; sin registro" else ""))
         }
