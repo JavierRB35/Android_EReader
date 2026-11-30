@@ -148,7 +148,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private data class Result(val scope: ReadingDashboardView.Scope,
         val current: ReadingDashboardFacts.Facts, val previous: ReadingDashboardFacts.Facts?,
         val buckets: List<ReadingDashboardView.Bucket>, val titles: List<Pair<String, String>>,
-        val byBook: List<Pair<String, Long>>)
+        val byBook: List<Pair<String, Long>>, val insights: ReadingInsights.Result)
 
     private fun reload() {
         loadJob?.cancel()
@@ -182,7 +182,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
                         hash to ReadingTimeAnalytics.totalMs(events.map { it.interval() },
                             window.from.atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0), until)
                     }.sortedByDescending { it.second }
-                    Result(scope, facts, prior, ReadingDashboardView.buckets(window, facts), choices, byBook)
+                    val insights = ReadingInsights.calculate(catalogue, rows, db.readingDao().allNotes(), scope, selectedZone)
+                    Result(scope, facts, prior, ReadingDashboardView.buckets(window, facts), choices, byBook, insights)
                 }
                 show(result)
             } catch (e: CancellationException) { throw e }
@@ -201,6 +202,9 @@ class ReadingDashboardActivity : AppCompatActivity() {
         val w = result.scope.window
         results.addView(text("${date(w.from)} – ${date(w.until.minusDays(1))}", 16, true))
         val f = result.current
+        results.addView(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
+        results.addView(button("Cartografía intelectual") { showMap(result.insights) })
+        results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })
         if (!f.observed) {
             results.addView(text("Sin actividad registrada para estos filtros. No equivale a no haber leído.", 16))
             return
@@ -237,6 +241,54 @@ class ReadingDashboardActivity : AppCompatActivity() {
             val name = books.firstOrNull { it.first == hash }?.second ?: hash.take(12)
             results.addView(button("$name · ${duration(time)}") { book = hash; reload() })
         }
+    }
+
+    private fun showPortfolio(p: ReadingInsights.Portfolio) {
+        val labels = mapOf("PENDING" to "Pendientes", "READING" to "En lectura", "FINISHED" to "Terminados", "ABANDONED" to "Abandonados")
+        val message = buildString {
+            appendLine("Obras en catálogo: ${p.total}")
+            for (status in com.javierrb35.bibliotecaia.data.ReadingStatus.entries)
+                appendLine("${labels[status.name]}: ${p.statuses[status] ?: 0}")
+            appendLine()
+            appendLine("Con actividad registrada en el filtro: ${p.observedBooks}")
+            appendLine("Sin registro en el filtro: ${p.noActivityRecord}")
+            appendLine("Historial de obras sin ficha: ${p.historyWithoutCatalogue}")
+            appendLine("El estado procede del catálogo actual; la falta de actividad no implica abandono.")
+        }
+        showTextDialog("Cartera bibliográfica", message)
+    }
+
+    private fun showMap(insights: ReadingInsights.Result) {
+        val sections = listOf("Autores" to insights.authors, "Categorías" to insights.categories, "Etiquetas" to insights.tags)
+        MaterialAlertDialogBuilder(this).setTitle("Cartografía intelectual")
+            .setItems(sections.map { it.first }.toTypedArray()) { _, index ->
+                val (title, rows) = sections[index]
+                val message = rows.joinToString("\n") {
+                    "${it.label} · ${it.books} obras · " + (it.observedMs?.let(::duration) ?: "Sin registro")
+                }.ifBlank { "No hay datos bibliográficos para este filtro." }
+                showTextDialog(title, message + "\n\nLas dimensiones pueden solaparse; no sumar sus tiempos.")
+            }.setNegativeButton("Cerrar", null).show()
+    }
+
+    private fun showDiary(days: List<ReadingInsights.DiaryDay>) {
+        if (days.isEmpty()) { showTextDialog("Diario de actividad", "No hay registros fechados en el filtro."); return }
+        val labels = days.map { "${date(it.day)} · " +
+            (if (it.observedMs > 0) duration(it.observedMs) else "Sin tiempo registrado") +
+            " · ${it.books} obras · ${it.annotations} anotaciones" }
+        MaterialAlertDialogBuilder(this).setTitle("Diario de actividad")
+            .setItems(labels.toTypedArray()) { _, index ->
+                val day = days[index].day
+                custom = ReadingDashboardFacts.Window(day, day.plusDays(1))
+                period = ReadingDashboardView.Period.CUSTOM
+                reload()
+            }.setNegativeButton("Cerrar", null).show()
+    }
+
+    private fun showTextDialog(title: String, message: String) {
+        val value = text(message, 15).apply { setPadding(dp(20), dp(12), dp(20), dp(12)); setTextIsSelectable(true) }
+        MaterialAlertDialogBuilder(this).setTitle(title)
+            .setView(ScrollView(this).apply { addView(value) })
+            .setPositiveButton("Cerrar", null).show()
     }
 
     private fun chooseExport() {

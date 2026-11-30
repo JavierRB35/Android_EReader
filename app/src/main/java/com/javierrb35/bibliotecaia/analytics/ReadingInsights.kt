@@ -1,0 +1,60 @@
+package com.javierrb35.bibliotecaia.analytics
+
+import com.javierrb35.bibliotecaia.data.CatalogSearchDocument
+import com.javierrb35.bibliotecaia.data.AnnotationEntity
+import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
+import com.javierrb35.bibliotecaia.data.ReadingStatus
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Bibliographic dimensions use actual catalogue metadata, not inferred genres or authors. */
+internal object ReadingInsights {
+    data class Dimension(val label: String, val books: Int, val observedMs: Long?)
+    data class DiaryDay(val day: LocalDate, val observedMs: Long, val books: Int, val annotations: Int)
+    data class Portfolio(val total: Int, val statuses: Map<ReadingStatus, Int>, val observedBooks: Int,
+                         val noActivityRecord: Int, val historyWithoutCatalogue: Int)
+    data class Result(val authors: List<Dimension>, val categories: List<Dimension>, val tags: List<Dimension>,
+        val diary: List<DiaryDay>, val portfolio: Portfolio)
+
+    fun calculate(documents: List<CatalogSearchDocument>, rows: List<ReadingActivityEntity>,
+                  notes: List<AnnotationEntity>, scope: ReadingDashboardView.Scope, zone: ZoneId): Result {
+        val selected = ReadingDashboardView.select(rows, scope, zone)
+        val catalog = documents.filter { scope.book == null || it.book.contentHash == scope.book }
+        val hashById = catalog.associate { it.book.id to it.book.contentHash }
+        val from = scope.window.from.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
+        val until = scope.window.until.atStartOfDay(zone).toInstant().toEpochMilli()
+        val byHash = selected.groupBy { it.bookHash }
+        val observed = byHash.keys
+        fun dimension(labels: (CatalogSearchDocument) -> List<String>): List<Dimension> =
+            catalog.flatMap { document ->
+                labels(document).map(String::trim).filter(String::isNotBlank).distinct()
+                    .ifEmpty { listOf("Sin clasificar") }.map { it to document.book.contentHash }
+            }.groupBy({ it.first }, { it.second }).map { (name, hashes) ->
+                val unique = hashes.toSet()
+                val events = unique.flatMap { byHash[it].orEmpty() }
+                Dimension(name, unique.size, if (events.isEmpty()) null else
+                    ReadingTimeAnalytics.totalMs(events.map { it.interval() }, from, until))
+            }.sortedWith(compareByDescending<Dimension> { it.observedMs ?: -1 }.thenBy { it.label })
+
+        val daily = ReadingTimeAnalytics.byDay(selected.map { it.interval() }, from, until, zone)
+        val booksByDay = mutableMapOf<LocalDate, MutableSet<String>>()
+        for (event in selected) {
+            ReadingTimeAnalytics.byDay(listOf(event.interval()), from, until, zone).keys.forEach {
+                booksByDay.getOrPut(it) { mutableSetOf() }.add(event.bookHash)
+            }
+        }
+        val notesByDay = notes.asSequence().filter { note ->
+            note.deletedAt == null && note.createdAt >= from && note.createdAt < until &&
+                (scope.book == null || hashById[note.bookId] == scope.book)
+        }.groupingBy { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }.eachCount()
+        val diary = (daily.keys + notesByDay.keys).sortedDescending().map {
+            DiaryDay(it, daily[it] ?: 0L, booksByDay[it]?.size ?: 0, notesByDay[it] ?: 0)
+        }
+        val portfolio = Portfolio(catalog.size, catalog.groupingBy { it.book.readingStatus }.eachCount(),
+            observed.count { it in hashById.values }, catalog.count { it.book.contentHash !in observed },
+            observed.count { it !in hashById.values })
+        return Result(dimension { listOfNotNull(it.book.authors) },
+            dimension { it.categories.orEmpty().lines() }, dimension { it.tags.orEmpty().lines() },
+            diary, portfolio)
+    }
+}

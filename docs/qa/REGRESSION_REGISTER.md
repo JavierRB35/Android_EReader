@@ -121,3 +121,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 dashboard: ReadingDashboardViewTest verifica períodos equivalentes, filtros cruzados, agregación temporal DST y ausencia de cobertura; ReadingDashboardDeviceTest comprueba acceso desde Inicio, rango y restauración al recrear. Startup smoke ampliado; CI nuevo pendiente. Exportación SAF física pendiente.
 
 - #172 incremento independiente: ReadingHistoryBlocksTest (partición acotada, hash, deduplicación, corrupción y preservación total), ReadingPlanningTest (objetivo, plazo, escenario sin ritmo y cobertura explícita). Pruebas escritas, CI pendiente; falta conexión a transporte, backup y UI.
+
+- #172: ReadingInsightsTest verifica cartera y cartografía con metadatos reales, unión de intervalos por dimensión, fechas observadas, filtro libro y ausencia de registro. CI pendiente sobre rama next.
