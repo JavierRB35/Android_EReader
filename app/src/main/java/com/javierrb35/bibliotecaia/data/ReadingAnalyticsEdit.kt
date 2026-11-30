@@ -32,6 +32,7 @@ data class ReadingAnalyticsEdit(
                 require(id.startsWith("event:") && id.length > 6)
                 ReadingActivityCorrection.decode(payload)
             }
+            "BOOK_RELATION" -> require(ReadingBookRelation.decode(payload).id == id)
             else -> throw IllegalArgumentException("Tipo de edición analítica no compatible.")
         }
     }

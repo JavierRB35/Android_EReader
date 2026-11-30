@@ -141,3 +141,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 ReadingGoalSyncTest: codec opcional, conflictos/revisión, tombstones y convergencia; migración Room v7→v9 conserva catálogo e historial. CI pendiente.
 
 - #172 ReadingCorrectionTest: excluir/restaurar, movimiento entre fechas, modalidad corregida y preservación del evento original; CI pendiente.
+
+- #172 ReadingBookRelationTest: identidad de relación simétrica, rechazo de autorrelación, motivo obligatorio y tombstone; CI pendiente.
