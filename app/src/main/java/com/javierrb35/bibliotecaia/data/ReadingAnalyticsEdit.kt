@@ -28,6 +28,10 @@ data class ReadingAnalyticsEdit(
                 require(id == "goal")
                 ReadingGoalSettings.decode(payload)
             }
+            "CORRECTION" -> {
+                require(id.startsWith("event:") && id.length > 6)
+                ReadingActivityCorrection.decode(payload)
+            }
             else -> throw IllegalArgumentException("Tipo de edición analítica no compatible.")
         }
     }

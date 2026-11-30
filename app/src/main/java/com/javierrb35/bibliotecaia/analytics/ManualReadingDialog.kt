@@ -74,7 +74,7 @@ internal object ManualReadingDialog {
                                 zone, System.currentTimeMillis())
                             db.withTransaction {
                                 val dao = db.readingActivityDao()
-                                if (ManualReading.isDuplicate(event, dao.between(event.startMs, event.endMs))) false
+                                if (ManualReading.isDuplicate(event, EffectiveReadingHistory.between(db, event.startMs, event.endMs))) false
                                 else { dao.record(listOf(event)); true }
                             }
                         }

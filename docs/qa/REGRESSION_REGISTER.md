@@ -139,3 +139,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 SharedLibraryJourneyTest: cero lecturas de bloques inmutables ya verificados en reintento inmediato; cambio de tamaño invalida caché y corrupción produce error sin pérdida de eventos. CI pendiente del incremento 17.
 
 - #172 ReadingGoalSyncTest: codec opcional, conflictos/revisión, tombstones y convergencia; migración Room v7→v9 conserva catálogo e historial. CI pendiente.
+
+- #172 ReadingCorrectionTest: excluir/restaurar, movimiento entre fechas, modalidad corregida y preservación del evento original; CI pendiente.

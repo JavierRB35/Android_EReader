@@ -174,12 +174,12 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     val dao = db.readingActivityDao()
                     val today = LocalDate.now(selectedZone)
                     val window = if (selectedPeriod == ReadingDashboardView.Period.CUSTOM) requireNotNull(selectedCustom)
-                        else ReadingDashboardView.window(selectedPeriod, today, dao.earliestStart(), selectedZone)
+                        else ReadingDashboardView.window(selectedPeriod, today, EffectiveReadingHistory.earliestStart(db), selectedZone)
                     val scope = ReadingDashboardView.Scope(window, selectedBook, selectedMode)
                     val previous = if (selectedPeriod == ReadingDashboardView.Period.HISTORY) null else window.previous()
                     val from = (previous?.from ?: window.from).atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0)
                     val until = window.until.atStartOfDay(selectedZone).toInstant().toEpochMilli()
-                    val rows = dao.between(from, until)
+                    val rows = EffectiveReadingHistory.between(db, from, until)
                     val hashes = selectedBook?.let { setOf(it) }
                     val facts = ReadingDashboardFacts.calculate(rows, window, selectedZone, hashes, selectedMode.values)
                     val prior = previous?.let { ReadingDashboardFacts.calculate(rows, it, selectedZone, hashes, selectedMode.values) }
@@ -216,6 +216,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         results.addView(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
         results.addView(button("Cartografía intelectual") { showMap(result.insights) })
         results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })
+        results.addView(button("Corregir actividad") { ReadingCorrectionDialog.show(this, db, result.scope, books) { reload() } })
         results.addView(button("Registrar lectura voluntaria") { ManualReadingDialog.show(this, db, books) { reload() } })
         results.addView(button("Escribir reflexión") {
             lifecycleScope.launch {
@@ -378,7 +379,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     val window = scope.window
                     fun stamp(day: LocalDate) = day.atStartOfDay(z).toInstant().toEpochMilli().coerceAtLeast(0)
                     val priorWindow = if (compare) window.previous() else null
-                    val rows = db.readingActivityDao().between(stamp(priorWindow?.from ?: window.from), stamp(window.until))
+                    val rows = EffectiveReadingHistory.between(db, stamp(priorWindow?.from ?: window.from), stamp(window.until))
                     val hashes = scope.book?.let { setOf(it) }
                     val current = ReadingDashboardFacts.calculate(rows, window, z, hashes, scope.mode.values)
                     val prior = priorWindow?.let { ReadingDashboardFacts.calculate(rows, it, z, hashes, scope.mode.values) }
