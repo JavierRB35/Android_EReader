@@ -330,7 +330,10 @@ class KnowledgeActivity : AppCompatActivity() {
         }
         selectionBar.addView(selectionCount)
         val selectionActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        selectionBar.addView(selectionActions)
+        selectionBar.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(selectionActions)
+        })
         lateinit var adapter: NotesAdapter
         fun refreshSelection() {
             selectionCount.text = "${selectedIds.size} seleccionadas"
@@ -348,14 +351,38 @@ class KnowledgeActivity : AppCompatActivity() {
         selectionActions.addView(button("Todas") {
             selectedIds.addAll(visibleNotes.map { it.id })
             refreshSelection()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(-2, -2))
         selectionActions.addView(button("Exportar") {
             chooseExport(selectedIds.toSet())
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(-2, -2))
+        selectionActions.addView(button("Papelera", "Mover selección a papelera o restaurar") {
+            val ids = selectedIds.toSet()
+            val deleted = !trash.value
+            if (ids.isNotEmpty()) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(if (deleted) "Mover a papelera" else "Restaurar anotaciones")
+                    .setMessage(if (deleted) "Mover ${ids.size} anotaciones. Podrás recuperarlas desde la papelera."
+                        else "Restaurar ${ids.size} anotaciones seleccionadas.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton(if (deleted) "Mover" else "Restaurar") { _, _ ->
+                        lifecycleScope.launch {
+                            try {
+                                val count = repository.setDeletedBatch(ids, deleted)
+                                selectedIds.removeAll(ids)
+                                refreshSelection()
+                                toast(if (deleted) "Enviadas a papelera: $count" else "Restauradas: $count")
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                toast("No se pudo completar la operación. Actualiza la selección.")
+                            }
+                        }
+                    }.show()
+            }
+        }, LinearLayout.LayoutParams(-2, -2))
         selectionActions.addView(button("Cancelar") {
             selectedIds.clear()
             refreshSelection()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(-2, -2))
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(selectionBar)
         

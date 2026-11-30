@@ -157,7 +157,7 @@ class EpubAnnotationMarksDeviceTest {
     }
 
 
-    @Test fun deletingNoteAlsoRemovesOnlyTheUnderlineOnItsExactSavedSelection() = runBlocking {
+    @Test fun deletingNoteRemovesItsDerivedMarkButPreservesEveryIndependentUnderline() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -172,7 +172,7 @@ class EpubAnnotationMarksDeviceTest {
             val exact = readiumLocator("chapter1.xhtml", quote)
             val otherPlace = readiumLocator("chapter2.xhtml", quote)
             val note = repo.addAnnotation(bookId, exact, quote, "Reflexión", "NOTE")
-            val companionUnderline = repo.addAnnotation(bookId, exact, quote, "", "HIGHLIGHT")
+            val sameAnchorUnderline = repo.addAnnotation(bookId, exact, quote, "", "HIGHLIGHT")
             val anotherUnderline = repo.addAnnotation(bookId, otherPlace, quote, "", "HIGHLIGHT")
             val otherQuote = repo.addAnnotation(bookId, exact, "Otro fragmento", "", "HIGHLIGHT")
             val independentNote = repo.addAnnotation(bookId, exact, quote, "Otra reflexión", "NOTE")
@@ -182,19 +182,32 @@ class EpubAnnotationMarksDeviceTest {
             assertEquals(7, repo.observeAnnotations(bookId).first().size)
             repo.setDeleted(note, true)
             val active = repo.observeAnnotations(bookId).first()
-            assertEquals(setOf(anotherUnderline, otherQuote, independentNote, underlineWithOwnNote, bookmark),
+            assertEquals(setOf(sameAnchorUnderline, anotherUnderline, otherQuote, independentNote, underlineWithOwnNote, bookmark),
                 active.map { it.id }.toSet())
             assertTrue(db.readingDao().annotation(note)?.deletedAt != null)
-            assertTrue(db.readingDao().annotation(companionUnderline)?.deletedAt != null)
-            assertEquals(setOf(anotherUnderline, otherQuote, independentNote, underlineWithOwnNote),
+            assertNull(db.readingDao().annotation(sameAnchorUnderline)?.deletedAt)
+            assertEquals(setOf(sameAnchorUnderline, anotherUnderline, otherQuote, independentNote, underlineWithOwnNote),
                 EpubAnnotationMarks.forReadium(active).map { it.id }.toSet())
 
             // Restore the note from the trash: its own visual mark comes back.
-            // Previously independent underlines are not resurrected by accident.
+            // Independently saved underline never entered the trash.
             repo.setDeleted(note, false)
-            assertEquals(setOf(note, anotherUnderline, otherQuote, independentNote, underlineWithOwnNote, bookmark),
+            assertEquals(setOf(note, sameAnchorUnderline, anotherUnderline, otherQuote, independentNote, underlineWithOwnNote, bookmark),
                 repo.observeAnnotations(bookId).first().map { it.id }.toSet())
-            assertTrue(db.readingDao().annotation(companionUnderline)?.deletedAt != null)
+            assertNull(db.readingDao().annotation(sameAnchorUnderline)?.deletedAt)
+
+            // Multi-selection changes precisely the selected IDs; a stale ID aborts the entire transaction.
+            try {
+                repo.setDeletedBatch(setOf(note, "missing-id"), true)
+                fail("Expected stale selection to be rejected")
+            } catch (_: IllegalArgumentException) {}
+            assertNull(db.readingDao().annotation(note)?.deletedAt)
+            assertEquals(2, repo.setDeletedBatch(setOf(note, sameAnchorUnderline), true))
+            assertEquals(setOf(anotherUnderline, otherQuote, independentNote, underlineWithOwnNote, bookmark),
+                repo.observeAnnotations(bookId).first().map { it.id }.toSet())
+            assertEquals(0, repo.setDeletedBatch(setOf(note, sameAnchorUnderline), true))
+            assertEquals(2, repo.setDeletedBatch(setOf(note, sameAnchorUnderline), false))
+            assertEquals(7, repo.observeAnnotations(bookId).first().size)
         } finally {
             db.close()
         }

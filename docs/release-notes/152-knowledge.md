@@ -7,3 +7,5 @@
 - Selección múltiple de anotaciones y exportación individual, por selección o del cuaderno completo en Markdown y texto.
 
 - Filtro por fecha de creación, agrupación por libro o fecha, filtros recordados al reabrir Conocimiento y autor visible en tarjetas cuando está disponible.
+
+- Papelera y restauración de anotaciones seleccionadas en lote; al borrar una nota se retira su propia marca sin eliminar subrayados guardados por separado.

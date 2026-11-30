@@ -107,3 +107,5 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 - Física: importar JSON privado desde Ajustes, comprobar recuentos, argumentos/etiquetas y ausencia de alteraciones de lectura; abrir segundo dispositivo y confirmar sincronización. La opción desaparece en la instalación tras aplicación; retirar de futuras versiones tras aceptar.
 
 - #152 fase 2: KnowledgeBookIndexTest.dateFilterUsesCalendarBoundariesAndCreationNotModification y groupingPreservesEveryIdentityAndRelativeOrderWithinEachBook. Filtros persistentes, agrupación y autores en tarjetas implementados en rama independiente; CI y UI física pendientes.
+
+- #152 fase 2: EpubAnnotationMarksDeviceTest.deletingNoteRemovesItsDerivedMarkButPreservesEveryIndependentUnderline verifica conservación incluso a ancla idéntica, retirada de marca de NOTE, recuperación y lote atómico/idempotente. Reemplaza la inferencia histórica de dependencia por ancla; pruebas previas de marca NOTE sin subrayado independiente se conservan. CI pendiente.

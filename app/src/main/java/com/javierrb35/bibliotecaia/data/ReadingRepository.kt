@@ -80,29 +80,31 @@ class ReadingRepository(
     }
 
     /**
-     * Move a note to the trash together with any independently saved underline
-     * on precisely the same selection. The NOTE itself also paints a mark, so
-     * all reader surfaces update through their existing Room observers.
-     *
-     * Matching on book + complete locator + quote prevents deleting identical
-     * wording elsewhere. Soft deletion preserves recovery and backup history.
+     * Each NOTE paints its own derived mark; deleting it removes that mark.
+     * A separately saved HIGHLIGHT has its own identity, even at an identical
+     * anchor. Locator equality cannot establish a dependency or authorize deletion.
+     * Explicitly selected annotations are changed atomically; restoration is symmetric.
      */
     suspend fun setDeleted(id: String, deleted: Boolean) {
-        db.withTransaction {
-            val old = requireNotNull(dao.annotation(id))
-            if ((old.deletedAt != null) == deleted) return@withTransaction
-            val now = maxOf(System.currentTimeMillis(), old.updatedAt + 1)
-            dao.updateAnnotation(old.copy(deletedAt = if (deleted) now else null, updatedAt = now))
+        setDeletedBatch(setOf(id), deleted)
+    }
 
-            if (deleted && old.kind == "NOTE" && old.bookId != null &&
-                !old.locator.isNullOrBlank() && old.quote.isNotBlank()) {
-                dao.activeHighlightsAt(old.bookId, old.locator, old.quote).forEach { underline ->
-                    val removedAt = maxOf(now, underline.updatedAt + 1)
-                    dao.updateAnnotation(underline.copy(deletedAt = removedAt, updatedAt = removedAt))
+    suspend fun setDeletedBatch(ids: Set<String>, deleted: Boolean): Int {
+        if (ids.isEmpty()) return 0
+        var changed = 0
+        db.withTransaction {
+            // Validate the whole scope before writing, so stale selections cannot partially commit.
+            val records = ids.map { requireNotNull(dao.annotation(it)) }
+            records.forEach { old ->
+                if ((old.deletedAt != null) != deleted) {
+                    val now = maxOf(System.currentTimeMillis(), old.updatedAt + 1)
+                    dao.updateAnnotation(old.copy(deletedAt = if (deleted) now else null, updatedAt = now))
+                    changed++
                 }
             }
         }
-        requestSync()
+        if (changed != 0) requestSync()
+        return changed
     }
 
     private fun validate(locator: String?, quote: String, body: String, kind: String) {
