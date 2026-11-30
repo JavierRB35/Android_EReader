@@ -125,6 +125,7 @@ public final class DefinitionUi {
         // selección; sin este ajuste la pulsación nunca lanza ActionMode.
         textView.setLongClickable(true);
         final AutomaticDictionary.NativeSelection automatic=new AutomaticDictionary.NativeSelection(activity,textView);
+        automatic.observe();
         textView.setCustomSelectionActionModeCallback(new ActionMode.Callback(){
             private void ensureDefine(Menu menu){
                 if(menu.findItem(DEFINE_ACTION_ID)==null){
