@@ -411,3 +411,9 @@ El agente de diseño dejó pendiente la «revisión visual real… hasta dispone
 
 ## Cierre obligatorio de modificaciones — 25/11/2026
 - Directriz del propietario: validar → fusionar en main → publicar nueva APK oficial verificada → eliminar rama de trabajo fusionada, tras verificar HEAD y ausencia de dependencias o cambios pendientes. Registrada en AGENTS.md y protocolo. Se mantienen las puertas de calidad, la numeración creciente y la conservación de ramas activas/protegidas. Cambio documental; no se eliminan ramas existentes en esta actuación.
+
+
+## #175 — Diccionario automático (30/11/2026)
+- PR #176, rama `feature/automatic-word-dictionary`. HEAD 646ddd24: cinco gates SUCCESS (46381132504, 46381132412, 46381132407, 46381132335, 46381132430), corregida colisión Java en caché de definiciones. No equivale aún a aceptación funcional.
+- Siguiente incremento: decorador ReadiumDictionaryCallback, una sola asignación del callback en EpubReaderActivity, sin cambiar captura #173 ni su rama; coordinación registrada en #173. Panel nativo EPUB/MOBI y maquetación original Readium; consulta Wikcionario sin claves, caché acotada. Pruebas específicas de pulsación larga, Back, definición renderizada y cancelación incorporadas al gate de paridad (antes solo se compilaban).
+- Pendientes del nuevo HEAD: controles obligatorios, consulta API real y aceptación física. No fusionar ni publicar WIP. Tras validación, integrar y publicar versión creciente con firma/checksum y enlace directo.
