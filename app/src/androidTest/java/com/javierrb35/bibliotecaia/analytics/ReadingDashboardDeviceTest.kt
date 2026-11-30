@@ -27,6 +27,27 @@ class ReadingDashboardDeviceTest {
             onView(withText("Hoy")).check(matches(isDisplayed()))
             onView(withText("Limpiar")).perform(click())
             onView(withText("7 días")).check(matches(isDisplayed()))
+            onView(withText("Filtros avanzados")).perform(click())
+            onView(withText("Solo favoritos: No")).perform(click())
+            onView(withText("Vistas guardadas")).perform(click())
+            onView(withText("Guardar vista actual")).perform(click())
+            val name = "Vista prueba-" + java.util.UUID.randomUUID().toString().take(8)
+            onView(isAssignableFrom(android.widget.EditText::class.java)).perform(
+                androidx.test.espresso.action.ViewActions.replaceText(name),
+                androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+            onView(withText("Guardar")).perform(click())
+            onView(withText("Limpiar")).perform(click())
+            onView(withText("Vistas guardadas")).perform(click())
+            onView(withText(name)).perform(click())
+            onView(withText("Aplicar")).perform(click())
+            scenario.recreate()
+            onView(withText("Filtros avanzados")).perform(click())
+            onView(withText("Solo favoritos: Sí")).check(matches(isDisplayed()))
+            onView(withText("Cerrar")).perform(click())
+            onView(withText("Vistas guardadas")).perform(click())
+            onView(withText(name)).perform(click())
+            onView(withText("Eliminar")).perform(click())
+            onView(withText("Limpiar")).perform(click())
         }
     }
 }

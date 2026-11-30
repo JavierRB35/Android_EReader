@@ -113,7 +113,16 @@ internal object ReadingPeriodicReports {
                 ReadingTimeAnalytics.totalMs(events.map { it.interval() }, stamp(window.from), stamp(window.until))
         }.sortedByDescending { it.second }
         val insights = ReadingInsights.calculate(catalogue, rows, db.readingDao().allNotes(), scope, zone)
+        val historical = db.readingAnalyticsEditDao().all().filter { it.kind == "HISTORICAL" }
+            .map { com.javierrb35.bibliotecaia.data.HistoricalReading.decode(it.payload) }
+            .filter { !it.deleted && (hashes == null || it.bookHash in hashes) &&
+                (it.date == null || (it.date >= window.from && it.date < window.until)) }
         return ReadingReport.build(scope, zone, scope.book?.let { names[it] ?: "Obra sin ficha" }, current, prior, insights, byBook)
+            .let { report -> report.copy(rows = report.rows + listOf(
+                ReadingReport.Row("Histórico no medido", "Recuerdos fechados", historical.count { it.date != null }.toLong(), "registros",
+                    "Fecha dentro del período; sin duración medida"),
+                ReadingReport.Row("Histórico no medido", "Recuerdos sin fecha", historical.count { it.date == null }.toLong(), "registros",
+                    "Fecha desconocida; no asignados al período ni al tiempo registrado"))) }
     }
 }
 

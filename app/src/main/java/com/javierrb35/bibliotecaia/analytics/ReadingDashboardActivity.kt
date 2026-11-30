@@ -335,7 +335,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private fun show(result: Result) {
         currentScope = result.scope; books = result.titles; catalogueChoices = result.catalogue
         bookButton.text = books.firstOrNull { it.first == book }?.second ?: if (book == null) "Todos los libros" else "Libro seleccionado"
-        exportButton.isEnabled = result.current.observed
+        // Raw evidence remains exportable even when all events were excluded by corrections.
+        exportButton.isEnabled = true
         results.removeAllViews()
         val w = result.scope.window
         results.addView(text("${date(w.from)} – ${date(w.until.minusDays(1))}", 16, true))

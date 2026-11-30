@@ -5,3 +5,4 @@
 - Informes de análisis filtrado en Markdown, Excel y PDF, con indicadores locales, cartera, cartografía y diario.
 - Informes periódicos opcionales semanales o mensuales, generados localmente en el formato elegido y exportables a petición.
 - Patrones de actividad por hora local, día de semana y mes, intensidad y continuidad de los registros disponibles.
+- Filtros avanzados, vistas guardadas, registros históricos sin fecha/duración inventada y relaciones manuales entre anotaciones.

@@ -38,7 +38,7 @@ object AnnotationRelationsDialog {
                                     edit(activity,db,link,old) { show(activity,db,anchorId) }
                                 }
                             }
-                            val anchor=notes[anchorId]
+                            val anchor=anchorId?.let { notes[it] }
                             if(anchor!=null) second(anchor)
                             else pick(activity,"Primera anotación",notes.values.toList(),::label,::second)
                         } else {
