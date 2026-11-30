@@ -1,6 +1,7 @@
 package com.javierrb35.bibliotecaia.analytics
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.ensureActive
 import com.javierrb35.bibliotecaia.data.*
 
 /** Effective analytical view. Raw evidence remains untouched and exportable.
@@ -21,7 +22,17 @@ internal object EffectiveReadingHistory {
     suspend fun between(db: AppDatabase, from: Long, until: Long): List<ReadingActivityEntity> = db.withTransaction {
         val dao = db.readingActivityDao()
         val edits = db.readingAnalyticsEditDao().all().filter { it.kind == "CORRECTION" }
-        val raw = dao.between(from, until).associateBy { it.id }.toMutableMap()
+        val raw = linkedMapOf<String, ReadingActivityEntity>()
+        var afterStart = -1L
+        var afterId = ""
+        while (true) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val page = dao.rangePage(from, until, afterStart, afterId, 2048)
+            if (page.isEmpty()) break
+            page.forEach { raw[it.id] = it }
+            afterStart = page.last().startMs
+            afterId = page.last().id
+        }
         for (edit in edits) {
             val correction = ReadingActivityCorrection.decode(edit.payload)
             val id = edit.id.removePrefix("event:")

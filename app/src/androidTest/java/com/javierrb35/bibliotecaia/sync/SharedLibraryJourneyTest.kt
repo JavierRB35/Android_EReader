@@ -49,7 +49,8 @@ class SharedLibraryJourneyTest {
             val file = File(target, name)
             check(file.createNewFile())
             source.use { input -> file.outputStream().use { input.copyTo(it) } }
-            val item = SharedDocumentStore.Item(name, Uri.fromFile(file), file.length())
+            val item = SharedDocumentStore.Item(name, Uri.fromFile(file), file.length(),
+                modifiedAt = file.lastModified().takeIf { it > 0 })
             check(verify(item, hash, size))
             return item
         }

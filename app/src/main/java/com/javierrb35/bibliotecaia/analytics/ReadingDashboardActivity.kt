@@ -368,18 +368,24 @@ class ReadingDashboardActivity : AppCompatActivity() {
             }.setNegativeButton("Cerrar", null).show()
     }
 
-    private fun showDiary(days: List<ReadingInsights.DiaryDay>) {
+    private fun showDiary(days: List<ReadingInsights.DiaryDay>, page: Int = 0) {
         if (days.isEmpty()) { showTextDialog("Diario de actividad", "No hay registros fechados en el filtro."); return }
-        val labels = days.map { "${date(it.day)} · " +
+        val pageSize = 50
+        val slice = days.drop(page * pageSize).take(pageSize)
+        val labels = slice.map { "${date(it.day)} · " +
             (if (it.observedMs > 0) duration(it.observedMs) else "Sin tiempo registrado") +
             " · ${it.books} obras · ${it.annotations} anotaciones" }
-        MaterialAlertDialogBuilder(this).setTitle("Diario de actividad")
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("Diario · ${page * pageSize + 1}–${page * pageSize + slice.size} de ${days.size}")
             .setItems(labels.toTypedArray()) { _, index ->
-                val day = days[index].day
+                val day = slice[index].day
                 custom = ReadingDashboardFacts.Window(day, day.plusDays(1))
                 period = ReadingDashboardView.Period.CUSTOM
                 reload()
-            }.setNegativeButton("Cerrar", null).show()
+            }.setNegativeButton("Cerrar", null)
+        if (page > 0) dialog.setNeutralButton("Anterior") { _, _ -> showDiary(days, page - 1) }
+        if ((page + 1) * pageSize < days.size)
+            dialog.setPositiveButton("Siguiente") { _, _ -> showDiary(days, page + 1) }
+        dialog.show()
     }
 
     private fun showTextDialog(title: String, message: String) {

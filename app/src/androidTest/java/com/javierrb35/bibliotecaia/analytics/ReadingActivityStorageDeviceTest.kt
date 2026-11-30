@@ -79,6 +79,33 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
+    @Test fun keysetPagesPreserveTiedTimestampsAndEveryEvent() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val dao = db.readingActivityDao()
+            val rows = (0 until 19).map { i -> event("event-%03d".format(i), 1000L + i / 5, 2000L + i / 5) }
+            dao.record(rows.reversed())
+            val byId = mutableListOf<ReadingActivityEntity>()
+            var id = ""
+            while (true) {
+                val page = dao.pageAfter(id, 4)
+                if (page.isEmpty()) break
+                byId.addAll(page); id = page.last().id
+            }
+            assertEquals(rows, byId)
+            val byRange = mutableListOf<ReadingActivityEntity>()
+            var start = -1L
+            id = ""
+            while (true) {
+                val page = dao.rangePage(1500, 2500, start, id, 3)
+                if (page.isEmpty()) break
+                byRange.addAll(page); start = page.last().startMs; id = page.last().id
+            }
+            assertEquals(rows, byRange)
+            assertEquals(rows, EffectiveReadingHistory.between(db, 1500, 2500))
+        }
+    }
+
     @Test fun replayAndConflictingBatchAreAtomicAndRangeIsHalfOpen() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->

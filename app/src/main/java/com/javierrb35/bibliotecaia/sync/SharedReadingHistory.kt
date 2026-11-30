@@ -37,7 +37,9 @@ internal object SharedReadingHistory {
                 cache.remove(cache.keys.first())
         }
         val dao = db.readingActivityDao()
-        val verified = mutableMapOf<String, ReadingActivityEntity>()
+        // record() verifies collisions against immutable Room rows. A set of
+        // verified IDs suffices; do not retain a second unbounded copy of events.
+        val verified = hashSetOf<String>()
         var success = true
         for (item in listing.filter { !it.directory && ReadingHistoryBlocks.isName(it.name) }) {
             coroutineContext.ensureActive()
@@ -47,8 +49,7 @@ internal object SharedReadingHistory {
                     item.modifiedAt != null && it.item == item && now - it.checkedAt in 0 until AUDIT_MS
                 }
                 if (cached != null) {
-                    require(cached.rows.all { verified[it.id] == null || verified[it.id] == it })
-                    cached.rows.forEach { verified[it.id] = it }
+                    cached.rows.forEach { verified.add(it.id) }
                     continue
                 }
                 cache.remove(item.uri.toString())
@@ -64,19 +65,23 @@ internal object SharedReadingHistory {
                     output.toByteArray()
                 }
                 val events = ReadingHistoryBlocks.decode(item.name, bytes)
-                require(events.all { verified[it.id] == null || verified[it.id] == it })
                 dao.record(events)
-                events.forEach { verified[it.id] = it }
+                events.forEach { verified.add(it.id) }
                 remember(item, events)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { success = false }
         }
-        val missing = dao.all().filter { verified[it.id] != it }
-        if (missing.isEmpty()) return@withLock success
         // Do not overwrite a damaged or ambiguous same-name document; keep local data.
         val occupied = listing.map { it.name }.toMutableSet()
         try {
-            for (block in ReadingHistoryBlocks.partition(missing)) {
+            var after = ""
+            while (true) {
+                coroutineContext.ensureActive()
+                val page = dao.pageAfter(after, ReadingHistoryBlocks.MAX_ROWS)
+                if (page.isEmpty()) break
+                after = page.last().id
+                val missing = page.filter { it.id !in verified }
+                for (block in ReadingHistoryBlocks.partition(missing)) {
                 coroutineContext.ensureActive()
                 if (!occupied.add(block.name)) { success = false; continue }
                 try {
@@ -87,6 +92,7 @@ internal object SharedReadingHistory {
                     remember(item, ReadingHistoryBlocks.decode(block.name, block.bytes))
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { success = false }
+                }
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { success = false }

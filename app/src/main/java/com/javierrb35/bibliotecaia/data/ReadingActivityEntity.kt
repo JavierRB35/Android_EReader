@@ -50,6 +50,13 @@ abstract class ReadingActivityDao {
     @Query("SELECT * FROM reading_activity ORDER BY sessionId, startMs, id")
     abstract suspend fun all(): List<ReadingActivityEntity>
 
+    // Keyset pages avoid OFFSET cost and large CursorWindow allocations.
+    @Query("SELECT * FROM reading_activity WHERE id > :afterId ORDER BY id LIMIT :limit")
+    abstract suspend fun pageAfter(afterId: String, limit: Int): List<ReadingActivityEntity>
+
+    @Query("SELECT * FROM reading_activity WHERE startMs < :untilMs AND endMs > :fromMs AND (startMs > :afterStart OR (startMs = :afterStart AND id > :afterId)) ORDER BY startMs, id LIMIT :limit")
+    abstract suspend fun rangePage(fromMs: Long, untilMs: Long, afterStart: Long, afterId: String, limit: Int): List<ReadingActivityEntity>
+
     @Query("SELECT * FROM reading_activity WHERE id = :id")
     abstract suspend fun find(id: String): ReadingActivityEntity?
 
