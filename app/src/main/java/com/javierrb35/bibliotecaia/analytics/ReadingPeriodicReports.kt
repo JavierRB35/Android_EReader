@@ -26,6 +26,16 @@ internal object ReadingPeriodicReports {
     data class Settings(val cadence: Cadence, val format: Format, val book: String?,
                         val mode: ReadingDashboardView.Mode, val zone: ZoneId, val token: String)
     private const val WORK = "reading-periodic-report"
+    private const val PREFIX = "reading-periodic-latest-"
+    private fun file(context: Context, token: String, until: LocalDate): File {
+        require(token.matches(Regex("[a-f0-9-]{36}")))
+        return File(context.filesDir, PREFIX + token + "-" + until.toString())
+    }
+    private fun clearObsolete(context: Context, keep: File? = null) {
+        context.filesDir.listFiles().orEmpty().filter { it.name.startsWith(PREFIX) &&
+            it.name != keep?.name && it.name != keep?.name + ".bak" && it.name != keep?.name + ".new" }
+            .forEach { it.delete() }
+    }
     private fun prefs(context: Context) = context.getSharedPreferences("reading_periodic_report", Context.MODE_PRIVATE)
     fun settings(context: Context): Settings? {
         val p = prefs(context)
@@ -56,24 +66,25 @@ internal object ReadingPeriodicReports {
         prefs(context).edit().clear().commit()
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
         // Only the application-owned generated report; never an exported user file.
-        AtomicFile(File(context.filesDir, "reading-periodic-latest")).delete()
+        clearObsolete(context)
     }
     data class Latest(val format: Format, val until: LocalDate, val token: String)
     @Synchronized fun latest(context: Context): Latest? {
         val s = settings(context) ?: return null
         val p = prefs(context)
         val until = p.getString("completed", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
-        if (!File(context.filesDir, "reading-periodic-latest").isFile) return null
+        if (!file(context, s.token, until).isFile) return null
         return Latest(s.format, until, s.token)
     }
     @Synchronized fun copyLatest(context: Context, token: String, until: String, format: Format, output: java.io.OutputStream) {
         val current = latest(context)
         require(current != null && current.token == token && current.until.toString() == until && current.format == format)
-        AtomicFile(File(context.filesDir, "reading-periodic-latest")).openRead().use { it.copyTo(output) }
+        AtomicFile(file(context, token, current.until)).openRead().use { it.copyTo(output) }
     }
     @Synchronized fun publish(context: Context, expected: Settings, until: LocalDate, file: File) {
         if (settings(context) != expected) return
-        val atomic = AtomicFile(File(context.filesDir, "reading-periodic-latest"))
+        val target = file(context, expected.token, until)
+        val atomic = AtomicFile(target)
         val out = atomic.startWrite()
         try {
             file.inputStream().use { it.copyTo(out) }
@@ -83,6 +94,7 @@ internal object ReadingPeriodicReports {
             throw e
         }
         check(prefs(context).edit().putString("completed", until.toString()).commit())
+        clearObsolete(context, target)
     }
     suspend fun generate(db: AppDatabase, scope: ReadingDashboardView.Scope, zone: ZoneId, compare: Boolean): ReadingReport.Document {
         val window = scope.window

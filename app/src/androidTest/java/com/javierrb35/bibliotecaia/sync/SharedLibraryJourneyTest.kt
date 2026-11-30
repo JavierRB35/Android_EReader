@@ -117,6 +117,45 @@ class SharedLibraryJourneyTest {
         } finally { a.close(); b.close(); root.deleteRecursively() }
     }
 
+    @Test fun analyticEditsConvergeAndPreserveRawHistory() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "analytic-edits-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val event = ReadingActivityEntity("event-a", "session-a", "a".repeat(64), ownerA,
+                1000, 2000, "UTC", "VISUAL_ESTIMATED")
+            a.readingActivityDao().record(listOf(event))
+            val day = java.time.LocalDate.of(2026, 11, 30)
+            val goal = ReadingGoalSettings(300, day, day.plusDays(7), 150, emptySet())
+            val edit = a.readingAnalyticsEditDao().change("goal", "GOAL", goal.encode(), ownerA, null)
+            val relation = ReadingBookRelation.between("a".repeat(64), "b".repeat(64), "Historia")
+            a.readingAnalyticsEditDao().change(relation.id, "BOOK_RELATION", relation.encode(), ownerA, null)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(edit, b.readingAnalyticsEditDao().find("goal"))
+            assertEquals(event, b.readingActivityDao().find(event.id))
+            val correction = ReadingActivityCorrection(ReadingActivityCorrection.Action.REPLACE, 5000, 7000, "UTC")
+            b.readingAnalyticsEditDao().change("event:" + event.id, "CORRECTION", correction.encode(), ownerB, null)
+            val deleted = b.readingAnalyticsEditDao().change("goal", "GOAL", goal.copy(deleted = true).encode(), ownerB, edit)
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertEquals(deleted, a.readingAnalyticsEditDao().find("goal"))
+            assertEquals(a.readingAnalyticsEditDao().all(), b.readingAnalyticsEditDao().all())
+            assertEquals(event, a.readingActivityDao().find(event.id))
+            assertTrue(com.javierrb35.bibliotecaia.analytics.EffectiveReadingHistory.between(a, 0, 3000).isEmpty())
+            assertEquals(5000L, com.javierrb35.bibliotecaia.analytics.EffectiveReadingHistory.between(a, 5000, 7000).single().startMs)
+            try {
+                a.readingAnalyticsEditDao().change("goal", "GOAL", goal.encode(), ownerA, edit)
+                fail("Stale goal must not overwrite tombstone")
+            } catch (_: IllegalStateException) {}
+            assertEquals(deleted, a.readingAnalyticsEditDao().find("goal"))
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun largeNamedCatalogueReusesInventoryAndAuditsEachOriginalOnce() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "setup-progress-" + UUID.randomUUID()).apply { mkdirs() }

@@ -416,22 +416,24 @@ class ReadingDashboardActivity : AppCompatActivity() {
                             }.setNegativeButton("Cancelar", null).show()
                     }.setNegativeButton("Cancelar", null).show()
             }.setNegativeButton("Cerrar", null)
-        if (settings != null) dialog.setNeutralButton("Desactivar") { _, _ ->
-            ReadingPeriodicReports.disable(applicationContext)
-            toast("Informes periódicos desactivados.")
+        if (settings != null) dialog.setNeutralButton("Opciones") { _, _ ->
+            val options = if (latest == null) arrayOf("Desactivar") else arrayOf("Guardar último informe", "Desactivar")
+            MaterialAlertDialogBuilder(this).setTitle("Opciones del informe")
+                .setItems(options) { _, index ->
+                    if (latest != null && index == 0) {
+                        periodicExport = latest
+                        periodicPicker.launch(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                            type = latest.format.mime
+                            putExtra(android.content.Intent.EXTRA_TITLE, "informe-lectura-" + latest.until.minusDays(1) + "." + latest.format.extension)
+                        })
+                    } else {
+                        ReadingPeriodicReports.disable(applicationContext)
+                        toast("Informes periódicos desactivados.")
+                    }
+                }.setNegativeButton("Cerrar", null).show()
         }
         dialog.show()
-        if (latest != null) MaterialAlertDialogBuilder(this).setTitle("Último informe disponible")
-            .setMessage("Puedes guardar una copia fuera de la aplicación mediante el selector de archivos.")
-            .setNegativeButton("Cerrar", null)
-            .setPositiveButton("Guardar copia") { _, _ ->
-                periodicExport = latest
-                periodicPicker.launch(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(android.content.Intent.CATEGORY_OPENABLE)
-                    type = latest.format.mime
-                    putExtra(android.content.Intent.EXTRA_TITLE, "informe-lectura-" + latest.until.minusDays(1) + "." + latest.format.extension)
-                })
-            }.show()
     }
 
     private fun chooseReport(result: Result) {
