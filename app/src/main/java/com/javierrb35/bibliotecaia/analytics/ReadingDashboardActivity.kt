@@ -347,6 +347,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         results.addView(button("Cartografía intelectual") { showMap(result.insights) })
         results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })
         results.addView(button("Corregir actividad") { ReadingCorrectionDialog.show(this, db, result.scope, books) { reload() } })
+        results.addView(button("Histórico no medido") { HistoricalReadingDialog.show(this, db, books, result.scope) })
         results.addView(button("Registrar lectura voluntaria") { ManualReadingDialog.show(this, db, books) { reload() } })
         results.addView(button("Escribir reflexión") {
             lifecycleScope.launch {
