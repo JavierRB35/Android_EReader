@@ -5,9 +5,14 @@ import java.text.DateFormat
 import java.util.Date
 
 internal object KnowledgeExport {
-    fun scoped(notes: List<AnnotationEntity>, selected: Set<String>?): List<AnnotationEntity> =
-        notes.filter { if (selected == null) it.deletedAt == null else it.id in selected }
+    fun scoped(notes: List<AnnotationEntity>, selected: Set<String>?): List<AnnotationEntity> {
+        val result = notes.filter { if (selected == null) it.deletedAt == null else it.id in selected }
             .distinctBy { it.id }
+        require(selected == null || result.map { it.id }.toSet() == selected) {
+            "La selección ha cambiado; vuelve a seleccionar las anotaciones."
+        }
+        return result
+    }
 
     fun render(notes: List<AnnotationEntity>, titles: Map<String, String>,
                authors: Map<String, String>, markdown: Boolean): String = buildString {
