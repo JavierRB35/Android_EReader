@@ -128,13 +128,16 @@ public final class AutomaticDictionary {
         final TextView text;
         AutomaticDictionary dictionary;
         boolean observing, modeActive, suppressed;
+        android.view.ActionMode actionMode;
+        androidx.activity.OnBackPressedCallback back;
         int suppressedStart=-1, suppressedEnd=-1;
         NativeSelection(Activity activity,TextView text) { this.activity=activity; this.text=text; }
         void observe() {
             text.addOnAttachStateChangeListener(this);
             if(text.isAttachedToWindow()) onViewAttachedToWindow(text);
         }
-        void start() {
+        void start(android.view.ActionMode mode) {
+            actionMode=mode;
             modeActive=true;
             suppressed=false;
             refresh();
@@ -152,13 +155,17 @@ public final class AutomaticDictionary {
                 ? DictionaryLookup.word(value.subSequence(start,end).toString()) : null;
             if(word==null) {
                 if(dictionary!=null) { dictionary.clear(); dictionary=null; }
+                if(back!=null) back.setEnabled(false);
                 return;
             }
             if(dictionary==null) dictionary=new AutomaticDictionary(activity);
             dictionary.update(word);
+            if(back!=null) back.setEnabled(true);
         }
         void stop() {
             modeActive=false;
+            actionMode=null;
+            if(back!=null) back.setEnabled(false);
             suppressed=true;
             suppressedStart=Math.min(text.getSelectionStart(),text.getSelectionEnd());
             suppressedEnd=Math.max(text.getSelectionStart(),text.getSelectionEnd());
@@ -168,11 +175,33 @@ public final class AutomaticDictionary {
         @Override public void onViewAttachedToWindow(View v) {
             if(observing) return;
             observing=true;
+            if(activity instanceof androidx.activity.ComponentActivity) {
+                back=new androidx.activity.OnBackPressedCallback(false) {
+                    @Override public void handleOnBackPressed() {
+                        android.view.ActionMode mode=actionMode;
+                        stop();
+                        // When the text classifier has not opened its toolbar yet,
+                        // no platform ActionMode exists to consume Back. Clear the
+                        // actual range as well as the panel, without navigating away.
+                        CharSequence value=text.getText();
+                        if(value instanceof android.text.Spannable) {
+                            int end=text.getSelectionEnd();
+                            if(end>=0 && end<=value.length())
+                                android.text.Selection.setSelection((android.text.Spannable)value,end);
+                            else android.text.Selection.removeSelection((android.text.Spannable)value);
+                        }
+                        if(mode!=null) mode.finish();
+                        text.invalidate();
+                    }
+                };
+                ((androidx.activity.ComponentActivity)activity).getOnBackPressedDispatcher().addCallback(back);
+            }
             text.getViewTreeObserver().addOnPreDrawListener(this);
         }
         @Override public void onViewDetachedFromWindow(View v) {
             stop();
             observing=false;
+            if(back!=null) { back.remove(); back=null; }
             if(text.getViewTreeObserver().isAlive()) text.getViewTreeObserver().removeOnPreDrawListener(this);
         }
     }
