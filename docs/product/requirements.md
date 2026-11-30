@@ -10,7 +10,7 @@ Fuente completa: `docs/product/master-prompt.md`. La directriz vigente de [#103]
 
 ## 2. Biblioteca
 
-- Continuar leyendo, recientes, estados (favoritos/pendientes/en lectura/terminados/abandonados), colecciones, categorías (17 iniciales definidas en el Prompt Maestro §7.3), etiquetas (transversales), vista cuadrícula/lista, móvil y tablet.
+- Continuar leyendo, recientes, estados (En Biblioteca/Quiero leer/En lectura/Leído/Abandonado; Favoritos independiente), colecciones, categorías (17 iniciales definidas en el Prompt Maestro §7.3), etiquetas (transversales), vista cuadrícula/lista, móvil y tablet.
 - Metadatos completos (§7.2) editables manualmente. Búsqueda por título, autor, categoría, etiqueta, colección, texto indexado, notas y subrayados.
 - Categoría ≠ etiqueta ≠ colección; múltiples relaciones sin duplicar libros.
 

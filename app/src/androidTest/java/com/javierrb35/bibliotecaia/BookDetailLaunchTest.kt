@@ -21,6 +21,55 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class BookDetailLaunchTest {
     @Test
+    fun readingStatusDialogSavesNewAndRenamedStatuses() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val db = AppDatabase.get(context)
+        val bookId = UUID.randomUUID().toString()
+        runBlocking {
+            db.bookDao().insert(BookEntity(id = bookId, title = "Estado de lectura",
+                authors = null, format = BookFormat.EPUB, fileName = "estado.epub",
+                localPath = "", contentHash = bookId.replace("-", ""), sizeBytes = 0L,
+                addedAt = 1L, favorite = true, progress = .25f))
+        }
+        val intent = Intent(context, BookDetailActivity::class.java)
+            .putExtra("book_id", bookId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val activity = instrumentation.startActivitySync(intent) as BookDetailActivity
+        fun awaitLabel(expected: String) {
+            repeat(80) {
+                instrumentation.waitForIdleSync()
+                var label = ""
+                instrumentation.runOnMainSync {
+                    label = activity.findViewById<android.widget.TextView>(R.id.txtDetailStatus).text.toString()
+                }
+                if (label == expected) return
+                Thread.sleep(50)
+            }
+            throw AssertionError("Estado no mostrado: " + expected)
+        }
+        try {
+            awaitLabel("En Biblioteca")
+            for ((label, code) in listOf("Quiero leer" to "WANT_TO_READ", "Leído" to "FINISHED", "En Biblioteca" to "PENDING")) {
+                instrumentation.runOnMainSync {
+                    activity.findViewById<android.view.View>(R.id.btnCycleStatus).performClick()
+                }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(label))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                    .perform(androidx.test.espresso.action.ViewActions.click())
+                awaitLabel(label)
+                val saved = runBlocking { db.bookDao().findById(bookId) }!!
+                org.junit.Assert.assertEquals(code, saved.readingStatus.name)
+                org.junit.Assert.assertTrue(saved.readingStatusUpdatedAt > 0L && saved.favorite)
+                org.junit.Assert.assertEquals(.25f, saved.progress, 0f)
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            runBlocking { db.backupDao().deleteBookRow(bookId) }
+        }
+    }
+
+    @Test
     fun bookDetailsCanBeOpenedWithoutCrashingDuringActivityConstruction() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
