@@ -135,3 +135,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 ReadingReportTest valida Markdown, XLSX real (OOXML parseable, valores numéricos, strings no fórmula, desconocidos en blanco). Exportación PDF/SAF pendiente de prueba instrumental y física. No reintroduce lector PDF/OCR.
 
 - #172: ReadingReportDeviceTest (PDF nativo multipágina, comprobación en emulador), añadido a startup smoke; prueba real pendiente de ejecutar. ReadingInsightsTest conserva prueba de ordenación fallida y verifica relaciones de catálogo.
+
+- #172 SharedLibraryJourneyTest: cero lecturas de bloques inmutables ya verificados en reintento inmediato; cambio de tamaño invalida caché y corrupción produce error sin pérdida de eventos. CI pendiente del incremento 17.

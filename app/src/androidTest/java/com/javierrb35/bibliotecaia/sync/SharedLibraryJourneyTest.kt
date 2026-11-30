@@ -27,7 +27,7 @@ class SharedLibraryJourneyTest {
         private val metadata get() = File(dir, "_Sincronizacion")
         override fun list() = (dir.listFiles().orEmpty().toList() +
             if (namedOriginals) metadata.listFiles().orEmpty().toList() else emptyList()).filter { it.isFile }.map {
-            SharedDocumentStore.Item(it.name, Uri.fromFile(it), it.length())
+            SharedDocumentStore.Item(it.name, Uri.fromFile(it), it.length(), modifiedAt = it.lastModified().takeIf { t -> t > 0 })
         }
         override fun open(item: SharedDocumentStore.Item): InputStream = File(item.uri.path!!).inputStream()
         override fun canDeleteOriginal(item: SharedDocumentStore.Item): Boolean =
@@ -86,6 +86,23 @@ class SharedLibraryJourneyTest {
                 assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
             }
             assertEquals(previous, store.list().map { it.name }.toSet())
+            var historyReads = 0
+            val counted = object : SharedStore by store {
+                override fun open(item: SharedDocumentStore.Item): java.io.InputStream {
+                    if (item.name.startsWith("bia-history-")) historyReads++
+                    return store.open(item)
+                }
+            }
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertEquals("Unchanged verified history must not be downloaded again", 0, historyReads)
+            val damaged = File(root, "_Sincronizacion").listFiles()!!.first { it.name.startsWith("bia-history-") }
+            val original = damaged.readBytes()
+            damaged.appendText("damaged")
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isNotEmpty())
+            assertTrue(historyReads > 0)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            damaged.writeBytes(original)
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
             assertTrue(previous.all { it.startsWith("bia-state-") || it.startsWith("bia-history-") })
             assertEquals(2, previous.count { it.startsWith("bia-history-") })
             assertTrue(previous.size <= 6)
