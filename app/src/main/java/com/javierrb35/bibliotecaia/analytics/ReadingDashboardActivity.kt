@@ -482,7 +482,11 @@ class ReadingDashboardActivity : AppCompatActivity() {
     private fun showMap(insights: ReadingInsights.Result) {
         val sections = listOf("Autores" to insights.authors, "Categorías" to insights.categories, "Etiquetas" to insights.tags)
         MaterialAlertDialogBuilder(this).setTitle("Cartografía intelectual")
-            .setItems((sections.map { it.first } + listOf("Relaciones por temas", "Relaciones manuales entre obras")).toTypedArray()) { _, index ->
+            .setItems((sections.map { it.first } + listOf("Relaciones por temas", "Relaciones manuales entre obras", "Relaciones entre anotaciones")).toTypedArray()) { _, index ->
+                if (index == sections.size + 2) {
+                    AnnotationRelationsDialog.show(this, db)
+                    return@setItems
+                }
                 if (index == sections.size + 1) {
                     ReadingRelationsDialog.show(this, db, books, book)
                     return@setItems

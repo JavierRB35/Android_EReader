@@ -155,3 +155,5 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - #172 ReadingDimensionsTest: intersección de dimensiones, estado/formato/favorito, identidad y round-trip; CI pendiente.
 
 - #172 HistoricalReadingTest: fecha nula, identidad, edición y tombstone; sin eventos sintéticos. CI pendiente.
+
+- #172 AnnotationRelationTest: identidad simétrica estable, baja y ocultación reversible si falta una anotación, revisión y round-trip. CI pendiente.
