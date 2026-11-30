@@ -52,7 +52,8 @@ import org.json.JSONObject
 import java.io.File
 
 /** Native, network-free text view for the supported MOBI 6 subset. */
-class MobiReaderActivity : AppCompatActivity() {
+class MobiReaderActivity : AppCompatActivity(),
+    com.javierrb35.bibliotecaia.analytics.ReadingAnnotationCaptureOwner {
     companion object {
         fun start(context: Context, bookId: String, locatorJson: String? = null) {
             context.startActivity(Intent(context, MobiReaderActivity::class.java)
@@ -86,6 +87,10 @@ class MobiReaderActivity : AppCompatActivity() {
                 com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(
                     content, "mobi", offset) else null
         }) { activityModality() }
+    }
+
+    override fun observeReadingAnnotationEditor(dialog: androidx.appcompat.app.AlertDialog, input: android.widget.EditText) {
+        activityCapture.observeAnnotationEditor(dialog, input)
     }
 
     override fun onResume() {
@@ -248,7 +253,7 @@ class MobiReaderActivity : AppCompatActivity() {
                 if (direction < 0 && offset > 0) showChunk((offset - CHUNK).coerceAtLeast(0))
                 if (direction > 0 && endOffset < text.length) showChunk(endOffset)
             }
-        }, maySwipe = { !selectionActive })
+        }, maySwipe = { !selectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (loaded && fontReflowAnchor == null) {
                 activityCapture.movement()

@@ -1,6 +1,11 @@
 package com.javierrb35.bibliotecaia.analytics
 
 import android.app.Activity
+import android.text.TextWatcher
+import android.widget.EditText
+import android.view.ViewTreeObserver
+import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.doAfterTextChanged
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -28,6 +33,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Foreground/focused/interactive only. No network, sensor or storage IO on UI
  * except the existing one-time device-ID initialization.
  */
+interface ReadingAnnotationCaptureOwner {
+    fun observeReadingAnnotationEditor(dialog: AlertDialog, input: EditText)
+}
+
 internal class ReaderActivityCapture(
     private val activity: Activity,
     private val visibleContent: () -> ReadingViewport? = { null },
@@ -43,6 +52,9 @@ internal class ReaderActivityCapture(
     private var lastInteractionElapsed: Long? = null
     private var lastMovementElapsed: Long? = null
     private var previousView: ReadingViewport? = null
+    private var navigating = false
+    private var annotationDialog: AlertDialog? = null
+    private var annotationEngaged = false
     private val heartbeat = object : Runnable {
         override fun run() {
             if (!resumed) return
@@ -78,6 +90,8 @@ internal class ReaderActivityCapture(
     fun pause() {
         if (!resumed) return
         resumed = false
+        navigating = false
+        annotationEngaged = false
         lastInteractionElapsed = null
         lastMovementElapsed = null
         previousView = null
@@ -96,10 +110,58 @@ internal class ReaderActivityCapture(
     }
 
     fun navigationBoundary() {
+        navigating = false
         lastInteractionElapsed = null
         lastMovementElapsed = null
         previousView = null
         capture?.navigationBoundary()
+    }
+
+    /** Observation only: begin after the existing directional lock, never
+     * consume the gesture or turn a page. Cancellation ends the mode too. */
+    fun navigationGesture(active: Boolean) {
+        if (navigating == active) return
+        navigating = active && resumed && activity.hasWindowFocus()
+        lastMovementElapsed = null
+        lastInteractionElapsed = null
+        previousView = null
+        capture?.navigationBoundary()
+        refresh()
+    }
+
+    /** Explicit typing in the existing editor, not dictionary selection or
+     * time spent with an untouched dialog open. The editor's own focused
+     * window is the foreground surface while the Activity loses focus. */
+    fun observeAnnotationEditor(dialog: AlertDialog, input: EditText) {
+        annotationDialog = dialog
+        annotationEngaged = false
+        navigating = false
+        refresh()
+        val decor = dialog.window?.decorView
+        val focus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (annotationDialog === dialog) {
+                if (!focused) annotationEngaged = false
+                refresh()
+            }
+        }
+        decor?.viewTreeObserver?.addOnWindowFocusChangeListener(focus)
+        val watcher: TextWatcher = input.doAfterTextChanged {
+            if (annotationDialog === dialog && dialog.isShowing &&
+                dialog.window?.decorView?.hasWindowFocus() == true && resumed &&
+                power.isInteractive && !activity.isFinishing && !activity.isDestroyed) {
+                annotationEngaged = true
+                refresh(interaction = true)
+            }
+        }
+        dialog.setOnDismissListener {
+            input.removeTextChangedListener(watcher)
+            decor?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focus)
+            if (annotationDialog === dialog) {
+                annotationDialog = null
+                annotationEngaged = false
+                refresh()
+            }
+        }
     }
 
     fun stateChanged() = refresh()
@@ -116,8 +178,21 @@ internal class ReaderActivityCapture(
     }
 
     private fun refresh(interaction: Boolean = false, boundaryKnown: Boolean = true) {
-        val mode = if (resumed && activity.hasWindowFocus() && power.isInteractive &&
-            !activity.isFinishing && !activity.isDestroyed) visibleModality() else null
+        val foreground = resumed && power.isInteractive && !activity.isFinishing && !activity.isDestroyed
+        val activityFocused = foreground && activity.hasWindowFocus()
+        val dialog = annotationDialog
+        val annotationFocused = foreground && dialog?.isShowing == true &&
+            dialog.window?.decorView?.hasWindowFocus() == true
+        if (!activityFocused) navigating = false
+        if (!annotationFocused) annotationEngaged = false
+        val mode = when {
+            annotationFocused && annotationEngaged -> "ANNOTATION"
+            dialog?.isShowing == true -> null
+            activityFocused -> visibleModality()?.let {
+                if (navigating && it == "VISUAL_ESTIMATED") "NAVIGATION" else it
+            }
+            else -> null
+        }
         val elapsed = SystemClock.elapsedRealtime()
         val view = if (mode == "VISUAL_ESTIMATED") visibleContent() else null
         val recent = lastInteractionElapsed?.let { elapsed - it in 0L..15_000L } ?: false

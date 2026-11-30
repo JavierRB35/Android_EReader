@@ -91,6 +91,23 @@ class ReadingCaptureSessionTest {
         assertNull(events.last().advance)
     }
 
+    @Test fun navigationAndAnnotationHaveIndependentBoundedBudgetsAndNeverAdvanceText() {
+        update("VISUAL_ESTIMATED", 0)
+        update("NAVIGATION", 1_000)
+        update("NAVIGATION", 11_000)
+        update(null, 12_000)
+        update("ANNOTATION", 20_000)
+        update("ANNOTATION", 30_000)
+        update("ANNOTATION", 40_000)
+        update("ANNOTATION", 45_000, touch = true)
+        update(null, 50_000)
+        assertEquals(1_000L, events.filter { it.modality == "VISUAL_ESTIMATED" }.sumOf { it.endMs - it.startMs })
+        assertEquals(5_000L, events.filter { it.modality == "NAVIGATION" }.sumOf { it.endMs - it.startMs })
+        assertEquals(15_000L, events.filter { it.modality == "ANNOTATION" }.sumOf { it.endMs - it.startMs })
+        assertTrue(events.all { it.advance == null })
+        assertTrue(events.zipWithNext().all { (a,b) -> a.endMs <= b.startMs })
+    }
+
     @Test fun listeningIgnoresVisibleTextBudgetAndUnknownGapsAreStillExcluded() {
         val view = ReadingViewport("chapter", 0, 100, 1)
         session.update("LISTENING", 0, 1_000_000, "UTC", viewport = view)

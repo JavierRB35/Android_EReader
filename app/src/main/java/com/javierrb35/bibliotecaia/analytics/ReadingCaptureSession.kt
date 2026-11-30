@@ -31,7 +31,7 @@ internal class ReadingCaptureSession(
                recentMovement: Boolean = false) {
         val visual = mode == "VISUAL_ESTIMATED"
         val view = if (visual) viewport else null
-        val deliberateMove = visual && view != visible && view != null && recentInteraction
+        val deliberateMove = visual && view != visible && view != null && recentInteraction && recentMovement
         if (mode != modality || (mode != null && zoneId != zone)) {
             if (boundaryKnown) clock?.stop(elapsed, wall)?.let { record(it) }
             clock = null
@@ -41,7 +41,12 @@ internal class ReadingCaptureSession(
             advance.reset(view)
             if (mode != null) {
                 clock = ReadingActivityClock(
-                    inactivityMs = if (mode == "LISTENING") Long.MAX_VALUE else estimate.budget(view, false))
+                    inactivityMs = when (mode) {
+                        "LISTENING" -> Long.MAX_VALUE
+                        "NAVIGATION" -> 5_000L
+                        "ANNOTATION", "AI" -> 10_000L
+                        else -> estimate.budget(view, false)
+                    })
                 clock?.start(elapsed, wall)
             }
         } else {

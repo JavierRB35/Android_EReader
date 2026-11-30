@@ -70,5 +70,7 @@ object AnnotationEditor {
             }
         }
         dialog.show()
+        (activity as? com.javierrb35.bibliotecaia.analytics.ReadingAnnotationCaptureOwner)
+            ?.observeReadingAnnotationEditor(dialog, input)
     }
 }

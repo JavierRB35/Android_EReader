@@ -71,7 +71,8 @@ import org.readium.r2.shared.util.getOrElse
 import java.io.File
 
 /** Offline EPUB reading using Readium; original files are never rewritten. */
-class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
+class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
+    com.javierrb35.bibliotecaia.analytics.ReadingAnnotationCaptureOwner {
     companion object {
         private const val BOOK = "book_id"
         private const val LOCATION = "locator"
@@ -155,6 +156,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
             }
         }
         return readiumViewport?.takeIf { readiumViewportHref == href && now - readiumViewportAt in 0L..15_000L }
+    }
+
+    override fun observeReadingAnnotationEditor(dialog: androidx.appcompat.app.AlertDialog, input: android.widget.EditText) {
+        activityCapture.observeAnnotationEditor(dialog, input)
     }
 
     override fun onResume() {
@@ -609,7 +614,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
             SavedAnnotationSheet.show(this, repository, marked)
         }, onHorizontalSwipe = { direction ->
             if (nativeMode && nativeChapter != null) showNativeChapter(nativeIndex + direction)
-        }, maySwipe = { !nativeSelectionActive })
+        }, maySwipe = { !nativeSelectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         nativeScroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (nativeMode && nativeChapter != null && !nativeRestoring) {
                 activityCapture.movement()
@@ -982,6 +987,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         private var firstDownY = 0f
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (nativeMode || readiumSelectionActive) {
+                activityCapture.navigationGesture(false)
                 horizontal.cancel()
                 return super.dispatchTouchEvent(event)
             }
@@ -993,6 +999,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    activityCapture.navigationGesture(false)
                     horizontal.down(event.x, event.y)
                     firstDownX = event.x
                     firstDownY = event.y
@@ -1002,6 +1009,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                     (captured || horizontal.move(event.x, event.y, event.pointerCount))) {
                     if (!captured) {
                         captured = true
+                        activityCapture.navigationGesture(true)
                         val cancel = MotionEvent.obtain(event)
                         cancel.action = MotionEvent.ACTION_CANCEL
                         try {
@@ -1012,10 +1020,14 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                     return true
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP,
-                MotionEvent.ACTION_CANCEL -> horizontal.cancel()
+                MotionEvent.ACTION_CANCEL -> {
+                    activityCapture.navigationGesture(false)
+                    horizontal.cancel()
+                }
                 MotionEvent.ACTION_UP -> if (scroll && captured) {
                     val turn = horizontal.up(event.x, event.y, event.pointerCount)
                     captured = false
+                    activityCapture.navigationGesture(false)
                     if (turn != 0) navigateByHorizontalSwipe(turn)
                     return true
                 }
