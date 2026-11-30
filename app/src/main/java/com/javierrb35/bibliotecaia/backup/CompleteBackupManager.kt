@@ -79,6 +79,11 @@ class CompleteBackupManager(
                 val history = ReadingHistoryCodec.union(database.readingActivityDao().all(),
                     priorSnapshot?.readingActivity.orEmpty(), previous?.readingActivity.orEmpty())
                 database.readingActivityDao().record(history)
+                database.readingAnalyticsEditDao().merge(priorSnapshot?.analyticsEdits.orEmpty())
+                // Refresh this optional section after merging the prior verified ZIP.
+                val mergedJson = BackupCodec.toJson(BackupCodec.fromJson(json).copy(
+                    analyticsEdits = database.readingAnalyticsEditDao().all()), appVersion,
+                    org.json.JSONObject(json).getJSONObject("manifest").getLong("exportedAt"))
                 val priorBooks = priorMetadata.filter { it.contentHash !in previous?.missingHashes.orEmpty() }
                 require(priorMetadata.all { prior -> books.any { it.contentHash == prior.contentHash } }) {
                     "Hay libros centrales que aún no están en este catálogo. Abre Biblioteca completa antes de guardar."
@@ -114,8 +119,8 @@ class CompleteBackupManager(
                     }
                 }
                 val bytes = archive.outputStream().use { output ->
-                    val backupJson = if (unavailable.isEmpty()) json else
-                        CompleteBackupArchive.withMissingOriginals(json, unavailable.map { it.contentHash }.toSet())
+                    val backupJson = if (unavailable.isEmpty()) mergedJson else
+                        CompleteBackupArchive.withMissingOriginals(mergedJson, unavailable.map { it.contentHash }.toSet())
                     CompleteBackupArchive.write(output, backupJson, sources, history)
                 }
                 if (replaceExisting) {

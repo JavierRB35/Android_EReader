@@ -11,6 +11,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.AppDatabase
+import com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit
+import com.javierrb35.bibliotecaia.data.ReadingGoalSettings
+import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
+import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,11 +24,22 @@ import java.time.ZoneId
 import java.time.DayOfWeek
 import java.time.temporal.TemporalAdjusters
 
-/** Optional, device-local planning preferences. The underlying activity is shared;
- * no plan is inferred from incomplete history, and no reading record is altered. */
+/** Optional shared goal; edits use a stale-revision check and a tombstone. */
 internal object ReadingPlannerDialog {
     fun show(activity: AppCompatActivity, db: AppDatabase) {
+        activity.lifecycleScope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) { db.readingAnalyticsEditDao().find("goal") }
+                edit(activity, db, saved)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { Toast.makeText(activity, "No se pudo abrir el objetivo.", Toast.LENGTH_LONG).show() }
+        }
+    }
+    private fun edit(activity: AppCompatActivity, db: AppDatabase, saved: ReadingAnalyticsEdit?) {
         val prefs = activity.getSharedPreferences("reading_planner", Context.MODE_PRIVATE)
+        val settings = saved?.let { ReadingGoalSettings.decode(it.payload) }?.takeUnless { it.deleted }
+        // Legacy preferences are offered only before a shared record exists.
+        fun old(key: String, fallback: String) = if (saved == null) prefs.getString(key, fallback).orEmpty() else fallback
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val root = LinearLayout(activity).apply {
@@ -41,16 +56,17 @@ internal object ReadingPlannerDialog {
                 root.addView(this)
             }
         }
-        val target = field("Objetivo total (minutos)", prefs.getString("target", "300").orEmpty(), true)
-        val from = field("Fecha de inicio (AAAA-MM-DD)", prefs.getString("from", today.toString()).orEmpty())
-        val deadline = field("Fecha límite (AAAA-MM-DD)", prefs.getString("deadline", today.plusDays(6).toString()).orEmpty())
-        val pace = field("Simulación: minutos por semana", prefs.getString("pace", "150").orEmpty(), true)
+        val target = field("Objetivo total (minutos)", settings?.target?.toString() ?: old("target", "300"), true)
+        val from = field("Fecha de inicio (AAAA-MM-DD)", settings?.from?.toString() ?: old("from", today.toString()))
+        val deadline = field("Fecha límite (AAAA-MM-DD)", settings?.deadline?.toString() ?: old("deadline", today.plusDays(6).toString()))
+        val pace = field("Simulación: minutos por semana", settings?.pace?.toString() ?: old("pace", "150"), true)
         root.addView(TextView(activity).apply {
             text = "La estimación histórica requiere que confirmes la cobertura de cada semana completa; la simulación manual no requiere historial."
         })
         val lastMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val candidates = (1L..12L).map { lastMonday.minusWeeks(it) }
-        val previouslyConfirmed = prefs.getStringSet("confirmed", emptySet()).orEmpty()
+        val previouslyConfirmed = settings?.confirmed?.map { it.toString() }?.toSet()
+            ?: if (saved == null) prefs.getStringSet("confirmed", emptySet()).orEmpty() else emptySet()
         val checked = candidates.map { it.toString() in previouslyConfirmed }.toBooleanArray()
         for ((i, monday) in candidates.withIndex()) {
             root.addView(android.widget.CheckBox(activity).apply {
@@ -62,7 +78,21 @@ internal object ReadingPlannerDialog {
         val dialog = MaterialAlertDialogBuilder(activity).setTitle("Objetivos y simulador")
             .setView(ScrollView(activity).apply { addView(root) })
             .setNegativeButton("Cancelar", null).setPositiveButton("Calcular", null)
-            .setNeutralButton("Borrar objetivo") { _, _ -> prefs.edit().clear().apply() }.create()
+            .setNeutralButton("Borrar objetivo") { _, _ ->
+                activity.lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val tombstone = (settings ?: ReadingGoalSettings(300, today, today, 150, emptySet())).copy(deleted = true)
+                            db.readingAnalyticsEditDao().change("goal", "GOAL", tombstone.encode(),
+                                ReadingPositionSafSync.deviceId(activity.applicationContext), saved)
+                        }
+                        prefs.edit().clear().apply()
+                        SharedLibrary.schedule(activity.applicationContext)
+                        Toast.makeText(activity, "Objetivo eliminado.", Toast.LENGTH_SHORT).show()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { Toast.makeText(activity, "El objetivo cambió; vuelve a abrirlo.", Toast.LENGTH_LONG).show() }
+                }
+            }.create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val goal = runCatching {
@@ -77,13 +107,16 @@ internal object ReadingPlannerDialog {
                     return@setOnClickListener
                 }
                 val confirmed = candidates.filterIndexed { index, _ -> checked[index] }.toSet()
-                prefs.edit().putString("target", goal.targetMinutes.toString()).putString("from", goal.start.toString())
-                    .putString("deadline", goal.deadline.toString()).putString("pace", assumed.toString())
-                    .putStringSet("confirmed", confirmed.map { it.toString() }.toSet()).apply()
                 dialog.dismiss()
                 activity.lifecycleScope.launch {
                     try {
                         val result = withContext(Dispatchers.IO) {
+                            val allConfirmed = (settings?.confirmed.orEmpty() - candidates.toSet()) + confirmed
+                            val updated = ReadingGoalSettings(goal.targetMinutes, goal.start, goal.deadline, assumed, allConfirmed)
+                            db.readingAnalyticsEditDao().change("goal", "GOAL", updated.encode(),
+                                ReadingPositionSafSync.deviceId(activity.applicationContext), saved)
+                            prefs.edit().clear().apply()
+                            SharedLibrary.schedule(activity.applicationContext)
                             fun stamp(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
                             val end = minOf(goal.deadline.plusDays(1), today.plusDays(1))
                             val goalMs = if (end > goal.start) {

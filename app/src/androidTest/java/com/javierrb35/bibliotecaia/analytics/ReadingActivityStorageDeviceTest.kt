@@ -54,7 +54,7 @@ class ReadingActivityStorageDeviceTest {
                 sql.version = 7
             }
             fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_7_8).build()
+                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
             open().withClosed { db ->
                 assertEquals("Libro de prueba", db.bookDao().findById("book-local-id")?.title)
                 db.openHelper.readableDatabase.query("SELECT locator FROM reading_positions WHERE bookId='book-local-id'").use {
@@ -71,7 +71,8 @@ class ReadingActivityStorageDeviceTest {
             }
             open().withClosed { db ->
                 assertEquals(listOf(event()), db.readingActivityDao().forBook(hash))
-                assertEquals(8, db.openHelper.readableDatabase.version)
+                assertEquals(9, db.openHelper.readableDatabase.version)
+                assertTrue(db.readingAnalyticsEditDao().all().isEmpty())
             }
         } finally {
             app.deleteDatabase(name)

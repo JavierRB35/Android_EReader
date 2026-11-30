@@ -29,8 +29,9 @@ import java.util.UUID
         DeletedBookEntity::class,
         BookClassificationEntity::class,
         ReadingActivityEntity::class,
+        ReadingAnalyticsEdit::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +41,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun readingDao(): ReadingDao
     abstract fun readingActivityDao(): ReadingActivityDao
+    abstract fun readingAnalyticsEditDao(): ReadingAnalyticsEditDao
 
     abstract fun bookDao(): BookDao
     abstract fun categoryDao(): CategoryDao
@@ -60,6 +62,15 @@ abstract class AppDatabase : RoomDatabase() {
             "Economía", "Finanzas", "Empresa", "Psicología", "Biografías",
             "Formación", "Referencia", "Otros"
         )
+
+        /** v8→v9: synchronized analytical edits, preserving immutable events. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS reading_analytics_edits (" +
+                    "id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL, " +
+                    "revision INTEGER NOT NULL, writer TEXT NOT NULL)")
+            }
+        }
 
         /** v7→v8: additive reading history, independent of local book IDs. */
         val MIGRATION_7_8 = object : Migration(7, 8) {
@@ -144,7 +155,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         private fun build(appContext: Context): AppDatabase =
             Room.databaseBuilder(appContext, AppDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
