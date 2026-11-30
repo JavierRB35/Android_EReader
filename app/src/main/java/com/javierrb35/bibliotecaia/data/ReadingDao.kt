@@ -3,6 +3,9 @@ package com.javierrb35.bibliotecaia.data
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+/** Metadata-only analytical projection: note text is never loaded for counts. */
+data class ReadingNoteStamp(val id: String, val bookId: String?, val createdAt: Long)
+
 @Dao
 interface ReadingDao {
     @Query("SELECT * FROM reading_positions WHERE bookId = :bookId")
@@ -43,6 +46,9 @@ interface ReadingDao {
 
     @Query("SELECT * FROM annotation_versions WHERE annotationId = :id ORDER BY savedAt DESC")
     suspend fun versions(id: String): List<AnnotationVersionEntity>
+
+    @Query("SELECT id, bookId, createdAt FROM annotations WHERE deletedAt IS NULL AND createdAt >= :fromMs AND createdAt < :untilMs AND id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun noteStampPage(fromMs: Long, untilMs: Long, afterId: String, limit: Int): List<ReadingNoteStamp>
 
     @Query("SELECT * FROM annotations WHERE deletedAt IS NULL ORDER BY createdAt")
     suspend fun allNotes(): List<AnnotationEntity>

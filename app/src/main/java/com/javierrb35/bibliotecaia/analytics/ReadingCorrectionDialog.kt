@@ -21,23 +21,12 @@ internal object ReadingCorrectionDialog {
                 val rows = withContext(Dispatchers.IO) {
                     val from = scope.window.from.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
                     val until = scope.window.until.atStartOfDay(zone).toInstant().toEpochMilli()
-                    val dao = db.readingActivityDao()
-                    val raw = dao.between(from, until).associateBy { it.id }.toMutableMap()
-                    EffectiveReadingHistory.between(db, from, until).forEach { row ->
-                        if (row.id !in raw) dao.find(row.id)?.let { raw[row.id] = it }
-                    }
-                    val edits = db.readingAnalyticsEditDao().all().associateBy { it.id }
                     val hashes = scope.dimensions.hashes(db.bookDao().searchDocuments().first(), scope.book)
                     val selected: (ReadingActivityEntity) -> Boolean = {
                         (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values &&
                             ReadingHourFilter.intersects(it, from, until, zone, scope.dimensions.hours)
                     }
-                    raw.values.filter { original ->
-                        val edit = edits["event:" + original.id]
-                        if (edit == null) selected(original)
-                        else ReadingCorrectionExport.matches(original, edit, from, until, selected)
-                    }
-                        .sortedByDescending { it.startMs }.take(250).map { it to edits["event:" + it.id] }
+                    EffectiveReadingHistory.correctionCandidates(db, from, until, selected)
                 }
                 if (rows.isEmpty()) { Toast.makeText(activity, "No hay eventos originales en el período.", Toast.LENGTH_LONG).show(); return@launch }
                 val labels = rows.map { (row, edit) ->

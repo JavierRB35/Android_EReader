@@ -80,6 +80,10 @@ abstract class ReadingAnalyticsEditDao {
     abstract suspend fun all(): List<ReadingAnalyticsEdit>
     @Query("SELECT * FROM reading_analytics_edits WHERE kind = 'CORRECTION' AND id > :afterId ORDER BY id LIMIT :limit")
     abstract suspend fun correctionPage(afterId: String, limit: Int): List<ReadingAnalyticsEdit>
+    @Query("SELECT * FROM reading_analytics_edits WHERE id IN (:ids)")
+    abstract suspend fun findMany(ids: List<String>): List<ReadingAnalyticsEdit>
+    @Query("SELECT * FROM reading_analytics_edits WHERE kind = :kind AND id > :afterId ORDER BY id LIMIT :limit")
+    abstract suspend fun kindPage(kind: String, afterId: String, limit: Int): List<ReadingAnalyticsEdit>
     @Query("SELECT * FROM reading_analytics_edits WHERE id = :id")
     abstract suspend fun find(id: String): ReadingAnalyticsEdit?
     @Insert(onConflict = OnConflictStrategy.REPLACE)

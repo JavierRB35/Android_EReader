@@ -97,33 +97,38 @@ internal object ReadingPeriodicReports {
         check(prefs(context).edit().putString("completed", until.toString()).commit())
         clearObsolete(context, target)
     }
-    suspend fun generate(db: AppDatabase, scope: ReadingDashboardView.Scope, zone: ZoneId, compare: Boolean): ReadingReport.Document {
+    suspend fun generate(context: Context, db: AppDatabase, scope: ReadingDashboardView.Scope, zone: ZoneId, compare: Boolean): ReadingReport.Document {
         val window = scope.window
         fun stamp(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
         val priorWindow = if (compare) window.previous() else null
         val catalogue = db.bookDao().searchDocuments().first()
         val hashes = scope.dimensions.hashes(catalogue, scope.book)
-        val from = stamp(priorWindow?.from ?: window.from)
-        val until = stamp(window.until)
-        val rows = ReadingHourFilter.clip(EffectiveReadingHistory.between(db, from, until)
-            .filter { hashes == null || it.bookHash in hashes }, from, until, zone, scope.dimensions.hours)
-        val current = ReadingDashboardFacts.calculate(rows, window, zone, hashes, scope.mode.values)
-        val prior = priorWindow?.let { ReadingDashboardFacts.calculate(rows, it, zone, hashes, scope.mode.values) }
+        val summary = ReadingSummary.load(context, db, catalogue, scope, zone, priorWindow)
+        val current = summary.current
+        val prior = summary.previous
         val names = catalogue.associate { it.book.contentHash to it.book.title }
-        val byBook = ReadingDashboardView.select(rows, scope, zone).groupBy { it.bookHash }.map { (hash, events) ->
-            (names[hash] ?: "Obra sin ficha · " + hash.take(12)) to
-                ReadingTimeAnalytics.totalMs(events.map { it.interval() }, stamp(window.from), stamp(window.until))
-        }.sortedByDescending { it.second }
-        val insights = ReadingInsights.calculate(catalogue, rows, db.readingDao().allNotes(), scope, zone)
-        val historical = db.readingAnalyticsEditDao().all().filter { it.kind == "HISTORICAL" }
-            .map { com.javierrb35.bibliotecaia.data.HistoricalReading.decode(it.payload) }
-            .filter { !it.deleted && (hashes == null || it.bookHash in hashes) &&
-                (it.date == null || (it.date >= window.from && it.date < window.until)) }
+        val byBook = summary.byBook.map { (hash, time) -> (names[hash] ?: "Obra sin ficha · " + hash.take(12)) to time }
+        val insights = summary.insights
+        var datedHistory = 0L
+        var undatedHistory = 0L
+        var afterHistory = ""
+        while (true) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val page = db.readingAnalyticsEditDao().kindPage("HISTORICAL", afterHistory, 256)
+            if (page.isEmpty()) break
+            for (edit in page) {
+                val record = com.javierrb35.bibliotecaia.data.HistoricalReading.decode(edit.payload)
+                if (record.deleted || (hashes != null && record.bookHash !in hashes)) continue
+                if (record.date == null) undatedHistory++
+                else if (record.date >= window.from && record.date < window.until) datedHistory++
+            }
+            afterHistory = page.last().id
+        }
         return ReadingReport.build(scope, zone, scope.book?.let { names[it] ?: "Obra sin ficha" }, current, prior, insights, byBook)
             .let { report -> report.copy(rows = report.rows + listOf(
-                ReadingReport.Row("Histórico no medido", "Recuerdos fechados", historical.count { it.date != null }.toLong(), "registros",
+                ReadingReport.Row("Histórico no medido", "Recuerdos fechados", datedHistory, "registros",
                     "Fecha dentro del período; sin duración medida"),
-                ReadingReport.Row("Histórico no medido", "Recuerdos sin fecha", historical.count { it.date == null }.toLong(), "registros",
+                ReadingReport.Row("Histórico no medido", "Recuerdos sin fecha", undatedHistory, "registros",
                     "Fecha desconocida; no asignados al período ni al tiempo registrado"))) }
     }
 }
@@ -135,7 +140,7 @@ class ReadingPeriodicReportWorker(context: Context, params: WorkerParameters) : 
         if (ReadingPeriodicReports.latest(applicationContext)?.until == window.until) return@withContext Result.success()
         val temp = File.createTempFile("reading-report-", ".tmp", applicationContext.cacheDir)
         try {
-            val report = ReadingPeriodicReports.generate(AppDatabase.get(applicationContext),
+            val report = ReadingPeriodicReports.generate(applicationContext, AppDatabase.get(applicationContext),
                 ReadingDashboardView.Scope(window, settings.book, settings.mode, settings.dimensions), settings.zone, true)
             temp.outputStream().use { output ->
                 when (settings.format) {

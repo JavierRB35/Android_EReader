@@ -121,13 +121,11 @@ internal object ReadingPlannerDialog {
                             val end = minOf(goal.deadline.plusDays(1), today.plusDays(1))
                             val goalMs = if (end > goal.start) {
                                 val window = ReadingDashboardFacts.Window(goal.start, end)
-                                ReadingDashboardFacts.calculate(EffectiveReadingHistory.between(db, stamp(goal.start), stamp(end)), window, zone).totalMs
+                                ReadingSummary.facts(activity.applicationContext, db, window, zone).totalMs
                             } else 0L
                             val progress = ReadingPlanning.progress(goal, goalMs, today)
                             val historyWindow = ReadingDashboardFacts.Window(candidates.last(), lastMonday)
-                            val historical = ReadingDashboardFacts.calculate(
-                                EffectiveReadingHistory.between(db, stamp(historyWindow.from), stamp(historyWindow.until)),
-                                historyWindow, zone)
+                            val historical = ReadingSummary.facts(activity.applicationContext, db, historyWindow, zone)
                             val weeks = ReadingPlanning.confirmedWeeks(historical.dailyMs, confirmed, today)
                             val prediction = ReadingForecast.estimate(weeks, progress.remainingMinutes)
                             val backtest = ReadingForecast.backtest(weeks)

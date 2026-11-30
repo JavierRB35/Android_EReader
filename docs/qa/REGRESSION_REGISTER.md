@@ -228,3 +228,9 @@ HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; r
 - CI de a69a61bb: calidad, startup, editor, renderizado, recorridos y job API36 correctos. Paridad API34 46427244638 falló antes de tests por Maven HTTP429 (Guava/JUnit/Hamcrest); reintento solicitado solo del job fallido 141877273479, mismo SHA. Regresión 46427244514 aún en curso al preparar este incremento. No cancelar ni duplicar.
 - Implementación horaria pendiente de CI exacta. Restan agregación histórica acotada, adaptación Readium original, avance/relectura e integración completa con Conocimiento; aceptación física del propietario. No publicar intermedio.
 
+
+
+## #172 — Escalabilidad del cálculo completo (30/11/2026)
+- ReadingAggregateTest compara el resultado con los algoritmos de referencia y consume 250.003 eventos generados sin acumularlos. Incluye solapamientos entre libros/modalidades, horas repetidas, omitidas y media hora DST, notas, catálogo ausente y rechazo de entrada sin ordenar.
+- ReadingActivityStorageDeviceTest añade snapshot SQLite real sobre 4.100 originales: páginas <=256, correcciones movidas y excluidas, sesiones distintas, máximo 250 candidatos, limpieza del temporal tras éxito y fallo, esquema 9/originales intactos.
+- Estado: implementado en commit portador; pruebas todavía pendientes de CI exacta. No equivaler tiempo JVM a rendimiento de Android físico.

@@ -74,7 +74,11 @@ internal object ManualReadingDialog {
                                 zone, System.currentTimeMillis())
                             db.withTransaction {
                                 val dao = db.readingActivityDao()
-                                if (ManualReading.isDuplicate(event, EffectiveReadingHistory.between(db, event.startMs, event.endMs))) false
+                                var duplicate = false
+                                EffectiveReadingHistory.visit(db, event.startMs, event.endMs) { page ->
+                                    if (!duplicate) duplicate = ManualReading.isDuplicate(event, page)
+                                }
+                                if (duplicate) false
                                 else { dao.record(listOf(event)); true }
                             }
                         }

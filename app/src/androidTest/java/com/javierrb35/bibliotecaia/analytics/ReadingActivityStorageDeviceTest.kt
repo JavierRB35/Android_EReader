@@ -188,4 +188,70 @@ class ReadingActivityStorageDeviceTest {
             assertEquals(9, db.openHelper.readableDatabase.version)
         }
     }
+
+    @Test fun diskSummaryMatchesReferenceAcrossPagesCorrectionsAndDistinctSessions() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val zone = java.time.ZoneId.of("Europe/Madrid")
+            val day = java.time.LocalDate.of(2026, 10, 25)
+            val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val rows = (0 until 4099).map { i ->
+                event("bulk-%05d".format(i), from + 7_200_000 + i * 10L, from + 7_200_000 + i * 10L + 20)
+                    .copy(sessionId = "session-" + i, bookHash = (if (i % 2 == 0) "a" else "b").repeat(64))
+            } + event("moved-in", from - 86_400_000, from - 86_399_000).copy(sessionId = "moved-session")
+            rows.chunked(256).forEach { db.readingActivityDao().record(it) }
+            val correction = com.javierrb35.bibliotecaia.data.ReadingActivityCorrection(
+                com.javierrb35.bibliotecaia.data.ReadingActivityCorrection.Action.REPLACE, from + 7_200_000, from + 7_201_000, zone.id)
+            val edits = listOf(
+                com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit("event:moved-in", "CORRECTION", correction.encode(), 1, "writer"),
+                com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit("event:bulk-00000", "CORRECTION",
+                    com.javierrb35.bibliotecaia.data.ReadingActivityCorrection(
+                        com.javierrb35.bibliotecaia.data.ReadingActivityCorrection.Action.EXCLUDE).encode(), 1, "writer"))
+            db.readingAnalyticsEditDao().merge(edits)
+            val beforeFiles = app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("reading-query-") }.map { it.name }.toSet()
+            val scope = ReadingDashboardView.Scope(ReadingDashboardFacts.Window(day, day.plusDays(1)),
+                null, ReadingDashboardView.Mode.READING, ReadingDimensions(hours = setOf(2)))
+            val effective = EffectiveReadingHistory.overlay(rows, edits, from, until)
+            val expected = ReadingDashboardFacts.calculate(ReadingDashboardView.select(effective, scope, zone), scope.window, zone)
+            val actual = ReadingSummary.load(app, db, emptyList(), scope, zone, null)
+            assertEquals(expected, actual.current)
+            assertEquals(4099, actual.current.sessions)
+            assertEquals(2, actual.byBook.size)
+            var count = 0
+            var largestPage = 0
+            EffectiveReadingHistory.visit(db, from, until) {
+                count += it.size; largestPage = maxOf(largestPage, it.size)
+            }
+            assertEquals(effective.size, count)
+            assertTrue(largestPage <= 256)
+            val candidates = EffectiveReadingHistory.correctionCandidates(db, from, until, { true })
+            assertEquals(250, candidates.size)
+            assertEquals(rows.filter { it.startMs >= from }.sortedWith(compareByDescending<ReadingActivityEntity> { it.startMs }.thenByDescending { it.id })
+                .take(250).map { it.id }, candidates.map { it.first.id })
+            assertEquals(beforeFiles, app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("reading-query-") }.map { it.name }.toSet())
+            assertEquals(rows.first(), db.readingActivityDao().find(rows.first().id))
+            assertEquals(9, db.openHelper.readableDatabase.version)
+        }
+    }
+
+    @Test fun failedSummaryRemovesItsPrivateWorkspaceAndKeepsOriginals() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val row = event()
+            db.readingActivityDao().record(listOf(row))
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT INTO reading_analytics_edits (id,kind,payload,revision,writer) VALUES (?,?,?,?,?)",
+                arrayOf<Any>("event:" + row.id, "CORRECTION", "{invalid}", 1, "test"))
+            val before = app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("reading-query-") }.map { it.name }.toSet()
+            try {
+                ReadingSummary.load(app, db, emptyList(),
+                    ReadingDashboardView.Scope(ReadingDashboardFacts.Window(java.time.LocalDate.of(1970, 1, 1), java.time.LocalDate.of(1970, 1, 2)),
+                        null, ReadingDashboardView.Mode.READING), java.time.ZoneId.of("UTC"), null)
+                fail("Corrupt correction must fail visibly")
+            } catch (_: org.json.JSONException) { }
+            assertEquals(before, app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("reading-query-") }.map { it.name }.toSet())
+            assertEquals(row, db.readingActivityDao().find(row.id))
+        }
+    }
 }

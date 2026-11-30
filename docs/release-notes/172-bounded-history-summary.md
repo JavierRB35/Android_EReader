@@ -1,0 +1,3 @@
+- El análisis del histórico, los informes y los objetivos calculan la actividad por partes para reducir el uso de memoria en bibliotecas con muchos registros.
+- Las correcciones y los tiempos simultáneos entre dispositivos conservan el mismo significado; el cálculo no modifica los eventos originales.
+- El recuento de anotaciones consulta sus fechas sin cargar el texto completo de las notas.

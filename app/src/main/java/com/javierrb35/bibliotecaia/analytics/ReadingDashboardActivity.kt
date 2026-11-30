@@ -337,18 +337,13 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     val from = (previous?.from ?: window.from).atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0)
                     val until = window.until.atStartOfDay(selectedZone).toInstant().toEpochMilli()
                     val catalogue = db.bookDao().searchDocuments().first()
-                    val hashes = selectedDimensions.hashes(catalogue, selectedBook)
-                    val rows = ReadingHourFilter.clip(EffectiveReadingHistory.between(db, from, until)
-                        .filter { hashes == null || it.bookHash in hashes }, from, until, selectedZone, selectedDimensions.hours)
-                    val facts = ReadingDashboardFacts.calculate(rows, window, selectedZone, hashes, selectedMode.values)
-                    val prior = previous?.let { ReadingDashboardFacts.calculate(rows, it, selectedZone, hashes, selectedMode.values) }
+                    val summary = ReadingSummary.load(applicationContext, db, catalogue, scope, selectedZone, previous)
+                    val facts = summary.current
+                    val prior = summary.previous
                     val titles = catalogue.associate { it.book.contentHash to (it.book.title + (it.book.authors?.let { a -> " · " + a } ?: "")) }
                     val choices = (titles.keys + dao.bookHashes()).distinct().map { it to (titles[it] ?: "Obra sin ficha · " + it.take(12)) }.sortedBy { it.second }
-                    val byBook = ReadingDashboardView.select(rows, scope, selectedZone).groupBy { it.bookHash }.map { (hash, events) ->
-                        hash to ReadingTimeAnalytics.totalMs(events.map { it.interval() },
-                            window.from.atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0), until)
-                    }.sortedByDescending { it.second }
-                    val insights = ReadingInsights.calculate(catalogue, rows, db.readingDao().allNotes(), scope, selectedZone)
+                    val byBook = summary.byBook
+                    val insights = summary.insights
                     val candidates = catalogue.filter { it.book.readingStatus == com.javierrb35.bibliotecaia.data.ReadingStatus.PENDING }
                         .map { it.book.title + (it.book.authors?.let { a -> " · " + a } ?: "") }.sorted()
                     Result(scope, facts, prior, ReadingDashboardView.buckets(window, facts), choices, byBook, insights, candidates, catalogue)
@@ -653,7 +648,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
             try {
                 withContext(Dispatchers.IO) {
                     val z = ZoneId.of(storedZone)
-                    val report = ReadingPeriodicReports.generate(db, scope, z, compare)
+                    val report = ReadingPeriodicReports.generate(applicationContext, db, scope, z, compare)
                     val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
                     stream.use {
                         when (format) {
