@@ -831,6 +831,8 @@ class SharedLibraryJourneyTest {
             listOf(first, second, other).forEach { db.bookDao().insert(it) }
             assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
             db.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 100L))
+            val note = AnnotationEntity("selected-note", first.id, "chapter:2", "quote", "retained note", "NOTE", 0, 1L, 101L)
+            db.readingDao().insertAnnotation(note)
             // Even a provider that cannot write metadata may safely release a
             // verified local copy. Other originals must never be opened.
             warning = true
@@ -850,7 +852,16 @@ class SharedLibraryJourneyTest {
             db.bookDao().insert(fourth)
             warning = false
             assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
-            assertTrue(File(cloud, fourth.fileName).delete())
+            val remoteFourth = File(cloud, fourth.fileName)
+            remoteFourth.writeBytes(ByteArray(fourth.sizeBytes.toInt()))
+            try {
+                SharedLibrary.evictVerifiedBatch(store, db, root, listOf(second, fourth), repairOwner = owner)
+                fail("Same-size selected corruption must prevent local deletion")
+            } catch (_: IllegalStateException) {
+            } catch (_: IllegalArgumentException) {}
+            assertTrue(File(second.localPath).isFile)
+            assertTrue(File(fourth.localPath).isFile)
+            assertTrue(remoteFourth.delete())
             verified.clear()
             try {
                 SharedLibrary.evictVerifiedBatch(store, db, root, listOf(second, fourth), repairOwner = owner)
@@ -876,6 +887,7 @@ class SharedLibraryJourneyTest {
             SharedLibrary.stageFromStore(base, db.bookDao().findById(first.id)!!, recovered)
             assertEquals(first.contentHash, SharedDocumentStore.hash(recovered.readBytes()))
             assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
+            assertEquals("retained note", db.readingDao().annotation(note.id)!!.body)
         } finally { db.close(); root.deleteRecursively() }
     }
 
