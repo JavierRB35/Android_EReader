@@ -31,7 +31,7 @@ import java.util.UUID
         ReadingActivityEntity::class,
         ReadingAnalyticsEdit::class,
     ],
-    version = 10,
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -63,33 +63,28 @@ abstract class AppDatabase : RoomDatabase() {
             "Formación", "Referencia", "Otros"
         )
 
-        /** v9→v10: optional observed traversal, legacy rows stay unknown. */
-        val MIGRATION_9_10 = object : Migration(9, 10) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE reading_activity ADD COLUMN advance TEXT")
-            }
-        }
-
-        /** v8→v9: synchronized analytical edits, preserving immutable events. */
-        val MIGRATION_8_9 = object : Migration(8, 9) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS reading_analytics_edits (" +
-                    "id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL, " +
-                    "revision INTEGER NOT NULL, writer TEXT NOT NULL)")
-            }
-        }
-
-        /** v7→v8: additive reading history, independent of local book IDs. */
+        /** v7→v8: published reading status revision, unchanged from v0.1.260. */
         val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN readingStatusUpdatedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v8→v9: all analytical tables, independent of catalogue UUIDs.
+         * v8 is the published schema from #179, not an unpublished WIP schema. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS reading_activity (" +
                     "id TEXT NOT NULL PRIMARY KEY, sessionId TEXT NOT NULL, " +
                     "bookHash TEXT NOT NULL, deviceKey TEXT NOT NULL, " +
                     "startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, " +
-                    "zoneId TEXT NOT NULL, modality TEXT NOT NULL)")
+                    "zoneId TEXT NOT NULL, modality TEXT NOT NULL, advance TEXT)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_reading_activity_bookHash ON reading_activity (bookHash)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_reading_activity_sessionId ON reading_activity (sessionId)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_reading_activity_startMs_endMs ON reading_activity (startMs, endMs)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS reading_analytics_edits (" +
+                    "id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL, " +
+                    "revision INTEGER NOT NULL, writer TEXT NOT NULL)")
             }
         }
 
@@ -162,7 +157,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         private fun build(appContext: Context): AppDatabase =
             Room.databaseBuilder(appContext, AppDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
