@@ -791,6 +791,94 @@ class SharedLibraryJourneyTest {
         } finally { db.close(); receiver.close(); root.deleteRecursively() }
     }
 
+    @Test fun localEvictionChecksOnlySelectionDespiteUnrelatedErrors() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "selected-eviction-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val base = TestStore(cloud, namedOriginals = true)
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val owner = "a".repeat(32)
+        val verified = mutableListOf<String>()
+        var warning = false
+        var denyWrites = false
+        val store = object : SharedStore by base {
+            override val readErrors: List<String>
+                get() = if (warning) listOf("Incidencia técnica ajena a los originales") else emptyList()
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                if (item.name.endsWith(".epub")) {
+                    verified.add(item.name)
+                    check(item.name != "unselected.epub") { "Original ajeno inaccesible" }
+                }
+                return base.verify(item, hash, size)
+            }
+            override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): SharedDocumentStore.Item {
+                check(!denyWrites) { "Escritura no disponible" }
+                return base.create(name, mime, source, hash, size)
+            }
+        }
+        fun original(id: String): BookEntity {
+            val file = File(root, "books/$id/$id.epub").apply {
+                parentFile!!.mkdirs()
+                writeText("original $id")
+            }
+            return BookEntity(id, id, null, BookFormat.EPUB, file.name, file.absolutePath,
+                SharedDocumentStore.hash(file.readBytes()), file.length(), 1L)
+        }
+        try {
+            val first = original("first")
+            val second = original("second")
+            val other = original("unselected")
+            listOf(first, second, other).forEach { db.bookDao().insert(it) }
+            assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            db.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 100L))
+            // Even a provider that cannot write metadata may safely release a
+            // verified local copy. Other originals must never be opened.
+            warning = true
+            denyWrites = true
+            verified.clear()
+            assertEquals(1, SharedLibrary.evictVerifiedBatch(store, db, root, listOf(first), repairOwner = owner))
+            assertEquals(listOf(first.fileName), verified)
+            assertFalse(File(first.localPath).exists())
+            assertTrue(File(second.localPath).isFile)
+            assertTrue(File(other.localPath).isFile)
+            assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
+            assertEquals(first.contentHash, SharedDocumentStore.hash(File(cloud, first.fileName).readBytes()))
+
+            // Missing selected remote original, with no safe publication:
+            // the entire selected batch stays on the device.
+            val fourth = original("fourth")
+            db.bookDao().insert(fourth)
+            warning = false
+            assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            assertTrue(File(cloud, fourth.fileName).delete())
+            verified.clear()
+            try {
+                SharedLibrary.evictVerifiedBatch(store, db, root, listOf(second, fourth), repairOwner = owner)
+                fail("Missing selected original must prevent local deletion")
+            } catch (_: IllegalStateException) {
+            } catch (_: IllegalArgumentException) {}
+            assertTrue(File(second.localPath).isFile)
+            assertTrue(File(fourth.localPath).isFile)
+            assertFalse(verified.contains(other.fileName))
+
+            // Reattempt publishes only the absent selected original and
+            // independently verifies the selected batch before removing it.
+            denyWrites = false
+            verified.clear()
+            assertEquals(2, SharedLibrary.evictVerifiedBatch(store, db, root, listOf(second, fourth), repairOwner = owner))
+            assertFalse(verified.contains(other.fileName))
+            assertTrue(verified.containsAll(listOf(second.fileName, fourth.fileName)))
+            assertFalse(File(second.localPath).exists())
+            assertFalse(File(fourth.localPath).exists())
+            assertTrue(File(other.localPath).isFile)
+            assertEquals(fourth.contentHash, SharedDocumentStore.hash(File(cloud, fourth.fileName).readBytes()))
+            val recovered = File(root, "recovered.epub")
+            SharedLibrary.stageFromStore(base, db.bookDao().findById(first.id)!!, recovered)
+            assertEquals(first.contentHash, SharedDocumentStore.hash(recovered.readBytes()))
+            assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
+        } finally { db.close(); root.deleteRecursively() }
+    }
+
     @Test fun batchCentralEvictionVerifiesAllBeforeRemovingAnyLocalOriginal() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "batch-" + UUID.randomUUID()).apply { mkdirs() }
