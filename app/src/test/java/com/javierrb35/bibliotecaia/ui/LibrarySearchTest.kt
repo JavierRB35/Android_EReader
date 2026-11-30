@@ -54,6 +54,18 @@ class LibrarySearchTest {
             LibrarySearch.Filters()).books.all { it.id=="b" })
         assertEquals(listOf("a"),find("",filters=LibrarySearch.Filters(availability="remote")).books.map{it.id})
     }
+    @Test fun allFiveStatusesFilterIndependentlyInBothLibraryScopes() {
+        val rows = ReadingStatus.displayOrder.flatMap { status ->
+            listOf(entry("local-"+status.name, "Local "+status.name, local=true, status=status),
+                entry("remote-"+status.name, "Remoto "+status.name, local=false, status=status))
+        }
+        for (status in ReadingStatus.displayOrder) {
+            assertEquals(setOf("local-"+status.name, "remote-"+status.name),
+                find("",rows,status=status.name).books.map { it.id }.toSet())
+            assertEquals(listOf("local-"+status.name),
+                find("",rows,status=status.name,central=false).books.map { it.id })
+        }
+    }
     @Test fun emptyQueryRetainsRecencyAndSortOverridesIt() {
         assertEquals("c",find("").books.first().id)
         assertEquals(listOf("a","b","c"),find("",filters=LibrarySearch.Filters(sort="title")).books.map{it.id})

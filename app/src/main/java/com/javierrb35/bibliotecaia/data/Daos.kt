@@ -86,6 +86,16 @@ interface BookDao {
     @Update
     suspend fun update(book: BookEntity)
 
+    // Avoid rewriting stale reading status, progress or other metadata during independent edits.
+    @Query("UPDATE books SET localPath = :path WHERE id = :bookId AND contentHash = :hash")
+    suspend fun setLocalPath(bookId: String, hash: String, path: String): Int
+
+    @Query("UPDATE books SET favorite = NOT favorite WHERE id = :bookId")
+    suspend fun toggleFavorite(bookId: String): Int
+
+    @Query("UPDATE books SET title = :title, authors = :authors WHERE id = :bookId")
+    suspend fun setBibliographicMetadata(bookId: String, title: String, authors: String?): Int
+
     /** Clear only the removed file reference, without overwriting book metadata. */
     @Query("UPDATE books SET localPath = '' WHERE id = :bookId AND localPath = :expectedPath")
     suspend fun clearLocalPath(bookId: String, expectedPath: String): Int

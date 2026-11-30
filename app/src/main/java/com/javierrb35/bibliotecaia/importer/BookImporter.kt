@@ -99,9 +99,11 @@ class BookImporter(
                     .link(tmp, listOf(existing))
                     ?: throw ImportError.Reading(fileName, IllegalStateException("No se pudo recuperar el original de la ficha existente."))
                 placedFile = File(linked.localPath)
-                bookDao.update(linked)
+                check(bookDao.setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) {
+                    "El libro ya no pertenece a la biblioteca."
+                }
                 tmp.delete()
-                return@withContext linked
+                return@withContext requireNotNull(bookDao.findById(linked.id))
             }
 
             // 3. Metadatos (§8.6.5)

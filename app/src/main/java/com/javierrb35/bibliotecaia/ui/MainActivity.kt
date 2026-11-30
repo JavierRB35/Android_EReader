@@ -507,6 +507,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateShelfFilter(checked: Int) {
         statusFlow.value = when (checked) {
             R.id.chipPending -> "PENDING"
+            R.id.chipWantToRead -> "WANT_TO_READ"
             R.id.chipReading -> "READING"
             R.id.chipFinished -> "FINISHED"
             R.id.chipAbandoned -> "ABANDONED"

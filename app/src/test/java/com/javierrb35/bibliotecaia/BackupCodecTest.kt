@@ -78,6 +78,30 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `los cinco estados conservan codigo y fecha en las copias`() {
+        val expected = listOf("PENDING", "WANT_TO_READ", "READING", "FINISHED", "ABANDONED")
+        assertEquals(expected, ReadingStatus.displayOrder.map { it.name })
+        val original = sample()
+        for (status in ReadingStatus.displayOrder) {
+            val book = original.books.single().copy(readingStatus = status, readingStatusUpdatedAt = 123L)
+            val root = org.json.JSONObject(BackupCodec.toJson(original.copy(books = listOf(book)), "0.1.0", 456L))
+            val encoded = root.getJSONArray("books").getJSONObject(0)
+            assertEquals(status.name, encoded.getString("reading_status"))
+            val restored = BackupCodec.fromJson(root.toString()).books.single()
+            assertEquals(status, restored.readingStatus)
+            assertEquals(123L, restored.readingStatusUpdatedAt)
+            assertEquals(book.progress, restored.progress, 0f)
+            assertEquals(book.favorite, restored.favorite)
+            encoded.remove("reading_status_updated_at")
+            assertEquals(0L, BackupCodec.fromJson(root.toString()).books.single().readingStatusUpdatedAt)
+            encoded.put("reading_status", "FUTURE_UNKNOWN").put("reading_status_updated_at", 123L)
+            val unknown = BackupCodec.fromJson(root.toString()).books.single()
+            assertEquals(ReadingStatus.PENDING, unknown.readingStatus)
+            assertEquals(0L, unknown.readingStatusUpdatedAt)
+        }
+    }
+
+    @Test
     fun `el manifiesto incluye app y version de formato`() {
         val root = org.json.JSONObject(BackupCodec.toJson(sample(), "0.2.0", 5))
         assertEquals("biblioteca-ia", root.getJSONObject("manifest").getString("app"))
