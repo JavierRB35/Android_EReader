@@ -16,7 +16,9 @@ object ReadingDashboardFacts {
     data class Facts(val totalMs: Long, val activeDays: Int, val books: Int,
         val sessions: Int, val dailyMs: Map<LocalDate, Long>, val observed: Boolean,
         val modalityMs: Map<String, Long>, val hourlyMs: Map<Int, Long> = emptyMap(),
-        val advanceUnits: Long? = null, val repeatedUnits: Long? = null)
+        val advanceUnits: Long? = null, val repeatedUnits: Long? = null,
+        // Duration of fully selected, non-overlapping events carrying traversal evidence.
+        val advanceRateSampleMs: Long? = null)
 
     fun calculate(events: List<ReadingActivityEntity>, window: Window, zone: ZoneId,
         bookHashes: Set<String>? = null, modalities: Set<String> = setOf("VISUAL_ESTIMATED", "LISTENING", "MANUAL")): Facts {

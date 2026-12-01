@@ -38,6 +38,30 @@ class ReadingInsightsTest {
         assertEquals(listOf(ReadingInsights.DiaryDay(day, 0, 0, 1)), result.diary)
     }
 
+    @Test fun completionUsesOnlyExplicitCurrentStateStampAndRespectsFilters() {
+        fun finished(id: String, stamp: Long): CatalogSearchDocument {
+            val d = doc(id, "Historia")
+            return d.copy(book = d.book.copy(readingStatus = ReadingStatus.FINISHED,
+                readingStatusUpdatedAt = stamp))
+        }
+        val reopened = doc("e", "Historia").let { it.copy(book = it.book.copy(
+            readingStatus = ReadingStatus.READING, readingStatusUpdatedAt = start + 1000)) }
+        val docs = listOf(finished("a", start + 3_600_000), finished("b", 0),
+            finished("c", start - 1), finished("d", start + 7_200_000), reopened)
+        val scope = ReadingDashboardView.Scope(ReadingDashboardFacts.Window(day, day.plusDays(1)),
+            null, ReadingDashboardView.Mode.READING, ReadingDimensions(hours = setOf(1)))
+        val insights = ReadingInsights.calculate(docs, emptyList(), emptyList(), scope, zone)
+        assertEquals(4, insights.portfolio.statuses[ReadingStatus.FINISHED])
+        assertEquals(1, insights.portfolio.finishedMarkedInWindow)
+        assertEquals(1, insights.portfolio.finishedWithoutTimestamp)
+        val aggregate = ReadingAggregate(docs, scope, zone, null).finish(0)
+        assertEquals(insights.portfolio, aggregate.insights.portfolio)
+        val facts = aggregate.current
+        val metrics = ReadingDiagnostics.metrics(facts, insights)
+        assertNull(metrics.single { it.label == ReadingDiagnostics.RATE }.value)
+        assertEquals(1L, metrics.single { it.label == ReadingDiagnostics.DATED_COMPLETION }.value)
+    }
+
     @Test fun languageAndEraUseDeclaredMetadataAndDoNotCountOverlappingTimeTwice() {
         val a = com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile("a".repeat(64), "Español", "Siglo XIX")
         val b = a.copy(bookHash = "b".repeat(64))

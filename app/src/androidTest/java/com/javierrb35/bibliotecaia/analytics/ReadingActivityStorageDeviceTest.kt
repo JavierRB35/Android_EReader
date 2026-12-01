@@ -155,6 +155,7 @@ class ReadingActivityStorageDeviceTest {
             val summary = ReadingSummary.load(app, db, emptyList(), scope, zone, null).current
             assertEquals(175L, summary.advanceUnits)
             assertEquals(75L, summary.repeatedUnits)
+            assertNull("Concurrent traversal observations must not invent a rate", summary.advanceRateSampleMs)
             val exclusion = com.javierrb35.bibliotecaia.data.ReadingActivityCorrection(
                 com.javierrb35.bibliotecaia.data.ReadingActivityCorrection.Action.EXCLUDE)
             db.readingAnalyticsEditDao().merge(listOf(com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit(
@@ -166,6 +167,44 @@ class ReadingActivityStorageDeviceTest {
             val empty = ReadingSummary.load(app, db, emptyList(), scope.copy(
                 window = ReadingDashboardFacts.Window(day.minusDays(1), day)), zone, null).current
             assertNull(empty.advanceUnits)
+        }
+    }
+
+    @Test fun traversalRateUsesOnlyCompleteNonOverlappingEvidence(): Unit = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val day = java.time.LocalDate.of(2026, 11, 30)
+            val zone = java.time.ZoneId.of("UTC")
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            fun row(id: String, offset: Long, lo: Int, hi: Int) =
+                event(id, start + offset, start + offset + 10_000).copy(
+                    advance = com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence(
+                        "b".repeat(64), lo, hi).encode())
+            val first = row("rate-a", 10_000, 0, 100)
+            val second = row("rate-b", 20_000, 100, 150)
+            // Other modalities and legacy visual events do not supply a denominator.
+            val listen = event("rate-listen", start + 40_000, start + 70_000).copy(modality = "LISTENING")
+            val legacy = event("rate-legacy", start + 80_000, start + 100_000)
+            db.readingActivityDao().record(listOf(first, second, listen, legacy))
+            val scope = ReadingDashboardView.Scope(ReadingDashboardFacts.Window(day, day.plusDays(1)),
+                null, ReadingDashboardView.Mode.READING)
+            val summary = ReadingSummary.load(app, db, emptyList(), scope, zone, null)
+            assertEquals(150L, summary.current.advanceUnits)
+            assertEquals(20_000L, summary.current.advanceRateSampleMs)
+            assertEquals(27_000L, ReadingDiagnostics.metrics(summary.current, summary.insights)
+                .single { it.label == ReadingDiagnostics.RATE }.value)
+            // A second device overlapping the observed range makes the rate ambiguous.
+            val concurrent = row("rate-concurrent", 15_000, 0, 100).copy(deviceKey = "other", sessionId = "other")
+            db.readingActivityDao().record(listOf(concurrent))
+            val ambiguous = ReadingSummary.load(app, db, emptyList(), scope, zone, null).current
+            assertEquals(150L, ambiguous.advanceUnits)
+            assertNull(ambiguous.advanceRateSampleMs)
+            // Attribution of range at end-of-event must not turn a clipped interval into a rate.
+            db.readingActivityDao().record(listOf(row("rate-cross", 3_595_000, 150, 200)))
+            val clipped = ReadingSummary.load(app, db, emptyList(), scope.copy(
+                dimensions = ReadingDimensions(hours = setOf(1))), zone, null).current
+            assertEquals(50L, clipped.advanceUnits)
+            assertNull(clipped.advanceRateSampleMs)
         }
     }
 

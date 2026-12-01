@@ -369,6 +369,15 @@ class ReadingDashboardActivity : AppCompatActivity() {
         val f = result.current
         results.addView(button("Objetivos y simulador") { ReadingPlannerDialog.show(this, db) })
         results.addView(button("Patrones y continuidad") { showPatterns(result) })
+        results.addView(button("Diagnóstico de indicadores") {
+            val metrics = ReadingDiagnostics.metrics(result.current, result.insights)
+            showTextDialog("Diagnóstico de indicadores", metrics.joinToString("\n\n") { metric ->
+                val value = metric.value?.let {
+                    if (metric.unit == "ms") duration(it) else "$it ${metric.unit}"
+                } ?: "Sin evidencia"
+                "${metric.label}: $value\n${metric.note}"
+            })
+        })
         results.addView(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
         results.addView(button("Cartografía intelectual") { showMap(result.insights) })
         results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })

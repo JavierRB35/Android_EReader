@@ -12,7 +12,8 @@ internal object ReadingInsights {
     data class Dimension(val label: String, val books: Int, val observedMs: Long?)
     data class DiaryDay(val day: LocalDate, val observedMs: Long, val books: Int, val annotations: Int)
     data class Portfolio(val total: Int, val statuses: Map<ReadingStatus, Int>, val observedBooks: Int,
-                         val noActivityRecord: Int, val historyWithoutCatalogue: Int)
+                         val noActivityRecord: Int, val historyWithoutCatalogue: Int,
+                         val finishedMarkedInWindow: Int? = null, val finishedWithoutTimestamp: Int? = null)
     data class Relation(val label: String, val titles: List<String>)
     data class Result(val authors: List<Dimension>, val categories: List<Dimension>, val tags: List<Dimension>,
         val diary: List<DiaryDay>, val portfolio: Portfolio, val relations: List<Relation>,
@@ -54,9 +55,19 @@ internal object ReadingInsights {
         val diary = (daily.keys + notesByDay.keys).sortedDescending().map {
             DiaryDay(it, daily[it] ?: 0L, booksByDay[it]?.size ?: 0, notesByDay[it] ?: 0)
         }
+        // The current catalogue keeps only the last state stamp, not a
+        // historical series of completions. Never substitute import/open dates.
+        val finished = catalog.filter { it.book.readingStatus == ReadingStatus.FINISHED }
+        val finishedInWindow = finished.count { doc ->
+            val stamp = doc.book.readingStatusUpdatedAt
+            stamp > 0 && stamp >= from && stamp < until &&
+                (scope.dimensions.hours.isEmpty() ||
+                    java.time.Instant.ofEpochMilli(stamp).atZone(zone).hour in scope.dimensions.hours)
+        }
         val portfolio = Portfolio(catalog.size, catalog.groupingBy { it.book.readingStatus }.eachCount(),
             observed.count { it in hashById.values }, catalog.count { it.book.contentHash !in observed },
-            observed.count { it !in hashById.values })
+            observed.count { it !in hashById.values }, finishedInWindow,
+            finished.count { it.book.readingStatusUpdatedAt <= 0L })
         val relationGroups = catalog.flatMap { doc ->
             val names = (doc.categories.orEmpty().lines().map { "Categoría: " + it.trim() }.filter { it != "Categoría: " } +
                 doc.tags.orEmpty().lines().map { "Etiqueta: " + it.trim() }.filter { it != "Etiqueta: " }).distinct()

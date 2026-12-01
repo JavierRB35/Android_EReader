@@ -31,6 +31,9 @@ internal object ReadingReport {
             "Cobertura de rangos estimados por motor/sección; no palabras, páginas ni comprensión"))
         rows.add(Row("Indicadores", "Repetición observada", facts.repeatedUnits, "unidades UTF-16",
             "Rangos repetidos con observaciones no simultáneas dentro del filtro; ausencia de evidencia es desconocida"))
+        ReadingDiagnostics.metrics(facts, insights).forEach { metric ->
+            rows.add(Row("Diagnóstico", metric.label, metric.value, metric.unit, metric.note))
+        }
         val patterns = ReadingPatterns.calculate(facts.dailyMs, scope.window, facts.hourlyMs)
         rows.add(Row("Continuidad", "Días del período", patterns.daysInWindow, "días"))
         rows.add(Row("Continuidad", "Mayor racha registrada", patterns.longestRecordedStreak.toLong().takeIf { facts.observed }, "días", note))

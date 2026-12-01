@@ -272,3 +272,8 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 
 - C04: 2571bd5e, siete workflows verdes, XML regresión 166/166 y tres pruebas instrumentales de restauración/reemplazo/migración confirmadas; quality ZIP/codec/bloques 11/11. Drive físico pendiente.
 - C05: pruebas permanentes allCalendarPeriodsAndCustomComparisonRespectLocalBoundaries y seasonalMonthProfileKeepsCoverageAcrossYearsAndExcludesUnobservedMonths. Pendiente CI del nuevo HEAD; no sustituir desconocido por cero ni extrapolar estacionalidad de cobertura insuficiente.
+
+## #172 — C05/C06 (01/12/2026)
+
+- C05 cerrado b3053c6e: 22/22 pruebas específicas, regresión general 166/166. API34 interacción cancelada, pendiente gate final.
+- C06: ReadingDiagnosticsTest, ReadingInsightsTest.completionUsesOnlyExplicitCurrentStateStampAndRespectsFilters, ReadingActivityStorageDeviceTest.traversalRateUsesOnlyCompleteNonOverlappingEvidence; preservar desconocido, no inferir velocidad, finalizaciones ni fechas. Pendiente CI del nuevo HEAD.

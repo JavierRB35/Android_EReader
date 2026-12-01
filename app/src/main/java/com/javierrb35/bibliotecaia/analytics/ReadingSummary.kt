@@ -112,9 +112,14 @@ internal object ReadingSummary {
             ReadingAdvanceCoverage.sessionBounds(sql)
             val advance = ReadingAdvanceCoverage.calculate(sql, false, coroutine)
             val priorAdvance = if (previous == null) null else ReadingAdvanceCoverage.calculate(sql, true, coroutine)
+            val sample = if (advance == null) null else ReadingAdvanceCoverage.rateSampleMs(
+                sql, false, currentFrom, until, zone, scope.dimensions.hours, coroutine)
+            val priorSample = if (priorAdvance == null) null else ReadingAdvanceCoverage.rateSampleMs(
+                sql, true, from, priorUntil, zone, scope.dimensions.hours, coroutine)
             return result.copy(current = result.current.copy(advanceUnits = advance?.unique,
-                repeatedUnits = advance?.repeated), previous = result.previous?.copy(
-                advanceUnits = priorAdvance?.unique, repeatedUnits = priorAdvance?.repeated))
+                repeatedUnits = advance?.repeated, advanceRateSampleMs = sample), previous = result.previous?.copy(
+                advanceUnits = priorAdvance?.unique, repeatedUnits = priorAdvance?.repeated,
+                advanceRateSampleMs = priorSample))
         } finally {
             scratch?.close()
             SQLiteDatabase.deleteDatabase(workspace)

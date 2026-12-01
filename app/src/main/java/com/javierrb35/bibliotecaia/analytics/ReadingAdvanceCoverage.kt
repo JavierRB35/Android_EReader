@@ -24,6 +24,33 @@ internal object ReadingAdvanceCoverage {
         sql.execSQL("CREATE UNIQUE INDEX advance_session_key ON advance_sessions(device_key,session_id)")
     }
 
+    /** Rate denominator uses only complete, unambiguous traversal observations.
+     * A range is attributed to the end of its event for coverage, but clipping
+     * that event for rate would inflate the numerator relative to its duration.
+     * Concurrent ranges cannot be attributed to one reader; withhold the rate
+     * instead of estimating it. Scan the existing disk table, never retain rows.
+     */
+    fun rateSampleMs(sql: SQLiteDatabase, prior: Boolean, from: Long, until: Long,
+                     zone: java.time.ZoneId, hours: Set<Int>, context: CoroutineContext): Long? {
+        val scope = if (prior) "is_prior" else "is_current"
+        var lastEnd = -1L
+        var total = 0L
+        sql.rawQuery("SELECT start_ms,end_ms FROM advance_ranges WHERE " + scope +
+            "=1 ORDER BY start_ms,end_ms,id", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                context.ensureActive()
+                val start = cursor.getLong(0)
+                val end = cursor.getLong(1)
+                if (start < from || end > until || start < lastEnd ||
+                    (hours.isNotEmpty() && ReadingHourFilter.slices(start, end, zone).any { it.hour !in hours }))
+                    return null
+                total = Math.addExact(total, end - start)
+                lastEnd = end
+            }
+        }
+        return total.takeIf { it > 0L }
+    }
+
     fun calculate(sql: SQLiteDatabase, prior: Boolean, context: CoroutineContext): Result? {
         val scope = if (prior) "is_prior" else "is_current"
         val base = " FROM advance_ranges r JOIN advance_sessions s ON r.device_key=s.device_key AND r.session_id=s.session_id WHERE r." + scope + "=1"
