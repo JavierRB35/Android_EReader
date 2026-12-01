@@ -18,8 +18,8 @@ Orden del propietario del 30/11/2026. Este documento es el único inventario ope
 | ID | AN | Estado inicial | Trabajo de cierre y criterio verificable | Pruebas focalizadas / evidencia |
 |---|---|---|---|---|
 | C01 | AN-002, 007 | CERRADO — ae1735b5 + 9bbfccbe | Migración v7→8→9 y v8 oficial→9; preservar estados #179, favoritos, catálogo, posición, notas y eventos; schema 9 auténtico generado por KSP versionado; replay por lotes atómico y colisiones. | ReadingActivityStorageDeviceTest, BackupRestoreInstrumentedTest, schema KSP y quality. |
-| C02 | AN-007, 002 | EN CURSO — MOBI y reloj acreditados; EPUB en validación | Captura EPUB nativo/original y MOBI: primer plano, pantalla/pausas, rotación, cierre, reloj/DST, escucha y actividad visual adaptativa; acreditar captura diferenciada de navegación/anotación sin contabilizar espera o generar avance ficticio; corrección manual conserva original. | ReadingCaptureSessionTest, AdaptiveReadingEstimateTest, ReadingAdvanceTrackerTest, ReadiumReadingViewportDeviceTest, recorridos EPUB/MOBI, ReadingCorrectionTest. |
-| C03 | AN-002, 007 | Parcial | Reconciliar offline A/B y restauración en tercera instalación, bloques inmutables verificados, idempotencia, conflicto/corrupción y datos al retirar copia; caché e índice acotados, sin archivo por evento ni duplicar tiempos de dispositivos. Acreditar escala del recorrido de sincronización, no solo el agregado. | ReadingHistoryBlocksTest/CodecTest, SharedLibraryJourneyTest, índice SQLite y replay por lotes. |
+| C02 | AN-007, 002 | CERRADO — 3cbc4713, 7/7 controles | Captura EPUB nativo/original y MOBI: primer plano, pantalla/pausas, rotación, cierre, reloj/DST, escucha y actividad visual adaptativa; acreditar captura diferenciada de navegación/anotación sin contabilizar espera o generar avance ficticio; corrección manual conserva original. | ReadingCaptureSessionTest, AdaptiveReadingEstimateTest, ReadingAdvanceTrackerTest, ReadiumReadingViewportDeviceTest, recorridos EPUB/MOBI, ReadingCorrectionTest. |
+| C03 | AN-002, 007 | EN CURSO — volumen y conflicto en validación | Reconciliar offline A/B y restauración en tercera instalación, bloques inmutables verificados, idempotencia, conflicto/corrupción y datos al retirar copia; caché e índice acotados, sin archivo por evento ni duplicar tiempos de dispositivos. Acreditar escala del recorrido de sincronización, no solo el agregado. | ReadingHistoryBlocksTest/CodecTest, SharedLibraryJourneyTest, índice SQLite y replay por lotes. |
 | C04 | AN-002, 012 | Parcial | ZIP único existente: exportar, reemplazar y restaurar historial por páginas/bloques sin cargar todos los eventos; conservar originales, datos y revisiones anteriores, lectura de v1/v2, integridad, rollback ante conflicto y ausencia de bloques. Sin truncamiento ni pérdida por escala; documentar límites efectivos y verificar camino completo. | ReadingHistoryZipTest, CompleteBackupRestoreInstrumentedTest; volumen sintético multipágina, error tardío y recuperación. |
 | C05 | AN-003 | Implementado por verificar | Hora local/DST, día/semana/mes/trimestre/semestre/año/histórico/personalizado, filtros cruzados de dimensiones, comparación equivalente, medias móviles y estacionalidad; desconocido no equivale a cero. | ReadingDashboardViewTest, ReadingDimensionsTest, ReadingHourFilterTest, ReadingPatternsTest, ReadingAggregateTest. |
 | C06 | AN-004, 007 | Parcial | Acreditar tiempo, sesiones/frecuencia, intensidad, continuidad, diversidad, anotaciones, avance/relectura observado, ritmo y finalización con diagnóstico trazable. Concurrencia y ausencia de evidencia explícitas, no inferir comprensión, no inventar velocidad ni finalización. | ReadingDashboardFactsTest, ReadingTimeAnalyticsTest, ReadingInsightsTest, ReadingActivityStorageDeviceTest (barrido espacial), pruebas específicas de ritmo/finalización si faltan. |
@@ -45,9 +45,17 @@ Orden del propietario del 30/11/2026. Este documento es el único inventario ope
 - b68cedf2: 7/7 controles verdes, 162/162 global, 5/5 recorridos, 8/8 API36, 24/24 API34 interacción. Corrección del solapamiento verificada por la prueba instrumental MOBI original. Pendiente historia EPUB nativa/original y ciclo de vida.
 - Nueva prueba `historyPersistsInBothEpubSurfacesAndExcludesStoppedActivity`, con SHA-256 real y persistencia Room. Pendiente CI. C02 permanece abierto.
 
+## Cierre C02 — 01/12/2026
+
+- HEAD 3cbc4713931dedc8ff51d53a70f1e736b54658ab, siete controles SUCCESS: 46603302021 (163/163), 46603301954 (6/6 recorridos), 46603301923 (API36 9/9 e interacción API34 verde), 46603302011 quality; resto verde. Cierre #172 comentario 7305151528. Pantalla apagada y TTS audible físicos pendientes de aceptación final. C01/C02 cerrados.
+
+## Avance C03 — 01/12/2026
+
+- Detectado riesgo: reconciliación publicaba filas faltantes incluso tras error de lectura/conflicto remoto; el índice incompleto no prueba ausencia de ID. Ahora no publica nuevos bloques si la lectura remota no es íntegra; mantiene filas locales y catálogo con HISTORY_PENDING. Nueva prueba instrumental real de 8194 eventos A/B y restauración en tercera Room, múltiples páginas/bloques, unión de tiempos, idempotencia, conflicto con bloque hash válido y recuperación. Pendiente CI, no cerrar C03 aún.
+
 ## Relevo vigente
 
-SIGUIENTE EJECUCIÓN: C02, acreditar prueba instrumental y gates pertinentes; revisar cobertura EPUB nativo/original y pausas, corregir fallo demostrado. C03 únicamente tras cierre acreditado C02. No crear ramas ni duplicar ejecuciones.
+SIGUIENTE EJECUCIÓN: C03, comprobar prueba nueva multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication y cobertura previa de corrupción, caché y retirada; completar criterios antes de C04. No crear ramas ni duplicar ejecuciones.
 
 ## Relevo inicial (histórico)
 

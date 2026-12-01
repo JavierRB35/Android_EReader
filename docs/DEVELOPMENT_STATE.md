@@ -1,3 +1,9 @@
+## #172 — C02 cerrado, C03 conflicto y volumen (01/12/2026)
+
+- C02 3cbc4713: 7/7 controles verdes, 163/163 general, 6/6 recorridos, 9/9 API36; interacción API34 finalmente verde. Cierre técnico #172 comentario 7305151528. Físico pendiente. C01+C02 cerrados.
+- C03: SharedReadingHistory.reconcile ahora bloquea exclusivamente nuevas publicaciones de historial ante lectura remota incompleta/conflictiva, sin borrar datos ni impedir publicar catálogo con HISTORY_PENDING. Se añade SharedLibraryJourneyTest.multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication: 8194 eventos, A/B offline, unión sin duplicar tiempos, bloques acotados, idempotencia, conflicto con hash válido sin publicación ni pérdida, recuperación y tercera instalación. Pendiente CI; C03 sigue abierto.
+- SIGUIENTE: verificar CI exacto, corregir defecto demostrado, comprobar caché/retirada y completar C03 antes de C04. No fusionar/publicar parcial. INICIO #172 comentario 7305716976.
+
 ## #172 — C02: verificación de corrección y cobertura EPUB (01/12/2026)
 
 - HEAD b68cedf2: 7/7 SUCCESS. Regresión general 162/162 (46596665490, job 142467374116), recorridos EPUB/MOBI 5/5 (46596665532, job 142467374719), API36 8/8 (142467373970) y API34 interacción 24/24 (142467374292); quality 46596665602 SUCCESS. La prueba real MOBI de modalidades está incluida en estos recorridos y ya no falla; se acredita la corrección temporal. No repetir estos controles para el mismo SHA.

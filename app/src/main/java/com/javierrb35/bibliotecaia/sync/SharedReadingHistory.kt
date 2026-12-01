@@ -79,6 +79,11 @@ internal object SharedReadingHistory {
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { success = false }
         }
+        // A failed remote read or conflicting event means the verified index
+        // is incomplete. Do not publish a second, incompatible value for an
+        // ID that may already exist in an unverified block. Local rows remain
+        // intact; the catalogue can still publish with HISTORY_PENDING.
+        if (!success) return@withLock false
         // Do not overwrite a damaged or ambiguous same-name document; keep local data.
         val occupied = listing.map { it.name }.toMutableSet()
         try {

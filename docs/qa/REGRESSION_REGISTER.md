@@ -259,3 +259,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C02: ReadingTimeAnalyticsTest.toleratedClockSkewCannotCreditPastNextWallBoundary y ReadingCaptureSessionTest.toleratedClockSkewDoesNotOverlapAcrossModalities / backwardClockCorrectionNeverRecreditsAlreadyRecordedUtcTime cubren límites UTC y protección tras retroceso. Conservar realEditorAndHorizontalGesturePersistSeparateActivityWithoutPassiveDialogTime (falló en b2de6c98 en API34/API36), revalidar sobre nuevo HEAD. Pruebas añadidas, ejecución aún pendiente.
 
 - #172 C02: b68cedf2 superó 7/7 gates, 162/162 global y la regresión real MOBI en API34/36. `EpubReadingJourneyDeviceTest.historyPersistsInBothEpubSurfacesAndExcludesStoppedActivity` amplía a lector EPUB real con hash válido, ambos modos, stop/resume y recreación; persistencia, no solapamiento, no avance ficticio. Pendiente CI.
+
+- #172 C03: prueba instrumental multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication (8194 eventos en A/B; bloques, unión de tiempo, conflicto, conservación, tercera Room y replay idempotente). Pendiente CI. C02 cerrado 3cbc4713, 7/7 controles.

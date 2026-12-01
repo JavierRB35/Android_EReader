@@ -163,6 +163,77 @@ class SharedLibraryJourneyTest {
         } finally { a.close(); b.close(); root.deleteRecursively() }
     }
 
+    @Test fun multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "history-volume-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val hash = "d".repeat(64)
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        val ownerC = "c".repeat(32)
+        val count = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.MAX_ROWS + 1
+        fun event(owner: String, n: Int) = ReadingActivityEntity(
+            owner + "-" + n.toString().padStart(6, '0'), "session-" + owner, hash, owner,
+            1_000L + n * 2_000L, 2_000L + n * 2_000L, "UTC", "VISUAL_ESTIMATED")
+        val left = (0 until count).map { event(ownerA, it) }
+        val right = (0 until count).map { event(ownerB, it) }
+        val expected = (left + right).toSet()
+        fun blocks() = store.list().filter {
+            com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(it.name)
+        }.map { it.name }.toSet()
+        suspend fun sync(db: AppDatabase, owner: String) {
+            val result = SharedLibrary.syncStore(store, db, owner)
+            assertTrue(result.errors.toString(), result.errors.isEmpty())
+        }
+        try {
+            a.readingActivityDao().record(left)
+            b.readingActivityDao().record(right)
+            sync(a, ownerA)
+            sync(b, ownerB)
+            sync(a, ownerA)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals(expected, b.readingActivityDao().all().toSet())
+            assertEquals(count * 1_000L, com.javierrb35.bibliotecaia.analytics.ReadingTimeAnalytics.totalMs(
+                a.readingActivityDao().all().map { it.interval() }, 0, Long.MAX_VALUE))
+            val published = blocks()
+            assertTrue("History spans multiple bounded blocks, not one file per event", published.size in 3..6)
+            sync(a, ownerA)
+            sync(b, ownerB)
+            assertEquals(published, blocks())
+
+            // A valid content-addressed block can still conflict with a stable
+            // ID in Room. Keep its remote bytes and local original, and do not
+            // publish unrelated pending history until verification is complete.
+            val collision = left.first().copy(endMs = left.first().endMs + 1)
+            val bad = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.partition(listOf(collision)).single()
+            val badItem = store.create(bad.name, "application/json", bad.bytes.inputStream(),
+                SharedDocumentStore.hash(bad.bytes), bad.bytes.size.toLong())
+            val pending = event(ownerB, count)
+            b.readingActivityDao().record(listOf(pending))
+            val beforeConflict = blocks()
+            val failure = SharedLibrary.syncStore(store, b, ownerB)
+            assertTrue("Conflict must be reported", failure.errors.isNotEmpty())
+            assertEquals("No history publication with incomplete remote proof", beforeConflict, blocks())
+            assertEquals(expected + pending, b.readingActivityDao().all().toSet())
+            assertArrayEquals(bad.bytes, store.open(badItem).use { it.readBytes() })
+
+            // Test fixture only: remove the injected conflicting remote block.
+            // Production does not silently delete conflicting history.
+            assertTrue(File(badItem.uri.path!!).delete())
+            sync(b, ownerB)
+            sync(a, ownerA)
+            sync(fresh, ownerC)
+            assertEquals(expected + pending, a.readingActivityDao().all().toSet())
+            assertEquals(expected + pending, fresh.readingActivityDao().all().toSet())
+            val recovered = blocks()
+            sync(fresh, ownerC)
+            assertEquals(recovered, blocks())
+        } finally { a.close(); b.close(); fresh.close(); root.deleteRecursively() }
+    }
+
     @Test fun analyticEditsConvergeAndPreserveRawHistory() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "analytic-edits-" + UUID.randomUUID()).apply { mkdirs() }
