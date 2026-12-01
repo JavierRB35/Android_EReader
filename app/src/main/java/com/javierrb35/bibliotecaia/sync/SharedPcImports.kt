@@ -1,0 +1,62 @@
+package com.javierrb35.bibliotecaia.sync
+
+import com.javierrb35.bibliotecaia.backup.BackupCodec
+import com.javierrb35.bibliotecaia.backup.CompleteBackupArchive
+import com.javierrb35.bibliotecaia.data.BookFormat
+import com.javierrb35.bibliotecaia.data.ReadingStatus
+import java.io.File
+
+/**
+ * Windows transfers normal originals first. The small immutable ZIP contains
+ * only their metadata and derived covers (not originals or reading state).
+ * Its SHA-256 is in its name. Android remains the only catalogue publisher.
+ */
+internal object SharedPcImports {
+    const val MAX_BYTES = 32L * 1024 * 1024
+    const val MAX_BOOKS = 32
+    private val pattern = Regex("bia-pc-import-v1-([a-f0-9]{64})\\.zip")
+    fun hash(name: String): String? = pattern.matchEntire(name)?.groupValues?.get(1)
+
+    fun read(store: SharedStore, item: SharedDocumentStore.Item, stage: File): CompleteBackupArchive.Contents {
+        val expected = requireNotNull(hash(item.name))
+        require(!item.directory && item.size in 1..MAX_BYTES) {
+            "El envío de Windows está incompleto o excede el límite."
+        }
+        val zip = File(stage, "handoff.zip")
+        // Read exactly the bytes advertised by this immutable handoff.
+        store.extract(item, zip, expected, item.size)
+        val unpacked = File(stage, "metadata").apply { check(mkdir()) }
+        val content = zip.inputStream().use { CompleteBackupArchive.read(it, unpacked) }
+        validate(content)
+        return content
+    }
+
+    fun validate(content: CompleteBackupArchive.Contents) {
+        val snapshot = BackupCodec.fromJson(content.json)
+        val books = snapshot.books
+        require(books.size in 1..MAX_BOOKS &&
+            books.map { it.contentHash }.toSet().size == books.size &&
+            books.map { it.id }.toSet().size == books.size)
+        require(content.staged.isEmpty() && content.missingHashes == books.map { it.contentHash }.toSet()) {
+            "Un envío de Windows no puede contener originales ni rutas de dispositivo."
+        }
+        require(books.all {
+            it.format in setOf(BookFormat.EPUB, BookFormat.MOBI) &&
+                SharedNamedOriginals.validName(it.fileName) &&
+                it.fileName.endsWith("." + it.format.name.lowercase(), ignoreCase = true) &&
+                it.readingStatus == ReadingStatus.PENDING && it.readingStatusUpdatedAt == 0L &&
+                !it.favorite && it.progress == 0f && it.lastOpenedAt == null
+        }) { "El envío contiene formatos o estados de lectura no admitidos." }
+        require(snapshot.annotations.isEmpty() && snapshot.versions.isEmpty() &&
+            snapshot.positions.isEmpty() && snapshot.deletedBooks.isEmpty() &&
+            snapshot.classifications.isEmpty() && snapshot.collections.isEmpty() &&
+            snapshot.collectionBooks.isEmpty() && snapshot.categories.isEmpty() &&
+            snapshot.bookCategories.isEmpty()) { "El envío no puede modificar datos de lectura." }
+        val ids = books.map { it.id }.toSet()
+        val tagIds = snapshot.tags.map { it.id }.toSet()
+        require(snapshot.bookTags.all { it.bookId in ids && it.tagId in tagIds } &&
+            snapshot.synopses.all { it.bookId in ids && it.provider == "calibre" }) {
+            "El envío contiene metadatos ajenos a los originales."
+        }
+    }
+}
