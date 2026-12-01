@@ -6,7 +6,8 @@ import unittest
 import uuid
 import zipfile
 
-from pc_importer import import_selection, read_catalogue, PENDING, publish_new
+from pc_importer import import_selection, read_catalogue, PENDING, publish_new, ensure_original
+from unittest.mock import patch
 
 
 def sha(raw):
@@ -71,6 +72,19 @@ class PcImporterTest(unittest.TestCase):
         again = import_selection([first,second],self.root)
         self.assertEqual((again["copied"],again["queued"],again["pending"]),(0,0,2))
         self.assertEqual(len(list(self.tech.glob("bia-pc-import-*.zip"))),1)
+
+    def test_android_original_appearing_between_scan_and_reservation_is_reused(self):
+        source = epub(self.base / "Book.epub", "Title", "Author", "one")
+        raw = source.read_bytes()
+        peer = self.root / source.name
+        def peer_arrives(*args):
+            peer.write_bytes(raw)
+            return None
+        with patch("pc_importer.find_original", side_effect=peer_arrives):
+            result, copied = ensure_original(self.root, source, sha(raw), len(raw), lambda: False)
+        self.assertEqual(result, peer)
+        self.assertFalse(copied)
+        self.assertEqual(list(self.root.glob("*.epub")), [peer])
 
     def test_registered_original_and_deleted_book_are_not_republished(self):
         source=epub(self.base/"Book.epub","One","Author","one")

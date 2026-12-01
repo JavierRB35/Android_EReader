@@ -183,11 +183,35 @@ class SharedLibraryJourneyTest {
             assertEquals("", peer.localPath)
             assertEquals("Argumento PC", b.synopsisDao().byBook(peer.id)?.text)
             assertTrue(b.refsDao().tagNamesForBook(peer.id).contains("Historia"))
-            val retry = SharedLibrary.migrateZipStore(store, b, "b".repeat(32), content, strictExternal = true)
+            // A stale PC package must not reintroduce removed tags or change
+            // an existing synopsis, reading position or successful IA marker.
+            b.synopsisDao().save(BookSynopsisEntity(peer.id, "Argumento editado", "gemini", 100L, true))
+            b.readingDao().savePosition(ReadingPositionEntity(peer.id, "chapter:3", .3f, 100L))
+            val classified = BookClassificationEntity(peer.id, BookClassificationEntity.STATUS_CLASSIFIED,
+                BookClassificationEntity.BASIS_AI, "gemini", 100L)
+            b.classificationDao().save(classified)
+            val staleTag = TagEntity("late-pc-tag", "Etiqueta PC tardía")
+            val stale = content.copy(json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot.copy(
+                    tags = listOf(staleTag), bookTags = listOf(BookTagCrossRef(book.id, staleTag.id))),
+                    "WindowsImporter-1", 200L), setOf(hash)))
+            val retry = SharedLibrary.migrateZipStore(store, b, "b".repeat(32), stale, strictExternal = true)
             assertTrue(retry.errors.toString(), retry.errors.isEmpty())
             assertEquals(2, b.backupDao().booksAll().size)
+            assertFalse(b.refsDao().tagNamesForBook(peer.id).contains(staleTag.name))
+            assertEquals("Argumento editado", b.synopsisDao().byBook(peer.id)?.text)
+            assertEquals("chapter:3", b.readingDao().position(peer.id)?.locator)
+            assertEquals(classified, b.classificationDao().byBook(peer.id))
             assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
             assertEquals(2, cloud.listFiles()!!.count { it.extension == "epub" })
+            // The PC may have been offline through a permanent deletion.
+            // A late verified original must not resurrect the deleted hash.
+            assertNotNull(BookDeletion.remove(b, peer.id))
+            assertTrue(SharedLibrary.syncStore(store, b, "b".repeat(32)).errors.isEmpty())
+            val late = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+            assertTrue(late.errors.toString(), late.errors.isEmpty())
+            assertNull(a.bookDao().findByHash(hash))
+            assertTrue(a.backupDao().deletedBooksAll().any { it.contentHash == hash })
             // Restrict the handoff contract: no backup/reading state from a PC.
             val modified = content.copy(json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
                 com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot.copy(positions =

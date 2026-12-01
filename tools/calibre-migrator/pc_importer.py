@@ -216,7 +216,15 @@ def ensure_original(root, source, digest, size, cancelled):
     desired = Path(safe_filename(source, digest))
     for index in range(1, 10001):
         name = desired.name if index == 1 else desired.stem + " (" + str(index) + ")" + desired.suffix
-        if any(p.name.casefold() == name.casefold() for p in root.iterdir()):
+        # Recheck the exact bytes when a peer appeared between the first
+        # scan and choosing a name. Do not suffix a newly visible duplicate.
+        collisions = [p for p in root.iterdir() if p.name.casefold() == name.casefold()]
+        if collisions:
+            for candidate in collisions:
+                if (not is_link(candidate) and candidate.is_file()
+                        and candidate.stat().st_size == size
+                        and digest_file(candidate, size, cancelled) == (digest, size)):
+                    return candidate, False
             continue
         try:
             return publish_new(root, name, source, digest, size, cancelled), True

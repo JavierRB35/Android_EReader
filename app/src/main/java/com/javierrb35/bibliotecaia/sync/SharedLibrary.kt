@@ -870,8 +870,19 @@ object SharedLibrary {
                 catch (_: Exception) { /* una portada no bloquea la migración */ }
             }
         }
+        // A PC handoff is an addition, not a metadata edit. A peer may have
+        // imported and edited the same hash while the PC was offline, or this
+        // descriptor may be replayed after its first successful publication.
+        // Verify/repair the original receipt above, but never restore PC tags,
+        // titles, synopsis or defaults onto a book already in the catalogue.
+        val additions = if (strictExternal) {
+            val existing = db.backupDao().booksAll().associate { it.contentHash to Long.MAX_VALUE }
+            val fresh = manager.withoutDeletedBooks(snapshot, existing)
+            val usedTags = fresh.bookTags.map { it.tagId }.toSet()
+            fresh.copy(tags = fresh.tags.filter { it.id in usedTags })
+        } else snapshot
         // No availableOriginals paths: all ZIP originals remain in Drive.
-        manager.restoreJson(if (strictExternal) BackupCodec.toJson(snapshot, BuildConfig.VERSION_NAME, 0)
+        manager.restoreJson(if (strictExternal) BackupCodec.toJson(additions, BuildConfig.VERSION_NAME, 0)
             else content.json, synchronize = true)
         onProgress("Publicando y verificando el catálogo compartido…")
         publish(owner, store, db, known.values.flatten())
