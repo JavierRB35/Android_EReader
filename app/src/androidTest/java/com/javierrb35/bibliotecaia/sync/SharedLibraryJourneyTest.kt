@@ -98,6 +98,28 @@ class SharedLibraryJourneyTest {
             val stage = File(root, "stage").apply { mkdirs() }
             val item = SharedDocumentStore.Item(name, Uri.fromFile(handoff), handoff.length())
             val content = SharedPcImports.read(store, item, stage)
+            // Cloud DocumentsProvider may omit COLUMN_SIZE although the
+            // immutable handoff is fully available. Exact hash remains required.
+            val noSize = File(root, "no-size").apply { mkdirs() }
+            val unknown = SharedPcImports.read(store, item.copy(size = -1L), noSize)
+            assertEquals(content.json, unknown.json)
+            val bad = File(root, "bad-size").apply { mkdirs() }
+            try {
+                SharedPcImports.read(store, item.copy(size = item.size + 1), bad)
+                fail("A wrong advertised size must not be accepted")
+            } catch (_: IllegalArgumentException) { }
+            val corrupt = File(root, "corrupt-handoff").apply { writeBytes(payload.copyOf().also {
+                it[0] = (it[0].toInt() xor 1).toByte()
+            }) }
+            val corruptStage = File(root, "corrupt-stage").apply { mkdirs() }
+            try {
+                SharedPcImports.read(store, item.copy(uri = Uri.fromFile(corrupt), size = -1L), corruptStage)
+                fail("An unknown-size corrupt handoff must not be accepted")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(SharedPcImports.matchesVerifiedSize(-1L, item.size))
+            assertFalse(SharedPcImports.matchesVerifiedSize(item.size + 1, item.size))
+            assertFalse(SharedPcImports.matchesVerifiedSize(-1L, 0L))
+            assertFalse(SharedPcImports.matchesVerifiedSize(-1L, SharedPcImports.MAX_BYTES + 1))
             assertEquals(setOf(hash), content.missingHashes)
             assertEquals("a".repeat(32), SharedPcImports.catalogOwner(content))
             assertTrue(SharedPcImports.shouldEnqueue(content, "a".repeat(32)))

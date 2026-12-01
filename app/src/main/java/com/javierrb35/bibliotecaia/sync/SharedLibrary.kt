@@ -946,7 +946,7 @@ object SharedLibrary {
                     prefs(context).edit().putStringSet("hashes", verified)
                         .putStringSet("catalogue_hashes", result.hashes)
                         .putLong("last_publication", System.currentTimeMillis())
-                        .putString("status", "Importación Windows integrada en la biblioteca compartida.")
+                        .putString("status", "Catálogo sincronizado: ${result.hashes.size} originales listados; importación Windows integrada.")
                         .apply()
                     rememberCovers(tree, source.list())
                     changes.value += 1

@@ -1,0 +1,1 @@
+- Mejorada la detección de importaciones Windows al abrir Biblioteca completa y la lectura segura de envíos cuyo tamaño aún no informa Drive.
