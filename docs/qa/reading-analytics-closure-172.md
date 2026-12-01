@@ -85,3 +85,10 @@ Al publicar, desactivar el agente aunque quede aceptación física. Mantener #17
 ## 01/12 — C02: fallo reproducido y corrección pendiente de CI
 
 - b2de6c98: solapamiento detectado por prueba real MOBI en API34/API36. Ajuste conservador del reloj UTC y del límite de intervalos de la sesión, con tres pruebas deterministas. C02 permanece abierto hasta acreditar corrección instrumental y requisitos restantes. Próximo paso: verificar HEAD y resultados de las pruebas, corregir cualquier fallo causalmente; no iniciar C03.
+
+## C04 — verificación de reemplazo y migración multipágina
+
+- 5c1fa6cd: regresión general 46635608921/job 142601164389 completada 165/165, quality y otros cuatro workflows SUCCESS; interacción API34 pendiente al consultar. La suite incluye la restauración multipágina y rollback tardío. No confundir emulador con Drive real.
+- Añadida prueba instrumental de reemplazo de ZIP por ContentResolver con FileProvider restringido existente (sin cambios de permisos): preservación del ZIP anterior ante colisión tardía, historial local, historial de bloques e inline legado, dos reemplazos idempotentes, recuperación en Room nueva y bytes del original. Ampliada la migración existente a bloques reales, dos Room y reintentos, sin instalación local adicional. Pendiente CI del nuevo HEAD; C04 sigue abierto.
+- Límites de seguridad vigentes: bloques hasta 4096 eventos/4 MiB; manifiesto/JSON hasta 16 MiB, máximo 10.000 libros, 512 MiB por original y 4 GiB de originales; historial inline legado hasta 500.000 eventos y 6 MiB empaquetados. El historial particionado se reproduce por páginas de 256 y no se trunca silenciosamente. La capacidad efectiva depende del tamaño del manifiesto y del espacio de almacenamiento temporal. No afirmar capacidad física ilimitada.
+- SIGUIENTE: acreditar ambas pruebas instrumentales, cerrar C04 con resultados exactos y pasar a C05. No publicar parcial.

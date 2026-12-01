@@ -45,6 +45,14 @@ C04 — 01/12/2026: HEAD 86e12187, quality 46623056083: 333 tests, 1 failed, 1 s
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+
+## C04 — verificación de reemplazo y migración multipágina
+
+- 5c1fa6cd: regresión general 46635608921/job 142601164389 completada 165/165, quality y otros cuatro workflows SUCCESS; interacción API34 pendiente al consultar. La suite incluye la restauración multipágina y rollback tardío. No confundir emulador con Drive real.
+- Añadida prueba instrumental de reemplazo de ZIP por ContentResolver con FileProvider restringido existente (sin cambios de permisos): preservación del ZIP anterior ante colisión tardía, historial local, historial de bloques e inline legado, dos reemplazos idempotentes, recuperación en Room nueva y bytes del original. Ampliada la migración existente a bloques reales, dos Room y reintentos, sin instalación local adicional. Pendiente CI del nuevo HEAD; C04 sigue abierto.
+- Límites de seguridad vigentes: bloques hasta 4096 eventos/4 MiB; manifiesto/JSON hasta 16 MiB, máximo 10.000 libros, 512 MiB por original y 4 GiB de originales; historial inline legado hasta 500.000 eventos y 6 MiB empaquetados. El historial particionado se reproduce por páginas de 256 y no se trunca silenciosamente. La capacidad efectiva depende del tamaño del manifiesto y del espacio de almacenamiento temporal. No afirmar capacidad física ilimitada.
+- SIGUIENTE: acreditar ambas pruebas instrumentales, cerrar C04 con resultados exactos y pasar a C05. No publicar parcial.
+
 ## #172 — C02 validación y prueba de modalidades (01/12/2026)
 - HEAD cb6f7a55: quality 46523122823, editor 46523122811, render 46523122864, startup 46523122851 y regresión 46523122835 SUCCESS. Regresión general 161/161, Android16 7/7 (job 142216940836); no se reprodujeron fallos anteriores de modal/diccionario en suite general. Journeys 46523122810 falló antes de instrumentación por JUnit/Hamcrest no resolubles en Maven Central; no es una aserción funcional ni duplicidad demostrada. Job API34 142216941372 cancelado tras 6/23 sin fallos informados. No afirmar causa del bloqueo sin evidencia.
 - Prueba nueva en el recorrido MOBI existente: `realEditorAndHorizontalGesturePersistSeparateActivityWithoutPassiveDialogTime`. Usa lector real con SHA-256, editor real, ventana/foco, entrada de texto, gesto horizontal por Instrumentation y comprobación Room de ANNOTATION/NAVIGATION, ausencia de actividad en diálogo pasivo, no solapamiento, avance nulo y nota preservada. Se añade al mismo gate journeys/regresión sin servicios ni cambios de infraestructura. Pendiente ejecución.

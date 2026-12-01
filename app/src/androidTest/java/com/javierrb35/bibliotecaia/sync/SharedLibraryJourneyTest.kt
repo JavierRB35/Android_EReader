@@ -506,10 +506,32 @@ class SharedLibraryJourneyTest {
             originals.forEach { source.bookDao().insert(it) }
             val first = originals.first()
             source.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 10L))
-            val json = com.javierrb35.bibliotecaia.backup.BackupManager(source, "test").exportJson()
-            val zip = java.io.ByteArrayOutputStream()
-            com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.write(zip, json, originals)
-            val content = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.read(zip.toByteArray().inputStream(), stage)
+            val count = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.MAX_ROWS + 3
+            val rows = (0 until count).map { n ->
+                ReadingActivityEntity("zip-event-" + n.toString().padStart(6, '0'), "s",
+                    first.contentHash, "device-a", 1000L + n * 1000L, 2000L + n * 1000L,
+                    "UTC", "VISUAL_ESTIMATED")
+            }
+            val localEvent = rows.first().copy(id = "local-before-zip", deviceKey = "device-b")
+            source.readingActivityDao().record(rows)
+            a.readingActivityDao().record(listOf(localEvent))
+            val expectedHistory = (rows + localEvent).toSet()
+            val json = com.javierrb35.bibliotecaia.backup.BackupManager(source, "test")
+                .exportJson(includeReadingActivity = false)
+            val zip = File(root, "migration.zip")
+            val blocks = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive
+                .stageHistory(File(root, "history-export")) { after, limit ->
+                    source.readingActivityDao().pageAfter(after, limit)
+                }
+            zip.outputStream().use {
+                com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.writeStaged(it, json, originals, blocks)
+            }
+            val content = zip.inputStream().use {
+                com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.readStaged(it, stage)
+            }
+            assertTrue(content.readingActivity.isEmpty())
+            assertTrue(content.stagedHistory.size >= 2)
+            assertEquals(count, content.stagedHistory.sumOf { it.count })
             val local = File(files, "books/${first.id}/${first.fileName}").apply {
                 parentFile!!.mkdirs()
                 writeBytes(File(first.localPath).readBytes())
@@ -517,6 +539,7 @@ class SharedLibraryJourneyTest {
             a.bookDao().insert(first.copy(localPath = local.absolutePath))
             val result = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, files)
             assertTrue(result.errors.toString(), result.errors.isEmpty())
+            assertEquals(expectedHistory, a.readingActivityDao().all().toSet())
             assertEquals(15, result.hashes.size)
             assertEquals(15, a.bookDao().count())
             assertEquals(1, a.backupDao().booksAll().count { it.localPath.isNotBlank() })
@@ -547,6 +570,10 @@ class SharedLibraryJourneyTest {
             assertEquals(result.hashes, remote.hashes)
             assertTrue(b.backupDao().booksAll().all { it.localPath.isBlank() })
             assertEquals("chapter:2", b.readingDao().position(first.id)?.locator)
+            val recovered = SharedLibrary.syncStore(store, b, "b".repeat(32))
+            assertTrue(recovered.errors.toString(), recovered.errors.isEmpty())
+            assertEquals(expectedHistory, b.readingActivityDao().all().toSet())
+            assertEquals(expectedHistory, a.readingActivityDao().all().toSet())
         } finally { source.close(); a.close(); b.close(); root.deleteRecursively() }
     }
 
