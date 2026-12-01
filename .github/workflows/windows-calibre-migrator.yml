@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify migration contracts
-        run: python -m unittest -v test_migrator
+        run: python -m unittest -v test_migrator test_pc_importer
       - name: Build portable Windows executable
         run: |
           python -m pip install pyinstaller==6.12.0
@@ -39,6 +39,22 @@ jobs:
           $exe = (Resolve-Path dist/BibliotecaAI-Migrador-Calibre.exe).Path
           $process = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Packaged migration self-test failed: $($process.ExitCode)" }
+      - name: Build and verify Windows PC importer
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name BibliotecaAI-Importador pc_app.py
+          $exe = (Resolve-Path dist/BibliotecaAI-Importador.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Packaged PC importer self-test failed: $($process.ExitCode)" }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  BibliotecaAI-Importador.exe" | Set-Content -Encoding ascii dist/BibliotecaAI-Importador.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BibliotecaAI-Importador-Windows
+          path: |
+            tools/calibre-migrator/dist/BibliotecaAI-Importador.exe
+            tools/calibre-migrator/dist/BibliotecaAI-Importador.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: BibliotecaAI-Migrador-Calibre-Windows
