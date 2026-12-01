@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #172 — C02 validación y prueba de modalidades (01/12/2026)
+- HEAD cb6f7a55: quality 46523122823, editor 46523122811, render 46523122864, startup 46523122851 y regresión 46523122835 SUCCESS. Regresión general 161/161, Android16 7/7 (job 142216940836); no se reprodujeron fallos anteriores de modal/diccionario en suite general. Journeys 46523122810 falló antes de instrumentación por JUnit/Hamcrest no resolubles en Maven Central; no es una aserción funcional ni duplicidad demostrada. Job API34 142216941372 cancelado tras 6/23 sin fallos informados. No afirmar causa del bloqueo sin evidencia.
+- Prueba nueva en el recorrido MOBI existente: `realEditorAndHorizontalGesturePersistSeparateActivityWithoutPassiveDialogTime`. Usa lector real con SHA-256, editor real, ventana/foco, entrada de texto, gesto horizontal por Instrumentation y comprobación Room de ANNOTATION/NAVIGATION, ausencia de actividad en diálogo pasivo, no solapamiento, avance nulo y nota preservada. Se añade al mismo gate journeys/regresión sin servicios ni cambios de infraestructura. Pendiente ejecución.
+- SIGUIENTE EJECUCIÓN: C02, verificar HEAD exacto y resultado de la nueva prueba; corregir causa de cualquier fallo, acreditar EPUB nativo/Readium y MOBI, foco/pausa, tiempo efectivo y modalidades. No reintentar gates antiguos al existir HEAD nuevo; no iniciar C03 hasta cierre C02. C01 permanece cerrado; sin APK parcial.
+
 ## #172 — C01 cerrado (30/11/2026)
 - HEAD probado ae1735b5776354e8f885b7da79664801a38f0005: quality 46475537420 SUCCESS; artefacto KSP 15404928182, schema 9 versionado 9bbfccbe578422f4d86e2bcb28933ca84437ddd3, blob exacto 8938379945603513d9e7c98aeea144bd3592fc6c. Inventario actualizado dceb861dea83f7a22019141940a7feddb501c36c.
 - Run 46475537413: Room 11/11, BackupRestore 7/7, CompleteBackupRestore 2/2; suite global 160/161, único fallo AutomaticDictionaryGestureDeviceTest (coordinar #175). No publicar ni fusionar. Aceptación física pendiente.

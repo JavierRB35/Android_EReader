@@ -18,7 +18,7 @@ Orden del propietario del 30/11/2026. Este documento es el único inventario ope
 | ID | AN | Estado inicial | Trabajo de cierre y criterio verificable | Pruebas focalizadas / evidencia |
 |---|---|---|---|---|
 | C01 | AN-002, 007 | CERRADO — ae1735b5 + 9bbfccbe | Migración v7→8→9 y v8 oficial→9; preservar estados #179, favoritos, catálogo, posición, notas y eventos; schema 9 auténtico generado por KSP versionado; replay por lotes atómico y colisiones. | ReadingActivityStorageDeviceTest, BackupRestoreInstrumentedTest, schema KSP y quality. |
-| C02 | AN-007, 002 | Parcial | Captura EPUB nativo/original y MOBI: primer plano, pantalla/pausas, rotación, cierre, reloj/DST, escucha y actividad visual adaptativa; acreditar captura diferenciada de navegación/anotación sin contabilizar espera o generar avance ficticio; corrección manual conserva original. | ReadingCaptureSessionTest, AdaptiveReadingEstimateTest, ReadingAdvanceTrackerTest, ReadiumReadingViewportDeviceTest, recorridos EPUB/MOBI, ReadingCorrectionTest. |
+| C02 | AN-007, 002 | EN CURSO — prueba instrumental nueva | Captura EPUB nativo/original y MOBI: primer plano, pantalla/pausas, rotación, cierre, reloj/DST, escucha y actividad visual adaptativa; acreditar captura diferenciada de navegación/anotación sin contabilizar espera o generar avance ficticio; corrección manual conserva original. | ReadingCaptureSessionTest, AdaptiveReadingEstimateTest, ReadingAdvanceTrackerTest, ReadiumReadingViewportDeviceTest, recorridos EPUB/MOBI, ReadingCorrectionTest. |
 | C03 | AN-002, 007 | Parcial | Reconciliar offline A/B y restauración en tercera instalación, bloques inmutables verificados, idempotencia, conflicto/corrupción y datos al retirar copia; caché e índice acotados, sin archivo por evento ni duplicar tiempos de dispositivos. Acreditar escala del recorrido de sincronización, no solo el agregado. | ReadingHistoryBlocksTest/CodecTest, SharedLibraryJourneyTest, índice SQLite y replay por lotes. |
 | C04 | AN-002, 012 | Parcial | ZIP único existente: exportar, reemplazar y restaurar historial por páginas/bloques sin cargar todos los eventos; conservar originales, datos y revisiones anteriores, lectura de v1/v2, integridad, rollback ante conflicto y ausencia de bloques. Sin truncamiento ni pérdida por escala; documentar límites efectivos y verificar camino completo. | ReadingHistoryZipTest, CompleteBackupRestoreInstrumentedTest; volumen sintético multipágina, error tardío y recuperación. |
 | C05 | AN-003 | Implementado por verificar | Hora local/DST, día/semana/mes/trimestre/semestre/año/histórico/personalizado, filtros cruzados de dimensiones, comparación equivalente, medias móviles y estacionalidad; desconocido no equivale a cero. | ReadingDashboardViewTest, ReadingDimensionsTest, ReadingHourFilterTest, ReadingPatternsTest, ReadingAggregateTest. |
@@ -35,9 +35,14 @@ Orden del propietario del 30/11/2026. Este documento es el único inventario ope
 - HEAD ae1735b5776354e8f885b7da79664801a38f0005: quality 46475537420 SUCCESS, KSP debug/release. Artefacto 15404928182, schema 9 identityHash 6641f9e42f76ae89b79406be89de7f4b, SHA-256 bfb7ff1fabab033bd01fcb7cea73269fa87b4c7a4e01d6296e469cbcc6c68b46. Versionado en 9bbfccbe578422f4d86e2bcb28933ca84437ddd3; blob idéntico al artefacto 8938379945603513d9e7c98aeea144bd3592fc6c. Las 14 entidades v8 permanecen idénticas.
 - Artefacto instrumental 15405288019 (run 46475537413): ReadingActivityStorageDeviceTest 11/11, BackupRestoreInstrumentedTest 7/7, CompleteBackupRestoreInstrumentedTest 2/2; migraciones v7/v8, reapertura, colisiones y rollback multipágina acreditados. Suite global 160/161, único fallo AutomaticDictionaryGestureDeviceTest; coordinar #175, no atribuir a C01 ni declarar gate global verde. Revalidar candidato final.
 
+## Evidencia parcial C02 — 01/12/2026
+
+- cb6f7a55: regresión general 161/161 (46523122835), Android 16 notas 7/7 (142216940836), quality/startup/editor/render verdes. Journeys 46523122810 falló por dependencias JUnit/Hamcrest no resueltas; API34 142216941372 cancelado tras 6/23. No atribuir fallos de infraestructura al código sin evidencia. No cerrar aún.
+- Añadida prueba instrumental real MOBI de editor pasivo/activo y gesto horizontal con verificación Room. Pendiente CI exacta.
+
 ## Relevo vigente
 
-SIGUIENTE EJECUCIÓN: C02, revisar captura diferenciada navegación/anotación y evidencia de EPUB/MOBI, completar defectos demostrados. No modificar rama ajena. Verificar CI nuevo HEAD y coordinar fallo de diccionario con #175.
+SIGUIENTE EJECUCIÓN: C02, acreditar prueba instrumental y gates pertinentes; revisar cobertura EPUB nativo/original y pausas, corregir fallo demostrado. C03 únicamente tras cierre acreditado C02. No crear ramas ni duplicar ejecuciones.
 
 ## Relevo inicial (histórico)
 
