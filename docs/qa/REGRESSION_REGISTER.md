@@ -267,3 +267,8 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C04: pagedExportStagesOnlyBoundedBlocksAndPreservesAllEvents (8195 eventos, tres bloques y corrupción de temporal). Exportación completa usa páginas Room y staging; lectura/restauración acotadas aún pendientes. CI pendiente. C03 cerrado con regresión 164/164.
 
 - #172 C04: 55c9b411 7/7 verde, global 164/164. Staging de ZIP y replay transaccional paginado con nueva prueba stagedHistoryRestoresMultipageAndRollsBackOnLateCollision. Pendiente CI, no declarar C04 cerrado.
+
+## #172 — C04/C05 (01/12/2026)
+
+- C04: 2571bd5e, siete workflows verdes, XML regresión 166/166 y tres pruebas instrumentales de restauración/reemplazo/migración confirmadas; quality ZIP/codec/bloques 11/11. Drive físico pendiente.
+- C05: pruebas permanentes allCalendarPeriodsAndCustomComparisonRespectLocalBoundaries y seasonalMonthProfileKeepsCoverageAcrossYearsAndExcludesUnobservedMonths. Pendiente CI del nuevo HEAD; no sustituir desconocido por cero ni extrapolar estacionalidad de cobertura insuficiente.

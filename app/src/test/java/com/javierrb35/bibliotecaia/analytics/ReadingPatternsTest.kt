@@ -45,6 +45,26 @@ class ReadingPatternsTest {
         assertEquals(1350L, quarter.averageMs)
     }
 
+    @Test fun seasonalMonthProfileKeepsCoverageAcrossYearsAndExcludesUnobservedMonths() {
+        val start = LocalDate.of(2025, 1, 1)
+        val end = LocalDate.of(2027, 1, 1)
+        val days = mapOf(
+            start.minusDays(1) to 9999L,
+            start to 100L,
+            start.plusDays(1) to 300L,
+            LocalDate.of(2026, 1, 3) to 500L,
+            LocalDate.of(2025, 7, 1) to 200L,
+            LocalDate.of(2026, 7, 1) to 0L,
+            end to 9999L
+        )
+        val profile = ReadingPatterns.calculate(days, ReadingDashboardFacts.Window(start, end))
+        assertEquals(setOf(1, 7), profile.months.keys)
+        assertEquals(ReadingPatterns.Month(900L, 3), profile.months[1])
+        assertEquals(ReadingPatterns.Month(200L, 1), profile.months[7])
+        assertFalse(profile.months.containsKey(2))
+        assertEquals(275L, profile.averageActiveDayMs)
+    }
+
     @Test fun repeatedHourDoesNotLoseOrDoubleCountRealTime() {
         val zone = ZoneId.of("Europe/Madrid")
         val start = Instant.parse("2026-10-25T00:00:00Z").toEpochMilli()

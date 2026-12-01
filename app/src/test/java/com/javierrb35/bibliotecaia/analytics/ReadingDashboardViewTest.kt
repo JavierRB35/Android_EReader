@@ -19,6 +19,41 @@ class ReadingDashboardViewTest {
             java.time.temporal.ChronoUnit.DAYS.between(quarter.previous().from, quarter.previous().until))
         assertEquals(today.minusDays(6), ReadingDashboardView.window(ReadingDashboardView.Period.WEEK, today, null, zone).from)
     }
+    @Test fun allCalendarPeriodsAndCustomComparisonRespectLocalBoundaries() {
+        val date = LocalDate.of(2028, 8, 31)
+        val earliest = LocalDate.of(2024, 2, 29)
+        val earliestMs = earliest.atStartOfDay(zone).toInstant().toEpochMilli()
+        val expected = mapOf(
+            ReadingDashboardView.Period.DAY to date,
+            ReadingDashboardView.Period.WEEK to date.minusDays(6),
+            ReadingDashboardView.Period.MONTH to LocalDate.of(2028, 8, 1),
+            ReadingDashboardView.Period.QUARTER to LocalDate.of(2028, 7, 1),
+            ReadingDashboardView.Period.HALF to LocalDate.of(2028, 7, 1),
+            ReadingDashboardView.Period.YEAR to LocalDate.of(2028, 1, 1),
+            ReadingDashboardView.Period.HISTORY to earliest
+        )
+        for ((period, from) in expected) {
+            val window = ReadingDashboardView.window(period, date, earliestMs, zone)
+            assertEquals(period.name, from, window.from)
+            assertEquals(period.name, date.plusDays(1), window.until)
+            val previous = window.previous()
+            assertEquals(window.from, previous.until)
+            assertEquals(java.time.temporal.ChronoUnit.DAYS.between(window.from, window.until),
+                java.time.temporal.ChronoUnit.DAYS.between(previous.from, previous.until))
+        }
+        assertEquals(date, ReadingDashboardView.window(ReadingDashboardView.Period.HISTORY,
+            date, null, zone).from)
+        val firstHalf = LocalDate.of(2028, 2, 29)
+        assertEquals(LocalDate.of(2028, 1, 1), ReadingDashboardView.window(
+            ReadingDashboardView.Period.HALF, firstHalf, null, zone).from)
+        val custom = ReadingDashboardFacts.Window(LocalDate.of(2028, 2, 28), LocalDate.of(2028, 3, 2))
+        assertEquals(ReadingDashboardFacts.Window(LocalDate.of(2028, 2, 25), LocalDate.of(2028, 2, 28)),
+            custom.previous())
+        val empty = ReadingDashboardFacts.calculate(emptyList(), custom, zone)
+        assertFalse(empty.observed)
+        assertTrue(ReadingDashboardView.buckets(custom, empty).all { it.observedMs == null })
+    }
+
     @Test fun crossedFiltersAndExportScopeDoNotIncludeUnselectedRows() {
         fun event(id: String, book: String, mode: String, offset: Long) =
             ReadingActivityEntity(id, id, book.repeat(64), id, start + offset, start + offset + 2000, zone.id, mode)
