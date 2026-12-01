@@ -5,6 +5,7 @@ import com.javierrb35.bibliotecaia.backup.CompleteBackupArchive
 import com.javierrb35.bibliotecaia.data.BookFormat
 import com.javierrb35.bibliotecaia.data.ReadingStatus
 import java.io.File
+import org.json.JSONObject
 
 /**
  * Windows transfers normal originals first. The small immutable ZIP contains
@@ -45,7 +46,24 @@ internal object SharedPcImports {
         return retire()
     }
 
+    /** An immutable recipient prevents competing PC automatic IA jobs. Legacy
+     * experimental handoffs without a recipient still import, without IA. */
+    fun catalogOwner(content: CompleteBackupArchive.Contents): String? {
+        val manifest = JSONObject(content.json).getJSONObject("manifest")
+        if (!manifest.has("pcCatalogOwner")) return null
+        val owner = manifest.getString("pcCatalogOwner")
+        require(owner.matches(Regex("[a-f0-9]{32}"))) { "Dispositivo de catalogación no válido." }
+        return owner
+    }
+
+    fun shouldEnqueue(content: CompleteBackupArchive.Contents, deviceId: String): Boolean =
+        catalogOwner(content) == deviceId
+
+    fun mayRetire(content: CompleteBackupArchive.Contents, deviceId: String): Boolean =
+        catalogOwner(content).let { it == null || it == deviceId }
+
     fun validate(content: CompleteBackupArchive.Contents) {
+        catalogOwner(content)
         val snapshot = BackupCodec.fromJson(content.json)
         val books = snapshot.books
         require(books.size in 1..MAX_BOOKS &&

@@ -47,7 +47,7 @@ class App(tk.Tk):
         self.entry.grid(row=0,column=0,sticky="ew")
         self.dest_btn = ttk.Button(dest,text="Examinar…",command=self.pick_destination)
         self.dest_btn.grid(row=0,column=1,padx=(8,0))
-        ttk.Label(frame,text="Los originales se conservan. Android verifica e incorpora automáticamente el catálogo en su siguiente sincronización. No se modifican notas ni posiciones. Se requiere una versión Android compatible con el importador.",wraplength=690).grid(row=5,column=0,sticky="w",pady=12)
+        ttk.Label(frame,text="Los originales se conservan. Android incorpora los libros al sincronizar. La IA automática se asigna al dispositivo con el estado compartido más reciente; mantenlo conectado. No se modifican notas ni posiciones. Se requiere una versión Android compatible con el importador.",wraplength=690).grid(row=5,column=0,sticky="w",pady=12)
         buttons = ttk.Frame(frame)
         buttons.grid(row=6,column=0,sticky="ew")
         self.go = ttk.Button(buttons,text="Importar libros",command=self.start)

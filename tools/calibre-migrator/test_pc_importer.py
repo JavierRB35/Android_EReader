@@ -14,13 +14,13 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def write_state(root, books=(), receipts=(), deleted=(), seq=1):
+def write_state(root, books=(), receipts=(), deleted=(), seq=1, owner='a'*32):
     tech = root / "_Sincronizacion"
     tech.mkdir(exist_ok=True)
     snap = {"manifest":{"app":"biblioteca-ia","formatVersion":2},
             "books":list(books),"deletedBooks":[{"hash":h,"deletedAt":1} for h in deleted]}
     raw = json.dumps({"version":2,"snapshot":json.dumps(snap),"originals":list(receipts)}).encode()
-    file = tech / f"bia-state-{'a'*32}-{seq}-{sha(raw)}-{uuid.uuid4()}.json"
+    file = tech / f"bia-state-{owner}-{seq}-{sha(raw)}-{uuid.uuid4()}.json"
     file.write_bytes(raw)
     return file
 
@@ -65,6 +65,7 @@ class PcImporterTest(unittest.TestCase):
         self.assertEqual({b["title"] for b in manifest["books"]},{"Título A","Título B"})
         self.assertEqual({b["authors"] for b in manifest["books"]},{"Autor A","Autor B"})
         self.assertEqual(set(manifest["manifest"]["missingOriginals"]),{sha(first.read_bytes()),sha(second.read_bytes())})
+        self.assertEqual(manifest["manifest"]["pcCatalogOwner"], "a"*32)
         self.assertEqual(manifest["annotations"],[])
         self.assertEqual(manifest["readingPositions"],[])
         self.assertEqual(manifest["tags"][0]["name"],"Historia")
@@ -85,6 +86,21 @@ class PcImporterTest(unittest.TestCase):
         self.assertEqual(result, peer)
         self.assertFalse(copied)
         self.assertEqual(list(self.root.glob("*.epub")), [peer])
+
+    def test_catalogue_owner_is_frozen_in_handoff(self):
+        import os
+        latest = write_state(self.root, owner="b"*32)
+        os.utime(self.state, (100, 100))
+        os.utime(latest, (200, 200))
+        source = epub(self.base / "Book.epub", "Title", "Author", "one")
+        result = import_selection([source], self.root)
+        with zipfile.ZipFile(self.tech / result["packages"][0]) as z:
+            snapshot = json.loads(z.read("biblioteca.json"))
+        self.assertEqual(snapshot["manifest"]["pcCatalogOwner"], "b"*32)
+        os.utime(self.state, (300, 300))
+        again = import_selection([source], self.root)
+        self.assertEqual(again["pending"], 1)
+        self.assertEqual(len(list(self.tech.glob("bia-pc-import-*.zip"))), 1)
 
     def test_registered_original_and_deleted_book_are_not_republished(self):
         source=epub(self.base/"Book.epub","One","Author","one")

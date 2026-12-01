@@ -907,10 +907,21 @@ object SharedLibrary {
             if (!namedFolderMode(context) || !hasAccess(context)) return@withLock false
             val tree = uri(context) ?: return@withLock false
             store(context).use { source ->
-                val packages = source.pcImports().sortedBy { it.name }
+                val allPackages = source.pcImports().sortedBy { it.name }
+                val owner = ReadingPositionSafSync.deviceId(context)
+                val seenKey = "pc_import_adopted:" + tree.toString()
+                val savedSeen = prefs(context).getStringSet(seenKey, emptySet()).orEmpty().toSet()
+                val seen = savedSeen.intersect(allPackages.map { it.name }.toSet()).toMutableSet()
+                fun saveSeen() {
+                    check(prefs(context).edit().putStringSet(seenKey, seen.toSet()).commit()) {
+                        "No se pudo guardar la incorporación del envío."
+                    }
+                }
+                if (savedSeen != seen) saveSeen()
+                val packages = allPackages.filterNot { it.name in seen }
                 val queuedKey = "pc_import_queued:" + tree.toString()
                 val saved = prefs(context).getStringSet(queuedKey, emptySet()).orEmpty().toSet()
-                val queued = saved.intersect(packages.map { it.name }.toSet()).toMutableSet()
+                val queued = saved.intersect(allPackages.map { it.name }.toSet()).toMutableSet()
                 fun saveQueued() {
                     check(prefs(context).edit().putStringSet(queuedKey, queued.toSet()).commit()) {
                         "No se pudo guardar el estado de catalogación del envío."
@@ -927,7 +938,7 @@ object SharedLibrary {
                 try {
                     val content = SharedPcImports.read(source, item, stage)
                     val incoming = BackupCodec.fromJson(content.json).books.map { it.contentHash }.toSet()
-                    val result = migrateZipStore(source, db, ReadingPositionSafSync.deviceId(context),
+                    val result = migrateZipStore(source, db, owner,
                         content, context.filesDir, strictExternal = true)
                     require(uri(context) == tree) { "La biblioteca ha cambiado." }
                     require(result.errors.isEmpty()) { result.errors.joinToString(" · ") }
@@ -939,12 +950,19 @@ object SharedLibrary {
                         .apply()
                     rememberCovers(tree, source.list())
                     changes.value += 1
-                    // Enqueue before retirement. If publication succeeded but
-                    // enqueue failed, retry even when the books are now in Room.
-                    // Completed classification rows are never enqueued again.
-                    // SAF cannot provide an exactly-once distributed IA claim.
+                    // Any connected Android can adopt the books. Only the
+                    // immutable recipient may enqueue and retire this request.
+                    // An offline recipient must not block other devices from
+                    // seeing the verified books or repeatedly run their worker.
+                    if (!SharedPcImports.mayRetire(content, owner)) {
+                        seen.add(item.name)
+                        saveSeen()
+                        scheduleCatalogRepair(context)
+                        return@withLock source.pcImports().any { it.name !in seen }
+                    }
                     val retired = SharedPcImports.finish(item.name in queued, enqueue = {
-                        if (com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
+                        if (SharedPcImports.shouldEnqueue(content, owner) &&
+                            com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
                             val ids = db.backupDao().booksAll().filter { book ->
                                 if (book.contentHash !in incoming) false else {
                                     val row = db.classificationDao().byBook(book.id)
@@ -965,7 +983,7 @@ object SharedLibrary {
                         saveQueued()
                     }
                     scheduleCatalogRepair(context)
-                    source.pcImports().isNotEmpty()
+                    source.pcImports().any { it.name !in seen }
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     recordFailure(context, e)

@@ -72,7 +72,8 @@ def read_catalogue(root):
     if not owners:
         raise ValueError("No hay catálogo de BibliotecaAI en la carpeta seleccionada.")
     receipts, deleted, named = {}, set(), False
-    for _, sha, path in owners.values():
+    named_owners = []
+    for owner, (_, sha, path) in owners.items():
         if path.is_symlink() or not path.is_file():
             raise ValueError("Estado de biblioteca no accesible.")
         with path.open("rb") as stream:
@@ -84,6 +85,8 @@ def read_catalogue(root):
         if state["version"] not in (1, 2) or snapshot["manifest"]["app"] != "biblioteca-ia" or snapshot["manifest"]["formatVersion"] != 2:
             raise ValueError("Catálogo de biblioteca no compatible.")
         named = named or state["version"] == 2
+        if state["version"] == 2:
+            named_owners.append((path.stat().st_mtime_ns, owner))
         books = {b["content_hash"]: b["size_bytes"] for b in snapshot["books"]}
         for row in state["originals"]:
             h, name, size = row["hash"], row["name"], row["bytes"]
@@ -92,7 +95,9 @@ def read_catalogue(root):
         deleted.update(row["hash"] for row in snapshot.get("deletedBooks", []))
     if not named:
         raise ValueError("La carpeta no tiene el catálogo de originales legibles.")
-    return root, tech, receipts, deleted
+    # Freeze the recipient in the immutable manifest. A changing Drive view
+    # must not cause two Android devices to claim the same IA request.
+    return root, tech, receipts, deleted, max(named_owners)[1]
 
 
 def is_link(path):
@@ -235,7 +240,7 @@ def ensure_original(root, source, digest, size, cancelled):
     raise ValueError("No se encuentra un nombre libre para el original.")
 
 
-def write_handoff(tech, entries, cancelled):
+def write_handoff(tech, entries, cancelled, catalog_owner):
     """Use BackupCodec v2, but all originals are external and must be
     independently verified by Android. Includes only book metadata and covers.
     """
@@ -253,6 +258,7 @@ def write_handoff(tech, entries, cancelled):
                     covers[digest] = image
         snapshot = build_snapshot(entries, extended, covers)
         snapshot["manifest"]["appVersion"] = "WindowsImporter-1"
+        snapshot["manifest"]["pcCatalogOwner"] = catalog_owner
         snapshot["manifest"]["missingOriginals"] = sorted(b["content_hash"] for b in snapshot["books"])
         raw = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()
         if len(raw) > MAX_JSON:
@@ -274,7 +280,7 @@ def write_handoff(tech, entries, cancelled):
 
 
 def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: False):
-    root, tech, receipts, deleted = read_catalogue(root)
+    root, tech, receipts, deleted, catalog_owner = read_catalogue(root)
     for selected in paths:
         source = Path(selected).resolve()
         if source == root or source.is_relative_to(root) or (source.is_dir() and root.is_relative_to(source)):
@@ -286,7 +292,7 @@ def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: F
               "warnings": warnings, "packages": []}
     def flush():
         if batch:
-            target = write_handoff(tech, batch, cancelled)
+            target = write_handoff(tech, batch, cancelled, catalog_owner)
             report["packages"].append(target.name)
             report["queued"] += len(batch)
             batch.clear()
