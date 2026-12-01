@@ -7,6 +7,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class ReadingDashboardViewTest {
+    @Test fun filterColumnsAdaptToAvailableWidth() {
+        assertEquals(1, ReadingDashboardView.controlColumns(320))
+        assertEquals(1, ReadingDashboardView.controlColumns(599))
+        assertEquals(2, ReadingDashboardView.controlColumns(600))
+        assertEquals(2, ReadingDashboardView.controlColumns(1000))
+    }
+
     private val zone = ZoneId.of("Europe/Madrid")
     private val today = LocalDate.of(2026, 10, 25)
     private val start = today.atStartOfDay(zone).toInstant().toEpochMilli()

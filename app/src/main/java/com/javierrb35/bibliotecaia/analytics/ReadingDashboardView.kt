@@ -8,6 +8,9 @@ import java.time.temporal.ChronoUnit
 
 /** Dashboard uses observed events, never inferred historical zeros. All dates are local, half-open. */
 object ReadingDashboardView {
+    /** Use two equal-width filter columns only where the viewport allows them. */
+    fun controlColumns(widthDp: Int): Int = if (widthDp >= 600) 2 else 1
+
     enum class Period(val title: String) {
         DAY("Hoy"), WEEK("7 días"), MONTH("Mes"), QUARTER("Trimestre"),
         HALF("Semestre"), YEAR("Año"), HISTORY("Histórico"), CUSTOM("Personalizado")

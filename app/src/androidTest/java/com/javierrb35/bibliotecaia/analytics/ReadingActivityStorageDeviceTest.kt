@@ -208,6 +208,40 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
+    @Test fun filteredExportUsesRoomSnapshotAndPreservesOriginalBoundaries(): Unit = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build().withClosed { db ->
+            val zone = java.time.ZoneId.of("UTC")
+            val day = java.time.LocalDate.of(2026, 11, 30)
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val selected = event("selected", start + 3_595_000, start + 3_610_000)
+            val rows = listOf(selected,
+                event("outside-hour", start + 7_200_000, start + 7_210_000),
+                event("other-book", start + 3_600_000, start + 3_610_000).copy(bookHash = "b".repeat(64)),
+                event("other-mode", start + 3_600_000, start + 3_610_000).copy(modality = "LISTENING"),
+                event("prior-day", start - 20_000, start - 10_000))
+            db.readingActivityDao().record(rows)
+            val scope = ReadingDashboardView.Scope(ReadingDashboardFacts.Window(day, day.plusDays(1)),
+                selected.bookHash, ReadingDashboardView.Mode.VISUAL, ReadingDimensions(hours = setOf(1)))
+            val summary = ReadingSummary.load(app, db, emptyList(), scope, zone, null)
+            assertEquals(10_000L, summary.current.totalMs)
+            val json = java.io.StringWriter()
+            assertEquals(1L, ReadingFilteredExport.write(db, scope, zone, json, true))
+            val events = JSONObject(json.toString()).getJSONArray("events")
+            assertEquals(1, events.length())
+            val entry = events.getJSONObject(0)
+            assertEquals(selected.id, entry.getString("id"))
+            assertEquals(selected.startMs, entry.getLong("start_utc_ms"))
+            assertEquals(selected.endMs, entry.getLong("end_utc_ms"))
+            val csv = java.io.StringWriter()
+            assertEquals(1L, ReadingFilteredExport.write(db, scope, zone, csv, false))
+            assertTrue(csv.toString().contains("selected"))
+            assertFalse(csv.toString().contains("other-book"))
+            assertFalse(csv.toString().contains("outside-hour"))
+            assertEquals(rows.toSet(), db.readingActivityDao().all().toSet())
+        }
+    }
+
     @Test fun verifiedHistoryIndexDeduplicatesAcrossBlocksAndRemovesScratch() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = java.io.File(app.cacheDir, "verified-test-" + UUID.randomUUID())

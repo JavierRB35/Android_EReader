@@ -84,7 +84,9 @@ class ReadingDashboardActivity : AppCompatActivity() {
         fun setting(key: String, default: String) = savedInstanceState?.getString(key) ?: prefs.getString(key, default) ?: default
         period = ReadingDashboardView.Period.entries.firstOrNull { it.name == setting("period", "WEEK") } ?: ReadingDashboardView.Period.WEEK
         mode = ReadingDashboardView.Mode.entries.firstOrNull { it.name == setting("mode", "READING") } ?: ReadingDashboardView.Mode.READING
-        book = intent.getStringExtra("book_hash") ?: setting("book", "").ifBlank { null }
+        // The initial book shortcut must not overwrite subsequent user selection on recreation.
+        book = if (savedInstanceState != null) setting("book", "").ifBlank { null }
+            else intent.getStringExtra("book_hash") ?: setting("book", "").ifBlank { null }
         custom = parseWindow(setting("from", ""), setting("until", ""))
         dimensions = runCatching { ReadingDimensions.decode(setting("dimensions", "")) }.getOrDefault(ReadingDimensions())
         chartMode = setting("chart", "true") == "true"
@@ -118,12 +120,21 @@ class ReadingDashboardActivity : AppCompatActivity() {
         periodButton = button("Período") { choosePeriod() }
         bookButton = button("Libro") { chooseBook() }
         modeButton = button("Modalidad") { chooseMode() }
-        content.addView(periodButton)
-        content.addView(bookButton)
-        content.addView(modeButton)
-        content.addView(button("Filtros avanzados") { chooseDimensions() })
-        content.addView(button("Horas del día") { chooseHours() })
-        content.addView(button("Vistas guardadas") { chooseSavedView() })
+        val controls = listOf(periodButton, bookButton, modeButton,
+            button("Filtros avanzados") { chooseDimensions() },
+            button("Horas del día") { chooseHours() },
+            button("Vistas guardadas") { chooseSavedView() })
+        val columns = ReadingDashboardView.controlColumns(resources.configuration.screenWidthDp)
+        if (columns == 1) controls.forEach { content.addView(it) }
+        else controls.chunked(columns).forEach { group ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            group.forEachIndexed { index, control ->
+                row.addView(control, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index > 0) marginStart = dp(8)
+                })
+            }
+            content.addView(row)
+        }
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(button("Limpiar") { period = ReadingDashboardView.Period.WEEK; book = null; mode = ReadingDashboardView.Mode.READING; dimensions = ReadingDimensions(); reload() }, LinearLayout.LayoutParams(0, -2, 1f))
         exportButton = button("Exportar") { chooseExport() }
@@ -698,31 +709,12 @@ class ReadingDashboardActivity : AppCompatActivity() {
             try {
                 val count = withContext(Dispatchers.IO) {
                     val z = ZoneId.of(storedZone)
-                    val from = scope.window.from.atStartOfDay(z).toInstant().toEpochMilli().coerceAtLeast(0)
-                    val until = scope.window.until.atStartOfDay(z).toInstant().toEpochMilli()
-                    val hashes = scope.dimensions.hashes(db.bookDao().searchDocuments().first(), scope.book)
                     // Stage a consistent Room snapshot in private cache. Slow SAF writes
                     // must not hold a database transaction or retain the full history.
                     val staged = java.io.File.createTempFile("reading-export-", ".tmp", cacheDir)
                     try {
                         val exported = staged.bufferedWriter(Charsets.UTF_8).use { writer ->
-                            db.withTransaction {
-                                val selected: (com.javierrb35.bibliotecaia.data.ReadingActivityEntity) -> Boolean = {
-                                    (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values &&
-                                        ReadingHourFilter.intersects(it, from, until, z, scope.dimensions.hours)
-                                }
-                                if (corrections) ReadingCorrectionExport.paged(writer, from, until,
-                                    filters = org.json.JSONObject()
-                                        .put("book_sha256", scope.book ?: org.json.JSONObject.NULL)
-                                        .put("modalities", org.json.JSONArray(scope.mode.values))
-                                        .put("dimensions", org.json.JSONObject(scope.dimensions.encode())),
-                                    select = selected,
-                                    loadOriginal = { db.readingActivityDao().find(it) }) { after, limit ->
-                                    db.readingAnalyticsEditDao().correctionPage(after, limit)
-                                } else ReadingHistoryExport.paged(writer, json, select = selected) { start, id, limit ->
-                                    db.readingActivityDao().rangePage(from, until, start, id, limit)
-                                }
-                            }
+                            ReadingFilteredExport.write(db, scope, z, writer, json, corrections)
                         }
                         val stream = contentResolver.openOutputStream(uri, "wt") ?: error("No destination")
                         stream.use { output ->

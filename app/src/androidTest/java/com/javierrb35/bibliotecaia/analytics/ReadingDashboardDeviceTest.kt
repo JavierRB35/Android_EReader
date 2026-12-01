@@ -51,6 +51,41 @@ class ReadingDashboardDeviceTest {
         }
     }
 
+    @Test fun bookShortcutDoesNotOverrideSelectionAfterRecreation() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("reading_dashboard", android.content.Context.MODE_PRIVATE)
+        val before = prefs.all.toMap()
+        val hash = "f".repeat(64)
+        try {
+            prefs.edit().clear().commit()
+            val intent = android.content.Intent(context, ReadingDashboardActivity::class.java)
+                .putExtra("book_hash", hash)
+            ActivityScenario.launch<ReadingDashboardActivity>(intent).use { scenario ->
+                onView(withText("Libro seleccionado")).check(matches(isDisplayed()))
+                onView(withText("Libro seleccionado")).perform(click())
+                onView(withText("Todos los libros")).perform(click())
+                onView(withText("Todos los libros")).check(matches(isDisplayed()))
+                scenario.recreate()
+                onView(withText("Todos los libros")).check(matches(isDisplayed()))
+                org.junit.Assert.assertEquals("", prefs.getString("book", null))
+            }
+        } finally {
+            // Only these tests' dashboard settings are touched; keep other tests' saved views.
+            val editor = prefs.edit().clear()
+            before.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            editor.commit()
+        }
+    }
+
     @Test fun bibliographicEditorSavesExplicitLanguageAndEra() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(context)

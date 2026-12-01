@@ -277,3 +277,8 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 
 - C05 cerrado b3053c6e: 22/22 pruebas específicas, regresión general 166/166. API34 interacción cancelada, pendiente gate final.
 - C06: ReadingDiagnosticsTest, ReadingInsightsTest.completionUsesOnlyExplicitCurrentStateStampAndRespectsFilters, ReadingActivityStorageDeviceTest.traversalRateUsesOnlyCompleteNonOverlappingEvidence; preservar desconocido, no inferir velocidad, finalizaciones ni fechas. Pendiente CI del nuevo HEAD.
+
+## #172 — C06/C07 (01/12/2026)
+
+- C06 cerrado 66a8fdaa: 7/7 y 167/167, reintento HTTP 429 verde.
+- C07: ReadingDashboardDeviceTest.bookShortcutDoesNotOverrideSelectionAfterRecreation, ReadingDashboardViewTest.filterColumnsAdaptToAvailableWidth, ReadingActivityStorageDeviceTest.filteredExportUsesRoomSnapshotAndPreservesOriginalBoundaries. Pendiente CI; no afirmar aceptación visual tableta sin evidencia.
