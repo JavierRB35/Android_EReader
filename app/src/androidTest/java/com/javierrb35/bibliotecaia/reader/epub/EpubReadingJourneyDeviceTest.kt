@@ -109,6 +109,100 @@ class EpubReadingJourneyDeviceTest {
         return null
     }
 
+    @Test fun historyPersistsInBothEpubSurfacesAndExcludesStoppedActivity() {
+        val id = UUID.randomUUID().toString()
+        val epub = File.createTempFile("reader-epub-history-", ".epub", context.cacheDir)
+        instrumentation.context.assets.open("reader-sample.epub").use { input ->
+            epub.outputStream().use { input.copyTo(it) }
+        }
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(epub.readBytes()).joinToString("") { "%02x".format(it) }
+        val baseline = runBlocking { database.readingActivityDao().forBook(hash).map { it.id }.toSet() }
+        fun rows() = runBlocking { database.readingActivityDao().forBook(hash).filter { it.id !in baseline } }
+        val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
+        val oldMode = prefs.all["native_selection"] as? Boolean
+        prefs.edit().putBoolean("native_selection", true).commit()
+        runBlocking {
+            database.bookDao().insert(BookEntity(id = id, title = "Historial EPUB", authors = null,
+                format = BookFormat.EPUB, fileName = epub.name, localPath = epub.absolutePath,
+                contentHash = hash, sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
+        }
+        try {
+            val intent = Intent(context, EpubReaderActivity::class.java).putExtra("book_id", id)
+            androidx.test.core.app.ActivityScenario.launch<EpubReaderActivity>(intent).use { scenario ->
+                lateinit var reader: EpubReaderActivity
+                scenario.onActivity { reader = it }
+                waitUntil("Native EPUB must be visible and focused") {
+                    reader.hasWindowFocus() &&
+                        chapterLoader(reader).visibility == View.GONE &&
+                        reader.findViewById<TextView>(R.id.epub_native_text).let {
+                            it.isShown && it.layout != null && it.text.isNotBlank()
+                        }
+                }
+                // Sample two explicit foreground interaction boundaries. The production
+                // observer reads the actual reader, not a supplied fake viewport.
+                val nativeStart = System.currentTimeMillis()
+                scenario.onActivity { it.onUserInteraction() }
+                SystemClock.sleep(500)
+                scenario.onActivity { it.onUserInteraction() }
+                waitUntil("Native EPUB must persist visual reading history") {
+                    rows().any { it.modality == "VISUAL_ESTIMATED" && it.startMs >= nativeStart }
+                }
+
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                val stoppedFrom = System.currentTimeMillis()
+                SystemClock.sleep(800)
+                val stoppedUntil = System.currentTimeMillis()
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                scenario.onActivity { reader = it }
+                waitUntil("EPUB must regain foreground focus after stop") { reader.hasWindowFocus() }
+                scenario.onActivity { requireNotNull(findToggle(it.window.decorView)).performClick() }
+                waitUntil("Original layout must actually be visible and focused") {
+                    reader.hasWindowFocus() && chapterLoader(reader).visibility == View.GONE &&
+                        reader.findViewById<View>(R.id.epub_navigator).isShown &&
+                        findToggle(reader.window.decorView)?.text == "Selección precisa"
+                }
+                val originalStart = System.currentTimeMillis()
+                scenario.onActivity { it.onUserInteraction() }
+                SystemClock.sleep(600)
+                scenario.onActivity { it.onUserInteraction() }
+                waitUntil("Original Readium layout must persist visual activity") {
+                    rows().any { it.modality == "VISUAL_ESTIMATED" && it.startMs >= originalStart }
+                }
+
+                // Recreate the actual Activity to cover lifecycle restart and restored mode.
+                scenario.recreate()
+                scenario.onActivity { reader = it }
+                waitUntil("Original layout must recover after recreation") {
+                    reader.hasWindowFocus() && chapterLoader(reader).visibility == View.GONE &&
+                        reader.findViewById<View>(R.id.epub_navigator).isShown &&
+                        findToggle(reader.window.decorView)?.text == "Selección precisa"
+                }
+                val recreatedStart = System.currentTimeMillis()
+                scenario.onActivity { it.onUserInteraction() }
+                SystemClock.sleep(500)
+                scenario.onActivity { it.onUserInteraction() }
+                waitUntil("Recreated reader must persist a new foreground interval") {
+                    rows().any { it.modality == "VISUAL_ESTIMATED" && it.startMs >= recreatedStart }
+                }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                val events = rows().sortedBy { it.startMs }
+                assertTrue("No stopped-activity interior may be credited",
+                    events.none { it.startMs < stoppedUntil - 100 && it.endMs > stoppedFrom + 100 })
+                assertTrue("Reader instances and modalities must not overlap",
+                    events.zipWithNext().all { (a, b) -> a.endMs <= b.startMs })
+                assertTrue("Mode changes and recreation must not manufacture textual advance",
+                    events.all { it.advance == null })
+                assertTrue("Recreation and lifecycle restart must keep distinct sessions",
+                    events.map { it.sessionId }.distinct().size >= 2)
+            }
+        } finally {
+            if (oldMode == null) prefs.edit().remove("native_selection").commit()
+            else prefs.edit().putBoolean("native_selection", oldMode).commit()
+            epub.delete()
+        }
+    }
+
     @Test fun noteRendersInRealEpubAndSurvivesCloseReopenModeSwitchEditAndDelete() {
         val id = UUID.randomUUID().toString()
         val epub = File.createTempFile("reader-epub-journey-", ".epub", context.cacheDir)

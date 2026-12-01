@@ -18,7 +18,7 @@ Orden del propietario del 30/11/2026. Este documento es el único inventario ope
 | ID | AN | Estado inicial | Trabajo de cierre y criterio verificable | Pruebas focalizadas / evidencia |
 |---|---|---|---|---|
 | C01 | AN-002, 007 | CERRADO — ae1735b5 + 9bbfccbe | Migración v7→8→9 y v8 oficial→9; preservar estados #179, favoritos, catálogo, posición, notas y eventos; schema 9 auténtico generado por KSP versionado; replay por lotes atómico y colisiones. | ReadingActivityStorageDeviceTest, BackupRestoreInstrumentedTest, schema KSP y quality. |
-| C02 | AN-007, 002 | EN CURSO — prueba instrumental nueva | Captura EPUB nativo/original y MOBI: primer plano, pantalla/pausas, rotación, cierre, reloj/DST, escucha y actividad visual adaptativa; acreditar captura diferenciada de navegación/anotación sin contabilizar espera o generar avance ficticio; corrección manual conserva original. | ReadingCaptureSessionTest, AdaptiveReadingEstimateTest, ReadingAdvanceTrackerTest, ReadiumReadingViewportDeviceTest, recorridos EPUB/MOBI, ReadingCorrectionTest. |
+| C02 | AN-007, 002 | EN CURSO — MOBI y reloj acreditados; EPUB en validación | Captura EPUB nativo/original y MOBI: primer plano, pantalla/pausas, rotación, cierre, reloj/DST, escucha y actividad visual adaptativa; acreditar captura diferenciada de navegación/anotación sin contabilizar espera o generar avance ficticio; corrección manual conserva original. | ReadingCaptureSessionTest, AdaptiveReadingEstimateTest, ReadingAdvanceTrackerTest, ReadiumReadingViewportDeviceTest, recorridos EPUB/MOBI, ReadingCorrectionTest. |
 | C03 | AN-002, 007 | Parcial | Reconciliar offline A/B y restauración en tercera instalación, bloques inmutables verificados, idempotencia, conflicto/corrupción y datos al retirar copia; caché e índice acotados, sin archivo por evento ni duplicar tiempos de dispositivos. Acreditar escala del recorrido de sincronización, no solo el agregado. | ReadingHistoryBlocksTest/CodecTest, SharedLibraryJourneyTest, índice SQLite y replay por lotes. |
 | C04 | AN-002, 012 | Parcial | ZIP único existente: exportar, reemplazar y restaurar historial por páginas/bloques sin cargar todos los eventos; conservar originales, datos y revisiones anteriores, lectura de v1/v2, integridad, rollback ante conflicto y ausencia de bloques. Sin truncamiento ni pérdida por escala; documentar límites efectivos y verificar camino completo. | ReadingHistoryZipTest, CompleteBackupRestoreInstrumentedTest; volumen sintético multipágina, error tardío y recuperación. |
 | C05 | AN-003 | Implementado por verificar | Hora local/DST, día/semana/mes/trimestre/semestre/año/histórico/personalizado, filtros cruzados de dimensiones, comparación equivalente, medias móviles y estacionalidad; desconocido no equivale a cero. | ReadingDashboardViewTest, ReadingDimensionsTest, ReadingHourFilterTest, ReadingPatternsTest, ReadingAggregateTest. |
@@ -39,6 +39,11 @@ Orden del propietario del 30/11/2026. Este documento es el único inventario ope
 
 - cb6f7a55: regresión general 161/161 (46523122835), Android 16 notas 7/7 (142216940836), quality/startup/editor/render verdes. Journeys 46523122810 falló por dependencias JUnit/Hamcrest no resueltas; API34 142216941372 cancelado tras 6/23. No atribuir fallos de infraestructura al código sin evidencia. No cerrar aún.
 - Añadida prueba instrumental real MOBI de editor pasivo/activo y gesto horizontal con verificación Room. Pendiente CI exacta.
+
+## Evidencia adicional C02 — 01/12/2026
+
+- b68cedf2: 7/7 controles verdes, 162/162 global, 5/5 recorridos, 8/8 API36, 24/24 API34 interacción. Corrección del solapamiento verificada por la prueba instrumental MOBI original. Pendiente historia EPUB nativa/original y ciclo de vida.
+- Nueva prueba `historyPersistsInBothEpubSurfacesAndExcludesStoppedActivity`, con SHA-256 real y persistencia Room. Pendiente CI. C02 permanece abierto.
 
 ## Relevo vigente
 

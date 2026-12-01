@@ -1,3 +1,9 @@
+## #172 — C02: verificación de corrección y cobertura EPUB (01/12/2026)
+
+- HEAD b68cedf2: 7/7 SUCCESS. Regresión general 162/162 (46596665490, job 142467374116), recorridos EPUB/MOBI 5/5 (46596665532, job 142467374719), API36 8/8 (142467373970) y API34 interacción 24/24 (142467374292); quality 46596665602 SUCCESS. La prueba real MOBI de modalidades está incluida en estos recorridos y ya no falla; se acredita la corrección temporal. No repetir estos controles para el mismo SHA.
+- Carencia comprobada: EpubReadingJourneyDeviceTest anterior usa hash UUID de 32 caracteres, por lo que ReaderActivityCapture.bind no inicia historial; el test WebView de Readium prueba viewport sin persistir historia del lector. Se añade una prueba real EPUB con SHA-256, modo nativo y original, parada/reanudación y recreación, comprobación Room y ausencia de avance ficticio/solapamiento. Pendiente CI del nuevo HEAD. No modifica producción ni reduce controles.
+- SIGUIENTE EJECUCIÓN: comprobar prueba nueva en journeys y regresión, revisar los resultados exactos y cerrar C02 solo si acredita ambos modos y ciclo de vida; si falla, corregir causa. C03 después. INICIO manual #172 comentario 7304731400. Sin publicación parcial.
+
 ## #172 — C02: corrección de solapamiento y control horario (01/12/2026)
 
 - En b2de6c98 la regresión instrumental nueva detectó "Modalities must not overlap" en API34 y API36 (46595033429 y 46595033348). Diagnóstico comprobable en código: el reloj calculaba fin UTC como inicio + tiempo monotónico, incluso si el reloj de pared había avanzado menos; la siguiente modalidad empezaba antes de ese fin. La aserción instrumental no identifica por sí sola cuál fue el intervalo; se conserva íntegra para verificar la hipótesis.
