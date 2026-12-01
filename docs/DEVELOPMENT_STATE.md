@@ -1,3 +1,10 @@
+## #172 — C02: corrección de solapamiento y control horario (01/12/2026)
+
+- En b2de6c98 la regresión instrumental nueva detectó "Modalities must not overlap" en API34 y API36 (46595033429 y 46595033348). Diagnóstico comprobable en código: el reloj calculaba fin UTC como inicio + tiempo monotónico, incluso si el reloj de pared había avanzado menos; la siguiente modalidad empezaba antes de ese fin. La aserción instrumental no identifica por sí sola cuál fue el intervalo; se conserva íntegra para verificar la hipótesis.
+- Corrección: limitar duración al mínimo de tiempo monotónico, inactividad y diferencia UTC observada. Proteger el final UTC ya emitido en la instancia del lector también al cambiar modalidad o retroceder el reloj; descartar intervalos ambiguos, no reescribir originales. Tres regresiones JVM deterministas para desfase de 1 ms, transición y retroceso; no se cambia persistencia/arquitectura. CI pendiente.
+- Mandato horario reforzado y leído de vuelta: cada ejecución INICIO y FIN en #172 con fecha/hora real, SHA, requisito, acción, evidencia, resultado y relevo; verificar registro, no cerrar por consulta ni inventar actividad. Registro de inicio manual #172 comentario 7303778114.
+- SIGUIENTE EJECUCIÓN: C02, comprobar el HEAD real y resultados de las pruebas nuevas y del recorrido MOBI original en API34/API36. Si persiste el solapamiento, investigar los intervalos concretos y corregir. No repetir controles verdes; separar fallos Maven. C03 solo tras cierre funcional de C02. Sin publicación parcial.
+
 # DEVELOPMENT_STATE — Estado vivo del desarrollo
 
 > **Mantenimiento (25/11/2026):** las entradas antiguas son historial, no tareas vigentes. La cabecera #103 y AGENTS.md prevalecen. Supabase/gateway y OAuth propio quedan definitivamente retirados, sin borrar servicios ni datos.

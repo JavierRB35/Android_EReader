@@ -108,6 +108,31 @@ class ReadingCaptureSessionTest {
         assertTrue(events.zipWithNext().all { (a,b) -> a.endMs <= b.startMs })
     }
 
+    @Test fun toleratedClockSkewDoesNotOverlapAcrossModalities() {
+        session.update("VISUAL_ESTIMATED", 0, 1000, "UTC")
+        session.update("NAVIGATION", 100, 1099, "UTC")
+        session.update("ANNOTATION", 200, 1198, "UTC")
+        session.update(null, 300, 1297, "UTC")
+        assertEquals(listOf("VISUAL_ESTIMATED", "NAVIGATION", "ANNOTATION"),
+            events.map { it.modality })
+        assertEquals(listOf(1000L to 1099L, 1099L to 1198L, 1198L to 1297L),
+            events.map { it.startMs to it.endMs })
+        assertTrue(events.zipWithNext().all { (a,b) -> a.endMs <= b.startMs })
+    }
+
+    @Test fun backwardClockCorrectionNeverRecreditsAlreadyRecordedUtcTime() {
+        session.update("VISUAL_ESTIMATED", 0, 1_000_000, "UTC")
+        session.update("VISUAL_ESTIMATED", 1000, 1_001_000, "UTC")
+        session.update("NAVIGATION", 2000, 999_000, "UTC")
+        session.update("NAVIGATION", 3000, 1_000_000, "UTC")
+        session.update("NAVIGATION", 4000, 1_001_000, "UTC")
+        session.update("ANNOTATION", 5000, 1_002_000, "UTC")
+        session.end(6000, 1_003_000, "UTC")
+        assertEquals(listOf(1_000_000L to 1_001_000L, 1_001_000L to 1_002_000L,
+            1_002_000L to 1_003_000L), events.map { it.startMs to it.endMs })
+        assertTrue(events.zipWithNext().all { (a,b) -> a.endMs <= b.startMs })
+    }
+
     @Test fun listeningIgnoresVisibleTextBudgetAndUnknownGapsAreStillExcluded() {
         val view = ReadingViewport("chapter", 0, 100, 1)
         session.update("LISTENING", 0, 1_000_000, "UTC", viewport = view)

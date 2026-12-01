@@ -20,6 +20,10 @@ internal class ReadingCaptureSession(
     private var visible: ReadingViewport? = null
     private var previousElapsed: Long? = null
     private var previousWall: Long? = null
+    // Survives modality changes and pause/resume of this reader instance.
+    // After a backwards wall-clock correction, suppress ambiguous intervals
+    // until the UTC timeline catches up; never rewrite persisted history.
+    private var lastRecordedEnd: Long = 0L
 
     /**
      * Explicit lifecycle boundaries can close the preceding interval. Unknown
@@ -59,6 +63,7 @@ internal class ReadingCaptureSession(
                 advance.reset()
             }
             val interval = clock?.sample(elapsed, wall, interaction || deliberateMove)
+                ?.takeIf { it.first >= lastRecordedEnd }
             if (visual && interval != null) estimate.credit(interval.second - interval.first)
             val evidence = if (visual) advance.observe(view, gap ?: 0L,
                 interval?.let { it.second - it.first } ?: 0L, deliberateMove && recentMovement) else null
@@ -87,7 +92,9 @@ internal class ReadingCaptureSession(
     }
 
     private fun record(interval: Pair<Long, Long>, evidence: String? = null) {
+        if (interval.first < lastRecordedEnd) return
         emit(ReadingActivityEntity(sessionId + ":" + (++eventSequence), sessionId, bookHash, deviceKey, interval.first,
             interval.second, zone, checkNotNull(modality), evidence))
+        lastRecordedEnd = interval.second
     }
 }

@@ -47,9 +47,13 @@ class ReadingActivityClock(
         val start = lastWall
         val gap = elapsedMs - previous
         val remaining = (inactivityMs - (previous - lastInteraction)).coerceAtLeast(0)
-        val credited = if (gap in 1..heartbeatLimitMs) minOf(gap, remaining) else 0L
-        // Reject clock adjustments, including backward changes; do not create overlapping history.
-        val clockConsistent = wallMs >= start && kotlin.math.abs((wallMs - start) - gap) <= 2_000L
+        // A tolerated sub-second difference between the monotonic and wall
+        // clocks must never extend an event past the next UTC boundary.
+        // Credit at most the elapsed, inactivity and observed wall duration.
+        val wallGap = wallMs - start
+        val credited = if (gap in 1..heartbeatLimitMs && wallGap > 0)
+            minOf(gap, remaining, wallGap) else 0L
+        val clockConsistent = wallGap >= 0 && kotlin.math.abs(wallGap - gap) <= 2_000L
         lastElapsed = elapsedMs
         lastWall = wallMs
         if (interaction || gap < 0) lastInteraction = elapsedMs

@@ -49,3 +49,7 @@ SIGUIENTE EJECUCIÓN: C02, acreditar prueba instrumental y gates pertinentes; re
 SIGUIENTE EJECUCIÓN: C01 únicamente. Revisar resultados del HEAD consolidado; recuperar esquema 9 genuino de KSP, comprobar migraciones y replay con pruebas pertinentes, corregir lo que falle y registrar cierre con SHA. Si el gate automático completo sigue pendiente, no relanzarlo ni cancelar por rutina; acreditar pruebas C01 y documentar bloqueo real si impide cierre. Solo entonces C02. No reabrir diseño, ampliar alcance ni reiniciar la planificación.
 
 Al publicar, desactivar el agente aunque quede aceptación física. Mantener #172 con prueba física pendiente hasta confirmación del propietario; conservar datos y no pedir intervención ordinaria.
+
+## 01/12 — C02: fallo reproducido y corrección pendiente de CI
+
+- b2de6c98: solapamiento detectado por prueba real MOBI en API34/API36. Ajuste conservador del reloj UTC y del límite de intervalos de la sesión, con tres pruebas deterministas. C02 permanece abierto hasta acreditar corrección instrumental y requisitos restantes. Próximo paso: verificar HEAD y resultados de las pruebas, corregir cualquier fallo causalmente; no iniciar C03.

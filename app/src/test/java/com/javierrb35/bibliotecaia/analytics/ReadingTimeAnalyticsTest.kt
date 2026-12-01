@@ -18,6 +18,15 @@ class ReadingTimeAnalyticsTest {
         assertNull(c.sample(70, 1070))
     }
 
+    @Test fun toleratedClockSkewCannotCreditPastNextWallBoundary() {
+        val c = ReadingActivityClock()
+        c.start(0, 1000)
+        assertEquals(1000L to 1009L, c.sample(10, 1009))
+        assertEquals(1009L to 1019L, c.sample(20, 1019))
+        assertNull(c.sample(21, 1019))
+        assertEquals(1019L to 1020L, c.stop(22, 1020))
+    }
+
     @Test fun suspendAndClockJumpAreNotCredited() {
         val c = ReadingActivityClock(inactivityMs = 100_000, heartbeatLimitMs = 1000)
         c.start(0, 10_000)
