@@ -40,7 +40,7 @@ class ReadingHistoryZipTest {
         assertTrue(BackupCodec.fromJson(read.json).readingActivity.isEmpty())
         assertEquals(rows.toSet(), read.readingActivity.toSet())
     }
-    @Test fun pagedExportStagesOnlyBoundedBlocksAndPreservesAllEvents() = kotlinx.coroutines.runBlocking {
+    @Test fun pagedExportStagesOnlyBoundedBlocksAndPreservesAllEvents(): Unit = kotlinx.coroutines.runBlocking {
         val count = ReadingHistoryBlocks.MAX_ROWS * 2 + 3
         val rows = (0 until count).map { event("id-%06d".format(it), 1000L + it * 1000L) }
         val requests = mutableListOf<String>()

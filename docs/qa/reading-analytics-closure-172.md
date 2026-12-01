@@ -63,6 +63,10 @@ Orden del propietario del 30/11/2026. Este documento es el único inventario ope
 - C03 cerrado técnicamente en 7a1ea2c8: 164/164 (46614541309), quality verde, API36 9/9, journeys verde tras HTTP429; interacción API34 cancelada, revalidar candidato final sin relajar gate. Cierre #7307265670. Drive real pendiente de aceptación física.
 - C04: exportación ZIP lee Room por páginas de 4096 y prepara archivos temporales de bloques, mantiene solo descriptores y verifica cada bloque al escribir; importación previa a la escritura en transacción única con rechazo de colisión, preserva formato y rollback SAF. Prueba JVM 8195 eventos y daño de bloque temporal. Pendiente CI. Falta sustituir lectura/restauración del histórico completo por staging y replay acotados, incluyendo ZIP anterior y restauración en Drive. No cerrar C04 aún.
 
+## Validación C04
+
+C04 — 01/12/2026: HEAD 86e12187, quality 46623056083: 333 tests, 1 failed, 1 skipped; ReadingHistoryZipTest initializationError (InvalidTestClassError). La prueba expression-body infería retorno de assertThrows; se declara Unit explícito para JUnit4. Interacción API34 46623055773: ANR inesperado, preservado por el script; no se relaja control. Otros cinco workflows verdes. Pendiente validar nuevo SHA y completar staging/replay de restauración. INICIO #7308798559.
+
 ## Relevo vigente
 
 SIGUIENTE EJECUCIÓN: C04, validar exportación paginada y completar lectura y replay acotados de ZIP (incluidos ZIP anterior y migración Drive), rollback tardío y volumen. C05 solo tras cierre acreditado.

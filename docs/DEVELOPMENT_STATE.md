@@ -1,3 +1,7 @@
+## #172 — C04 corrección de prueba JVM
+
+C04 — 01/12/2026: HEAD 86e12187, quality 46623056083: 333 tests, 1 failed, 1 skipped; ReadingHistoryZipTest initializationError (InvalidTestClassError). La prueba expression-body infería retorno de assertThrows; se declara Unit explícito para JUnit4. Interacción API34 46623055773: ANR inesperado, preservado por el script; no se relaja control. Otros cinco workflows verdes. Pendiente validar nuevo SHA y completar staging/replay de restauración. INICIO #7308798559.
+
 ## #172 — C03 cerrado, C04 exportación paginada (01/12/2026)
 
 - C03 7a1ea2c8: 164/164 general, quality y API36 verdes, journeys reintento verde; interacción API34 cancelada. Cierre técnico #7307265670, Drive físico pendiente. 3/12 cerrados.
