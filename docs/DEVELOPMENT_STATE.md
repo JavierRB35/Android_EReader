@@ -1,3 +1,9 @@
+## #172 — C03 cerrado, C04 exportación paginada (01/12/2026)
+
+- C03 7a1ea2c8: 164/164 general, quality y API36 verdes, journeys reintento verde; interacción API34 cancelada. Cierre técnico #7307265670, Drive físico pendiente. 3/12 cerrados.
+- C04: exportación deja de usar DAO.all() y materializar todos los bloques ZIP en heap; obtiene páginas keyset 4096 en transacción Room, prepara bloques verificados en directorio temporal, escribe manifiesto y lee un bloque a la vez. Reintegra historia anterior y ediciones en la misma transacción; formato ZIP/rollback no cambian. Prueba JVM 8195 eventos, tres bloques, daño temporal rechazado. CI pendiente.
+- SIGUIENTE: validar esta prueba y sustituir lectura de ZIP, unión de histórico previo y replay de restauración por staging y páginas verificadas dentro de transacción única, incluyendo SharedLibrary.migrateZipStore. La lectura anterior todavía materializa listas; no afirmar cierre C04. INICIO #7307620180.
+
 ## #172 — C03: volumen acreditado, retirada y caché (01/12/2026)
 
 - d228ca75: 7/7 SUCCESS, global 164/164 (46610032615), journeys 6/6 (46610032752, reintento de dependencia Maven), API36 9/9 y API34 interacción 25/25 (46610032685), quality verde. Prueba multipágina de 8194 eventos acreditada, incluyendo conflicto, recuperación, unión y ausencia de pérdida. No repetir ese SHA.

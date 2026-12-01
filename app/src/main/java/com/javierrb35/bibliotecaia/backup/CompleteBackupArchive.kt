@@ -3,6 +3,7 @@ package com.javierrb35.bibliotecaia.backup
 import com.javierrb35.bibliotecaia.data.BookEntity
 import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
 import org.json.JSONObject
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -60,8 +61,66 @@ object CompleteBackupArchive {
         return hashes.toSet()
     }
 
+    /** Only descriptors remain in memory; block payloads are staged on disk.
+     * The caller owns the private directory and removes it on every exit. */
+    internal data class StagedHistoryBlock(val name: String, val count: Int, val file: File)
+
+    internal suspend fun stageHistory(directory: File,
+        pageAfter: suspend (String, Int) -> List<ReadingActivityEntity>): List<StagedHistoryBlock> {
+        require(directory.mkdirs() || directory.isDirectory)
+        val blocks = mutableListOf<StagedHistoryBlock>()
+        var after = ""
+        while (true) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val page = pageAfter(after, ReadingHistoryBlocks.MAX_ROWS)
+            if (page.isEmpty()) break
+            require(page.size <= ReadingHistoryBlocks.MAX_ROWS &&
+                page.first().id > after && page.zipWithNext().all { (a, b) -> a.id < b.id }) {
+                "Página de historial inválida."
+            }
+            after = page.last().id
+            for (block in ReadingHistoryBlocks.partition(page)) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                val target = File(directory, block.name)
+                require(!target.exists()) { "Bloque de historial repetido." }
+                target.writeBytes(block.bytes)
+                blocks.add(StagedHistoryBlock(block.name, block.count, target))
+            }
+        }
+        return blocks
+    }
+
     fun write(output: OutputStream, json: String, books: List<BookEntity>,
               readingActivity: List<ReadingActivityEntity> = emptyList()): Long {
+        // Compatibility entry point for bounded fixtures and legacy callers.
+        val blocks = ReadingHistoryBlocks.partition(readingActivity).toList()
+        return writePrepared(output, json, books, blocks.map { it.name to it.count }) { zip ->
+            for (block in blocks) {
+                zip.putNextEntry(ZipEntry("history/" + block.name))
+                zip.write(block.bytes)
+                zip.closeEntry()
+            }
+        }
+    }
+
+    internal fun writeStaged(output: OutputStream, json: String, books: List<BookEntity>,
+                             blocks: List<StagedHistoryBlock>): Long =
+        writePrepared(output, json, books, blocks.map { it.name to it.count }) { zip ->
+            for (block in blocks) {
+                require(block.file.isFile && block.file.length() in 1L..ReadingHistoryBlocks.MAX_BYTES.toLong())
+                val bytes = block.file.readBytes()
+                require(ReadingHistoryBlocks.decode(block.name, bytes).size == block.count) {
+                    "Bloque temporal de historial dañado."
+                }
+                zip.putNextEntry(ZipEntry("history/" + block.name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+
+    private fun writePrepared(output: OutputStream, json: String, books: List<BookEntity>,
+                              blocks: List<Pair<String, Int>>,
+                              writeHistory: (ZipOutputStream) -> Unit): Long {
         validateCompleteMetadata(json)
         val snapshot = BackupCodec.fromJson(json)
         val missing = missingOriginals(json, snapshot.books)
@@ -72,13 +131,15 @@ object CompleteBackupArchive {
         }
         require(books.size <= MAX_BOOKS) { "Demasiados libros para una sola copia." }
         val entries = portableEntries(included)
-        val blocks = ReadingHistoryBlocks.partition(readingActivity).toList()
+        require(blocks.map { it.first }.distinct().size == blocks.size &&
+            blocks.all { (name, count) -> ReadingHistoryBlocks.isName(name) &&
+                count in 1..ReadingHistoryBlocks.MAX_ROWS })
         val metadata = JSONObject(json).apply {
             val manifest = getJSONObject("manifest")
             require(!manifest.has("readingHistoryBlocks")) { "Manifiesto de historial ya existente." }
             manifest.put(LAYOUT_KEY, PORTABLE_LAYOUT)
             if (blocks.isNotEmpty()) manifest.put("readingHistoryBlocks", org.json.JSONArray().apply {
-                blocks.forEach { put(JSONObject().put("name", it.name).put("count", it.count)) }
+                blocks.forEach { (name, count) -> put(JSONObject().put("name", name).put("count", count)) }
             })
         }.toString().toByteArray(Charsets.UTF_8)
         require(metadata.size in 1..MAX_JSON_BYTES) { "Los metadatos superan el límite de seguridad." }
@@ -87,11 +148,7 @@ object CompleteBackupArchive {
             zip.putNextEntry(ZipEntry(METADATA))
             zip.write(metadata)
             zip.closeEntry()
-            for (block in blocks) {
-                zip.putNextEntry(ZipEntry("history/" + block.name))
-                zip.write(block.bytes)
-                zip.closeEntry()
-            }
+            writeHistory(zip)
             val buffer = ByteArray(64 * 1024)
             for (book in books.sortedBy { it.id }) {
                 validateBook(book)

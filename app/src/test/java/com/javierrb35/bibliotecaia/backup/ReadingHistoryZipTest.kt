@@ -40,6 +40,31 @@ class ReadingHistoryZipTest {
         assertTrue(BackupCodec.fromJson(read.json).readingActivity.isEmpty())
         assertEquals(rows.toSet(), read.readingActivity.toSet())
     }
+    @Test fun pagedExportStagesOnlyBoundedBlocksAndPreservesAllEvents() = kotlinx.coroutines.runBlocking {
+        val count = ReadingHistoryBlocks.MAX_ROWS * 2 + 3
+        val rows = (0 until count).map { event("id-%06d".format(it), 1000L + it * 1000L) }
+        val requests = mutableListOf<String>()
+        val blocks = CompleteBackupArchive.stageHistory(dir.newFolder()) { after, limit ->
+            assertEquals(ReadingHistoryBlocks.MAX_ROWS, limit)
+            requests.add(after)
+            rows.asSequence().filter { it.id > after }.take(limit).toList()
+        }
+        assertEquals(4, requests.size) // three pages and EOF
+        assertEquals(count, blocks.sumOf { it.count })
+        assertEquals(3, blocks.size)
+        assertTrue(blocks.all { it.file.isFile && it.count <= ReadingHistoryBlocks.MAX_ROWS })
+        val bytes = ByteArrayOutputStream().apply {
+            CompleteBackupArchive.writeStaged(this, BackupCodec.toJson(snapshot(), "test", 0), emptyList(), blocks)
+        }.toByteArray()
+        val read = CompleteBackupArchive.read(bytes.inputStream(), dir.newFolder())
+        assertEquals(rows.toSet(), read.readingActivity.toSet())
+        // A damaged staged block cannot produce an accepted backup.
+        blocks.last().file.appendText("corrupt")
+        assertThrows(IllegalArgumentException::class.java) {
+            CompleteBackupArchive.writeStaged(ByteArrayOutputStream(), BackupCodec.toJson(snapshot(), "test", 0),
+                emptyList(), blocks)
+        }
+    }
     @Test fun missingOrCorruptDeclaredBlockRejectsArchive() {
         val bytes = archive(listOf(event("a", 1000)))
         val missing = rewrite(bytes) { name, payload -> if (name.startsWith("history/")) null else payload }

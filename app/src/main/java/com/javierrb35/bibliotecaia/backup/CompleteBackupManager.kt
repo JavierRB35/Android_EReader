@@ -3,6 +3,7 @@ package com.javierrb35.bibliotecaia.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.room.withTransaction
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookEntity
 import kotlinx.coroutines.Dispatchers
@@ -74,19 +75,25 @@ class CompleteBackupManager(
                 } else null
                 val priorSnapshot = previous?.let { BackupCodec.fromJson(it.json) }
                 val priorMetadata = priorSnapshot?.books.orEmpty()
-                // Never replace the last verified ZIP with a history subset, even
-                // if the device has just been restored or was offline for weeks.
-                val history = ReadingHistoryCodec.union(database.readingActivityDao().all(),
-                    priorSnapshot?.readingActivity.orEmpty(), previous?.readingActivity.orEmpty())
-                database.readingActivityDao().record(history)
-                database.readingAnalyticsEditDao().merge(priorSnapshot?.analyticsEdits.orEmpty())
-                // Refresh this optional section after merging the prior verified ZIP.
-                val mergedJson = BackupCodec.toJson(BackupCodec.fromJson(json).copy(
-                    analyticsEdits = database.readingAnalyticsEditDao().all()), appVersion,
-                    org.json.JSONObject(json).getJSONObject("manifest").getLong("exportedAt"))
                 val priorBooks = priorMetadata.filter { it.contentHash !in previous?.missingHashes.orEmpty() }
                 require(priorMetadata.all { prior -> books.any { it.contentHash == prior.contentHash } }) {
                     "Hay libros centrales que aún no están en este catálogo. Abre Biblioteca completa antes de guardar."
+                }
+                // Import the verified previous history without loading the local
+                // history into a second collection. Room rejects collisions and
+                // rolls back prior rows and edits together if staging fails.
+                val (history, mergedJson) = database.withTransaction {
+                    val dao = database.readingActivityDao()
+                    dao.record(priorSnapshot?.readingActivity.orEmpty())
+                    previous?.readingActivity.orEmpty().chunked(256).forEach { dao.record(it) }
+                    database.readingAnalyticsEditDao().merge(priorSnapshot?.analyticsEdits.orEmpty())
+                    val blocks = CompleteBackupArchive.stageHistory(File(stage, "history-export")) { after, limit ->
+                        dao.pageAfter(after, limit)
+                    }
+                    val metadata = BackupCodec.toJson(BackupCodec.fromJson(json).copy(
+                        analyticsEdits = database.readingAnalyticsEditDao().all()), appVersion,
+                        org.json.JSONObject(json).getJSONObject("manifest").getLong("exportedAt"))
+                    blocks to metadata
                 }
                 val byHash = priorBooks.associateBy { it.contentHash }
                 val fromShared = books.filter { it.contentHash in missing && it.contentHash !in byHash }
@@ -121,7 +128,7 @@ class CompleteBackupManager(
                 val bytes = archive.outputStream().use { output ->
                     val backupJson = if (unavailable.isEmpty()) mergedJson else
                         CompleteBackupArchive.withMissingOriginals(mergedJson, unavailable.map { it.contentHash }.toSet())
-                    CompleteBackupArchive.write(output, backupJson, sources, history)
+                    CompleteBackupArchive.writeStaged(output, backupJson, sources, history)
                 }
                 if (replaceExisting) {
                     val currentHash = context.contentResolver.openInputStream(uri)?.use(::sha256)

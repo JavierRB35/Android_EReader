@@ -263,3 +263,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C03: prueba instrumental multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication (8194 eventos en A/B; bloques, unión de tiempo, conflicto, conservación, tercera Room y replay idempotente). Pendiente CI. C02 cerrado 3cbc4713, 7/7 controles.
 
 - #172 C03: d228ca75 7/7 y 164/164, reconciliación de 8194 eventos acreditada. Ampliadas pruebas existentes de retirada seleccionada con historial offline y replay de caché tras pérdida local simulada. Pendiente CI, no declarar C03 cerrado.
+
+- #172 C04: pagedExportStagesOnlyBoundedBlocksAndPreservesAllEvents (8195 eventos, tres bloques y corrupción de temporal). Exportación completa usa páginas Room y staging; lectura/restauración acotadas aún pendientes. CI pendiente. C03 cerrado con regresión 164/164.
