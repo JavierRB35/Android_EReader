@@ -801,12 +801,6 @@ def migrate(root, output, all_formats=False, progress=lambda msg: None, cancelle
     if output == root or output.is_relative_to(root):
         raise ValueError("Elige una carpeta de destino fuera de Calibre")
     records, warnings = scan(root)
-    return migrate_records(records, warnings, output, all_formats, progress, cancelled)
-
-
-def migrate_records(records, warnings, output, all_formats=True, progress=lambda msg: None, cancelled=lambda: False):
-    """Shared, verified archive producer for explicit PC selections and Calibre."""
-    output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     run = output / ("Calibre-a-BibliotecaAI-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     run.mkdir()
