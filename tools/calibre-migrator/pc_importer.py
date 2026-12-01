@@ -20,7 +20,7 @@ from migrator import (BookMeta, Record, FORMATS, CHUNK, MAX_BOOK, MAX_JSON,
 TECH = "_Sincronizacion"
 STATE = re.compile(r"bia-state-([a-f0-9]{32})-([0-9]{1,19})-([a-f0-9]{64})-[a-f0-9-]{36}\.json")
 PENDING = re.compile(r"bia-pc-import-v1-([a-f0-9]{64})\.zip")
-BATCH = 32
+BATCH = 8
 MAX_HANDOFF = 32 * 1024**2
 
 
@@ -71,30 +71,64 @@ def read_catalogue(root):
                 raise ValueError("Catálogo ambiguo; sincroniza Android antes de importar.")
     if not owners:
         raise ValueError("No hay catálogo de BibliotecaAI en la carpeta seleccionada.")
-    receipts, deleted = {}, set()
+    receipts, deleted, named = {}, set(), False
     for _, sha, path in owners.values():
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Estado de biblioteca no accesible.")
         with path.open("rb") as stream:
             raw = stream.read(MAX_JSON + 1)
         if len(raw) > MAX_JSON or hashlib.sha256(raw).hexdigest() != sha:
             raise ValueError("Catálogo incompleto; espera a que Drive termine de sincronizar.")
         state = json.loads(raw)
         snapshot = json.loads(state["snapshot"])
-        if state["version"] != 2 or snapshot["manifest"]["app"] != "biblioteca-ia" or snapshot["manifest"]["formatVersion"] != 2:
+        if state["version"] not in (1, 2) or snapshot["manifest"]["app"] != "biblioteca-ia" or snapshot["manifest"]["formatVersion"] != 2:
             raise ValueError("Catálogo de biblioteca no compatible.")
+        named = named or state["version"] == 2
         books = {b["content_hash"]: b["size_bytes"] for b in snapshot["books"]}
         for row in state["originals"]:
             h, name, size = row["hash"], row["name"], row["bytes"]
             if books.get(h) == size:
                 receipts.setdefault(h, set()).add((name, size))
         deleted.update(row["hash"] for row in snapshot.get("deletedBooks", []))
+    if not named:
+        raise ValueError("La carpeta no tiene el catálogo de originales legibles.")
     return root, tech, receipts, deleted
+
+
+def is_link(path):
+    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+
+
+def pending_hashes(tech, cancelled):
+    result = set()
+    for path in tech.iterdir():
+        check_cancel(cancelled)
+        match = PENDING.fullmatch(path.name)
+        if not match or is_link(path) or not path.is_file():
+            continue
+        try:
+            if digest_file(path, MAX_HANDOFF, cancelled)[0] != match.group(1):
+                continue
+            with zipfile.ZipFile(path) as archive:
+                if archive.getinfo("biblioteca.json").file_size > MAX_JSON:
+                    continue
+                snapshot = json.loads(archive.read("biblioteca.json"))
+                if snapshot["manifest"]["appVersion"] != "WindowsImporter-1":
+                    continue
+                hashes = {b["content_hash"] for b in snapshot["books"]}
+                if hashes == set(snapshot["manifest"]["missingOriginals"]):
+                    result.update(hashes)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            # Incomplete/stale handoffs are not considered successfully queued.
+            continue
+    return result
 
 
 def scan_selection(paths):
     """Select individual books or whole directories; never follow directory links."""
     seen, records, warnings = set(), [], []
     def add(path):
-        if path.is_symlink() or not path.is_file():
+        if is_link(path) or not path.is_file():
             return
         path = path.resolve(strict=True)
         if path in seen:
@@ -109,11 +143,11 @@ def scan_selection(paths):
         records.append(Record(path.parent, ((path, meta),)))
     for selected in paths:
         path = Path(selected)
-        if path.is_symlink():
+        if is_link(path):
             warnings.append((str(path), "Enlace no admitido"))
         elif path.is_dir():
             for folder, dirs, names in os.walk(path, followlinks=False):
-                dirs[:] = sorted(d for d in dirs if not (Path(folder) / d).is_symlink())
+                dirs[:] = sorted(d for d in dirs if not is_link(Path(folder) / d))
                 for name in sorted(names):
                     candidate = Path(folder) / name
                     if candidate.suffix.lower() in (".epub", ".mobi", ".pdf"):
@@ -238,8 +272,9 @@ def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: F
         if source == root or source.is_relative_to(root) or (source.is_dir() and root.is_relative_to(source)):
             raise ValueError("El origen no puede contener la biblioteca de destino.")
     records, warnings = scan_selection(paths)
+    pending = pending_hashes(tech, cancelled)
     seen, batch = set(), []
-    report = {"copied": 0, "queued": 0, "duplicate": 0, "deleted": 0,
+    report = {"copied": 0, "queued": 0, "duplicate": 0, "pending": 0, "deleted": 0,
               "warnings": warnings, "packages": []}
     def flush():
         if batch:
@@ -263,9 +298,22 @@ def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: F
         if digest in deleted:
             report["deleted"] += 1
             continue
-        existing = find_original(root, path, digest, size, cancelled)
-        if existing is not None and (existing.name, size) in receipts.get(digest, ()):
+        registered = False
+        for name, known_size in receipts.get(digest, ()):
+            if (not isinstance(name, str) or not name or Path(name).name != name or
+                    "/" in name or "\\" in name or name.startswith(".") or known_size != size):
+                continue
+            candidate = root / name
+            if (not is_link(candidate) and candidate.is_file() and candidate.stat().st_size == size and
+                    digest_file(candidate, size, cancelled) == (digest, size)):
+                registered = True
+                break
+        if registered:
             report["duplicate"] += 1
+            continue
+        existing = find_original(root, path, digest, size, cancelled)
+        if existing is not None and digest in pending:
+            report["pending"] += 1
             continue
         if existing is None:
             _, copied = ensure_original(root, path, digest, size, cancelled)
