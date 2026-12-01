@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #182 — Importador Windows de libros (01/12/2026)
+- Rama propia feat/182-windows-importer, base f959c07d; #103 avisada; no tocar #173/#174/#181. Lista cerrada W01–W08 en incidencia #182.
+- Implementación WIP: PC GUI y selección múltiple/carpetas EPUB/MOBI, metadatos/portadas/argumento/etiquetas por utilidades existentes, SHA-256, recibos existentes, colisiones y reintentos. Originales legibles copiados sin sobrescribir, descriptor ZIP solo metadatos temporal. Android verifica cada original remoto y adopta por migrateZipStore, no modifica estados desde Windows, excluye bajas y usa cola IA vigente si habilitada.
+- Pruebas añadidas (sin certificar ejecución): test_pc_importer, EXE --self-test, SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges. Workflow Windows genera EXE + checksum independiente. No fusionar WIP. Faltan CI, contrato cruzado exacto y concurrencia/recuperación IA, publicación EXE y APK, prueba física Drive A/B. Ver docs/architecture/WINDOWS_PC_IMPORT.md.
+
 ## #179 — Estados de lectura (30/11/2026)
 - Rama propia `feat/179-reading-status`, base 3b23a386; #173/#174 informadas del alcance y migración. No tocar ramas ajenas. Si se integra primero, la migración de analítica WIP deberá ser v8→v9.
 - Cinco estados en ficha/filtros; PENDING y FINISHED conservan códigos, WANT_TO_READ es nuevo. Favoritos independiente. Transición al abrir/leer conserva criterio anterior; edición actualiza solo estado. Descarga/revinculación/importación existente y edición bibliográfica/favoritos también actualizan únicamente campos propios para no sobrescribir un estado concurrente. Causa detectada: restauración previa no reconciliaba estados de fichas existentes. Nuevo campo versionado Room v7→v8, codec aditivo y reconciliación por hash/fecha con desempate determinista; las copias históricas sin fecha no degradan decisiones versionadas. Dispositivos antiguos no entienden el nuevo estado: actualizar todos para usarlo.
