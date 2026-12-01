@@ -1,3 +1,9 @@
+## #172 — C03: volumen acreditado, retirada y caché (01/12/2026)
+
+- d228ca75: 7/7 SUCCESS, global 164/164 (46610032615), journeys 6/6 (46610032752, reintento de dependencia Maven), API36 9/9 y API34 interacción 25/25 (46610032685), quality verde. Prueba multipágina de 8194 eventos acreditada, incluyendo conflicto, recuperación, unión y ausencia de pérdida. No repetir ese SHA.
+- Se amplían dos pruebas existentes SharedLibraryJourneyTest: localEvictionChecksOnlySelectionDespiteUnrelatedErrors con evento publicado y otro offline, retirada exacta del original, persistencia de ambos y recuperación en tercera Room; readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent con eliminación de fila simulando restauración y replay desde caché sin descargar bloque. No cambiar producción ni alcance P0. Pendiente CI exacta.
+- SIGUIENTE: validar esas dos pruebas, cerrar C03 si acreditadas, registrar evidencia física pendiente, pasar a C04 solo después. INICIO manual #172 comentario 7306387036.
+
 ## #172 — C02 cerrado, C03 conflicto y volumen (01/12/2026)
 
 - C02 3cbc4713: 7/7 controles verdes, 163/163 general, 6/6 recorridos, 9/9 API36; interacción API34 finalmente verde. Cierre técnico #172 comentario 7305151528. Físico pendiente. C01+C02 cerrados.

@@ -141,6 +141,14 @@ class SharedLibraryJourneyTest {
             }
             assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
             assertEquals("Unchanged verified history must not be downloaded again", 0, historyReads)
+            // Simulate a restore that removes a local row while retaining the
+            // same Room instance. Verified cached bytes must replay it, not
+            // merely mark its ID as already synchronized.
+            a.openHelper.writableDatabase.execSQL("DELETE FROM reading_activity WHERE id = ?", arrayOf(first.id))
+            assertNull(a.readingActivityDao().find(first.id))
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals("Verified cached rows must replay without remote reads", 0, historyReads)
             val damaged = File(root, "_Sincronizacion").listFiles()!!.first { it.name.startsWith("bia-history-") }
             val original = damaged.readBytes()
             damaged.appendText("damaged")
@@ -1068,7 +1076,14 @@ class SharedLibraryJourneyTest {
             val second = original("second")
             val other = original("unselected")
             listOf(first, second, other).forEach { db.bookDao().insert(it) }
+            val savedHistory = ReadingActivityEntity("eviction-history-saved", "session-before-eviction",
+                first.contentHash, owner, 1000L, 2000L, "UTC", "VISUAL_ESTIMATED")
+            val pendingHistory = savedHistory.copy(id = "eviction-history-offline",
+                startMs = 3000L, endMs = 4000L)
+            db.readingActivityDao().record(listOf(savedHistory))
             assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            // This event is still offline when the selected original is removed.
+            db.readingActivityDao().record(listOf(pendingHistory))
             db.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 100L))
             val note = AnnotationEntity("selected-note", first.id, "chapter:2", "quote", "retained note", "NOTE", 0, 1L, 101L)
             db.readingDao().insertAnnotation(note)
@@ -1083,6 +1098,8 @@ class SharedLibraryJourneyTest {
             assertTrue(File(second.localPath).isFile)
             assertTrue(File(other.localPath).isFile)
             assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
+            assertEquals(setOf(savedHistory, pendingHistory),
+                db.readingActivityDao().forBook(first.contentHash).toSet())
             assertEquals(first.contentHash, SharedDocumentStore.hash(File(cloud, first.fileName).readBytes()))
 
             // Missing selected remote original, with no safe publication:
@@ -1127,6 +1144,16 @@ class SharedLibraryJourneyTest {
             assertEquals(first.contentHash, SharedDocumentStore.hash(recovered.readBytes()))
             assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
             assertEquals("retained note", db.readingDao().annotation(note.id)!!.body)
+            assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            assertEquals(setOf(savedHistory, pendingHistory),
+                db.readingActivityDao().forBook(first.contentHash).toSet())
+            val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+            try {
+                assertTrue(SharedLibrary.syncStore(base, fresh, "c".repeat(32)).errors.isEmpty())
+                assertEquals("Offline history must survive local eviction and reach another installation",
+                    setOf(savedHistory, pendingHistory),
+                    fresh.readingActivityDao().forBook(first.contentHash).toSet())
+            } finally { fresh.close() }
         } finally { db.close(); root.deleteRecursively() }
     }
 

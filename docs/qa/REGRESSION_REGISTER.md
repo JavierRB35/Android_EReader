@@ -261,3 +261,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C02: b68cedf2 superó 7/7 gates, 162/162 global y la regresión real MOBI en API34/36. `EpubReadingJourneyDeviceTest.historyPersistsInBothEpubSurfacesAndExcludesStoppedActivity` amplía a lector EPUB real con hash válido, ambos modos, stop/resume y recreación; persistencia, no solapamiento, no avance ficticio. Pendiente CI.
 
 - #172 C03: prueba instrumental multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication (8194 eventos en A/B; bloques, unión de tiempo, conflicto, conservación, tercera Room y replay idempotente). Pendiente CI. C02 cerrado 3cbc4713, 7/7 controles.
+
+- #172 C03: d228ca75 7/7 y 164/164, reconciliación de 8194 eventos acreditada. Ampliadas pruebas existentes de retirada seleccionada con historial offline y replay de caché tras pérdida local simulada. Pendiente CI, no declarar C03 cerrado.
