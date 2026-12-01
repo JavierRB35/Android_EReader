@@ -265,3 +265,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C03: d228ca75 7/7 y 164/164, reconciliación de 8194 eventos acreditada. Ampliadas pruebas existentes de retirada seleccionada con historial offline y replay de caché tras pérdida local simulada. Pendiente CI, no declarar C03 cerrado.
 
 - #172 C04: pagedExportStagesOnlyBoundedBlocksAndPreservesAllEvents (8195 eventos, tres bloques y corrupción de temporal). Exportación completa usa páginas Room y staging; lectura/restauración acotadas aún pendientes. CI pendiente. C03 cerrado con regresión 164/164.
+
+- #172 C04: 55c9b411 7/7 verde, global 164/164. Staging de ZIP y replay transaccional paginado con nueva prueba stagedHistoryRestoresMultipageAndRollsBackOnLateCollision. Pendiente CI, no declarar C04 cerrado.

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.room.withTransaction
+import com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.replayHistoryBlocks
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookEntity
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +72,7 @@ class CompleteBackupManager(
                 // Never replace a central catalogue with only a subset of its books.
                 if (replaceExisting) safeguardPreviousCopy(uri)
                 val previous = if (replaceExisting) recoveryFile.inputStream().use {
-                    CompleteBackupArchive.read(it, stage, missing)
+                    CompleteBackupArchive.readStaged(it, stage, missing)
                 } else null
                 val priorSnapshot = previous?.let { BackupCodec.fromJson(it.json) }
                 val priorMetadata = priorSnapshot?.books.orEmpty()
@@ -85,7 +86,7 @@ class CompleteBackupManager(
                 val (history, mergedJson) = database.withTransaction {
                     val dao = database.readingActivityDao()
                     dao.record(priorSnapshot?.readingActivity.orEmpty())
-                    previous?.readingActivity.orEmpty().chunked(256).forEach { dao.record(it) }
+                    previous?.replayHistoryBlocks { page -> dao.record(page) }
                     database.readingAnalyticsEditDao().merge(priorSnapshot?.analyticsEdits.orEmpty())
                     val blocks = CompleteBackupArchive.stageHistory(File(stage, "history-export")) { after, limit ->
                         dao.pageAfter(after, limit)
@@ -275,7 +276,7 @@ class CompleteBackupManager(
         var committed = false
         try {
             val content = context.contentResolver.openInputStream(uri)?.use { input ->
-                CompleteBackupArchive.read(input, stage, wantedHashes)
+                CompleteBackupArchive.readStaged(input, stage, wantedHashes)
             } ?: throw IllegalArgumentException("No se puede leer el archivo de copia.")
             coroutineContext.ensureActive()
             val snapshot = BackupCodec.fromJson(content.json)
@@ -352,7 +353,7 @@ class CompleteBackupManager(
             // Room transaction restores metadata and file paths together.
             // Staged originals are verified/materialized before any DB mutation.
             val report = BackupManager(database, appVersion, context.filesDir)
-                .restoreJson(content.json, finalPaths, additionalReadingActivity = content.readingActivity)
+                .restoreArchive(content, finalPaths)
             committed = true
             ImportResult(report, finalPaths.size, content.bytes, included.map { it.contentHash }.toSet(),
                 fromArchive.filter { it.contentHash in content.missingHashes }.map { it.title })

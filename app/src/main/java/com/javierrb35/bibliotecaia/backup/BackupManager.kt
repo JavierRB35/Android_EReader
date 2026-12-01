@@ -1,6 +1,7 @@
 package com.javierrb35.bibliotecaia.backup
 
 import androidx.room.withTransaction
+import com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.replayHistoryBlocks
 import com.javierrb35.bibliotecaia.data.AnnotationEntity
 import com.javierrb35.bibliotecaia.data.AnnotationVersionEntity
 import com.javierrb35.bibliotecaia.data.AppDatabase
@@ -48,7 +49,18 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
 
     suspend fun restoreJson(json: String, availableOriginals: Map<String, String> = emptyMap(),
                             synchronize: Boolean = false,
-                            additionalReadingActivity: List<com.javierrb35.bibliotecaia.data.ReadingActivityEntity> = emptyList()): RestoreReport {
+                            additionalReadingActivity: List<com.javierrb35.bibliotecaia.data.ReadingActivityEntity> = emptyList()): RestoreReport =
+        restoreInternal(json, availableOriginals, synchronize, additionalReadingActivity, null)
+
+    internal suspend fun restoreArchive(content: CompleteBackupArchive.Contents,
+                                       availableOriginals: Map<String, String> = emptyMap(),
+                                       synchronize: Boolean = false): RestoreReport =
+        restoreInternal(content.json, availableOriginals, synchronize, content.readingActivity, content)
+
+    private suspend fun restoreInternal(json: String, availableOriginals: Map<String, String>,
+                                       synchronize: Boolean,
+                                       additionalReadingActivity: List<com.javierrb35.bibliotecaia.data.ReadingActivityEntity>,
+                                       archive: CompleteBackupArchive.Contents?): RestoreReport {
         // Validación ANTES de tocar la base (Issue #10.4): estructura, versión y entradas.
         val decoded = BackupCodec.fromJson(json)
         val incomingSnapshot = decoded.copy(readingActivity = ReadingHistoryCodec.union(decoded.readingActivity, additionalReadingActivity))
@@ -237,7 +249,9 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
 
             // Immutable activity survives removal of a book or a local UUID change.
             // A collision rolls back the entire restore, including metadata.
-            db.readingActivityDao().record(snapshot.readingActivity)
+            val activityDao = db.readingActivityDao()
+            activityDao.record(snapshot.readingActivity)
+            archive?.replayHistoryBlocks { page -> activityDao.record(page) }
             db.readingAnalyticsEditDao().merge(snapshot.analyticsEdits)
 
             RestoreReport(

@@ -773,7 +773,7 @@ object SharedLibrary {
                 try {
                     onProgress("Comprobando la copia ZIP y sus originales…")
                     val content = context.contentResolver.openInputStream(zip)?.use {
-                        CompleteBackupArchive.read(it, stage)
+                        CompleteBackupArchive.readStaged(it, stage)
                     } ?: throw IOException("No se puede leer el ZIP.")
                     val result = migrateZipStore(store, db, ReadingPositionSafSync.deviceId(context),
                         content, context.filesDir, onProgress)
@@ -867,7 +867,7 @@ object SharedLibrary {
             }
         }
         // No availableOriginals paths: all ZIP originals remain in Drive.
-        manager.restoreJson(content.json, synchronize = true, additionalReadingActivity = content.readingActivity)
+        manager.restoreArchive(content, synchronize = true)
         onProgress("Publicando y verificando el catálogo compartido…")
         val outcome = publish(owner, store, db, known.values.flatten())
         if (outcome == PublishOutcome.HISTORY_PENDING)

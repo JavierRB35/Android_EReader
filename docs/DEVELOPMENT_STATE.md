@@ -1,3 +1,9 @@
+## #172 — C04: restauración acotada y rollback tardío (01/12/2026)
+
+- 55c9b411: 7/7 SUCCESS, global 164/164 46630608525/job 142583822728, quality 46630608653; exportación paginada acreditada, ANR previo no repetido. No repetir SHA.
+- CompleteBackupArchive.readStaged valida y guarda bloques individualmente y usa VerifiedHistoryIndex temporal para IDs repetidos; verifica conflicto con legado antes de mutar Room. CompleteBackupManager usa staging en reemplazo y restore, SharedLibrary.migrateZip usa mismo camino. BackupManager.restoreArchive revalida bloques y aplica páginas de 256 en transacción única de metadatos e historial, con rollback ante fallo tardío. Compatibilidad de lectura antigua y formato ZIP conservados. Límite inline antiguo permanece.
+- Prueba instrumental stagedHistoryRestoresMultipageAndRollsBackOnLateCollision: 8195 eventos, tres bloques, original, colisión final, corrupción temporal y rollback, recuperación idempotente. CI pendiente. Falta acreditar reemplazo y migración Drive completos y límites antes de cerrar. INICIO #7309476586.
+
 ## #172 — C04 corrección de prueba JVM
 
 C04 — 01/12/2026: HEAD 86e12187, quality 46623056083: 333 tests, 1 failed, 1 skipped; ReadingHistoryZipTest initializationError (InvalidTestClassError). La prueba expression-body infería retorno de assertThrows; se declara Unit explícito para JUnit4. Interacción API34 46623055773: ANR inesperado, preservado por el script; no se relaja control. Otros cinco workflows verdes. Pendiente validar nuevo SHA y completar staging/replay de restauración. INICIO #7308798559.

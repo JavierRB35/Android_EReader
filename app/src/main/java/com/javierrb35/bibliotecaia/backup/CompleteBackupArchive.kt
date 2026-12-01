@@ -4,6 +4,7 @@ import com.javierrb35.bibliotecaia.data.BookEntity
 import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
 import org.json.JSONObject
 import kotlinx.coroutines.ensureActive
+import com.javierrb35.bibliotecaia.sync.VerifiedHistoryIndex
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -38,7 +39,8 @@ object CompleteBackupArchive {
     data class Contents(val json: String, val staged: Map<String, File>, val bytes: Long,
                         val missingHashes: Set<String> = emptySet(),
                         val coverFiles: Map<String, File> = emptyMap(),
-                        val readingActivity: List<ReadingActivityEntity> = emptyList()) {
+                        val readingActivity: List<ReadingActivityEntity> = emptyList(),
+                        val stagedHistory: List<StagedHistoryBlock> = emptyList()) {
         val bookCount: Int get() = staged.size
     }
 
@@ -63,7 +65,30 @@ object CompleteBackupArchive {
 
     /** Only descriptors remain in memory; block payloads are staged on disk.
      * The caller owns the private directory and removes it on every exit. */
-    internal data class StagedHistoryBlock(val name: String, val count: Int, val file: File)
+    data class StagedHistoryBlock internal constructor(val name: String, val count: Int, val file: File) {
+        internal fun verifiedRows(): List<ReadingActivityEntity> {
+            require(file.isFile && file.length() in 1L..ReadingHistoryBlocks.MAX_BYTES.toLong()) {
+                "Bloque temporal de historial ausente o sobredimensionado."
+            }
+            return ReadingHistoryBlocks.decode(name, file.readBytes()).also {
+                require(it.size == count) { "Recuento de historial incorrecto." }
+            }
+        }
+    }
+
+    /** Recheck bytes at point of use; callers execute all pages in the SAME
+     * Room transaction, so a late collision or staging failure rolls back. */
+    internal suspend fun Contents.replayHistoryBlocks(
+        record: suspend (List<ReadingActivityEntity>) -> Unit
+    ) {
+        for (block in stagedHistory) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            for (page in block.verifiedRows().chunked(256)) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                record(page)
+            }
+        }
+    }
 
     internal suspend fun stageHistory(directory: File,
         pageAfter: suspend (String, Int) -> List<ReadingActivityEntity>): List<StagedHistoryBlock> {
@@ -183,8 +208,25 @@ object CompleteBackupArchive {
         return total
     }
 
-    /** Extract only declared originals into a private staging directory. */
-    fun read(input: InputStream, stageDir: File, wantedHashes: Set<String>? = null): Contents {
+    /** Compatibility entry point for bounded fixtures and legacy callers. */
+    fun read(input: InputStream, stageDir: File, wantedHashes: Set<String>? = null): Contents =
+        readInternal(input, stageDir, wantedHashes, null, null)
+
+    /** Production ZIP path: verify every block and cross-block identity with
+     * a disposable disk index, never collect the partitioned history in heap.
+     * Legacy inline history remains supported under its existing codec limits.
+     * The caller owns stageDir and must remove it in finally. */
+    internal fun readStaged(input: InputStream, stageDir: File, wantedHashes: Set<String>? = null): Contents {
+        require(stageDir.isDirectory) { "No existe el espacio temporal de restauración." }
+        val directory = File(stageDir, "history-import")
+        require(directory.mkdir()) { "No se puede preparar el historial temporal." }
+        return VerifiedHistoryIndex(directory).use { index ->
+            readInternal(input, stageDir, wantedHashes, directory, index)
+        }
+    }
+
+    private fun readInternal(input: InputStream, stageDir: File, wantedHashes: Set<String>?,
+                             historyDir: File?, historyIndex: VerifiedHistoryIndex?): Contents {
         require(stageDir.isDirectory) { "No existe el espacio temporal de restauración." }
         var json: String? = null
         var expected: Map<String, BookEntity>? = null
@@ -194,6 +236,8 @@ object CompleteBackupArchive {
         val coverEntries = hashSetOf<String>()
         val historyEntries = hashSetOf<String>()
         val history = mutableListOf<ReadingActivityEntity>()
+        val stagedHistory = mutableListOf<StagedHistoryBlock>()
+        var legacyHistory = emptyMap<String, ReadingActivityEntity>()
         var expectedHistory = emptyMap<String, Int>()
         var declaredHashes: Set<String> = emptySet()
         var coverBytes = 0L
@@ -225,7 +269,9 @@ object CompleteBackupArchive {
                     }
                     json = data.toString(Charsets.UTF_8.name())
                     validateCompleteMetadata(json)
-                    val books = BackupCodec.fromJson(json).books
+                    val snapshot = BackupCodec.fromJson(json)
+                    val books = snapshot.books
+                    if (historyIndex != null) legacyHistory = snapshot.readingActivity.associateBy { it.id }
                     require(books.size <= MAX_BOOKS) { "La copia contiene demasiados libros." }
                     books.forEach(::validateBook)
                     require(books.map { it.id }.distinct().size == books.size) { "La copia repite identificadores de libros." }
@@ -266,9 +312,23 @@ object CompleteBackupArchive {
                             require(bytes.size() <= ReadingHistoryBlocks.MAX_BYTES - n)
                             bytes.write(buffer, 0, n)
                         }
-                        val rows = ReadingHistoryBlocks.decode(entry.name.removePrefix("history/"), bytes.toByteArray())
+                        val name = entry.name.removePrefix("history/")
+                        val payload = bytes.toByteArray()
+                        val rows = ReadingHistoryBlocks.decode(name, payload)
                         require(rows.size == expectedHistory.getValue(entry.name)) { "Recuento de historial incorrecto." }
-                        history.addAll(rows)
+                        if (historyIndex != null) {
+                            require(historyIndex.missing(rows).size == rows.size) {
+                                "Eventos repetidos entre bloques de historial."
+                            }
+                            require(rows.all { row -> legacyHistory[row.id]?.let { it == row } != false }) {
+                                "Conflicto de identidad del historial lector."
+                            }
+                            historyIndex.add(rows)
+                            val target = File(requireNotNull(historyDir), name)
+                            require(!target.exists()) { "Bloque de historial repetido." }
+                            target.writeBytes(payload)
+                            stagedHistory.add(StagedHistoryBlock(name, rows.size, target))
+                        } else history.addAll(rows)
                         historyEntries.add(entry.name)
                     } else if (coverMatch != null) {
                         val bookHash = coverMatch.groupValues[1]
@@ -336,6 +396,9 @@ object CompleteBackupArchive {
         require(expectedHistory.keys == historyEntries) { "Faltan bloques de historial lector." }
         require(expected!!.keys == seen - METADATA - coverEntries - historyEntries) {
             "Faltan originales: el archivo no es una copia completa."
+        }
+        if (historyIndex != null) {
+            return Contents(metadata, staged, total, missing, covers, stagedHistory = stagedHistory)
         }
         val verifiedHistory = ReadingHistoryCodec.union(history)
         require(verifiedHistory.size == history.size) { "Eventos repetidos entre bloques de historial." }
