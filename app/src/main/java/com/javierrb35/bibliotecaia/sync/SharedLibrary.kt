@@ -897,6 +897,15 @@ object SharedLibrary {
             val tree = uri(context) ?: return@withLock false
             store(context).use { source ->
                 val packages = source.pcImports().sortedBy { it.name }
+                val queuedKey = "pc_import_queued:" + tree.toString()
+                val saved = prefs(context).getStringSet(queuedKey, emptySet()).orEmpty().toSet()
+                val queued = saved.intersect(packages.map { it.name }.toSet()).toMutableSet()
+                fun saveQueued() {
+                    check(prefs(context).edit().putStringSet(queuedKey, queued.toSet()).commit()) {
+                        "No se pudo guardar el estado de catalogación del envío."
+                    }
+                }
+                if (saved != queued) saveQueued()
                 if (packages.isEmpty()) return@withLock false
                 val cursorKey = "pc_import_cursor:" + tree.toString()
                 val cursor = prefs(context).getString(cursorKey, "").orEmpty()
@@ -907,7 +916,6 @@ object SharedLibrary {
                 try {
                     val content = SharedPcImports.read(source, item, stage)
                     val incoming = BackupCodec.fromJson(content.json).books.map { it.contentHash }.toSet()
-                    val before = db.backupDao().booksAll().map { it.contentHash }.toSet()
                     val result = migrateZipStore(source, db, ReadingPositionSafSync.deviceId(context),
                         content, context.filesDir, strictExternal = true)
                     require(uri(context) == tree) { "La biblioteca ha cambiado." }
@@ -920,17 +928,30 @@ object SharedLibrary {
                         .apply()
                     rememberCovers(tree, source.list())
                     changes.value += 1
-                    // Only the device which retires the handoff should enqueue
-                    // automatic classification. A concurrent reader may have
-                    // reconciled the same metadata, but never uploads its bytes.
-                    if (source.retirePcImport(item) &&
-                        com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
-                        val ids = db.backupDao().booksAll()
-                            .filter { it.contentHash in incoming && it.contentHash !in before }
-                            .map { it.id }
-                        if (ids.isNotEmpty()) {
-                            com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.enqueue(context, all = false, ids = ids)
+                    // Enqueue before retirement. If publication succeeded but
+                    // enqueue failed, retry even when the books are now in Room.
+                    // Completed classification rows are never enqueued again.
+                    // SAF cannot provide an exactly-once distributed IA claim.
+                    val retired = SharedPcImports.finish(item.name in queued, enqueue = {
+                        if (com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
+                            val ids = db.backupDao().booksAll().filter { book ->
+                                if (book.contentHash !in incoming) false else {
+                                    val row = db.classificationDao().byBook(book.id)
+                                    row == null || row.status ==
+                                        com.javierrb35.bibliotecaia.data.BookClassificationEntity.STATUS_PENDING
+                                }
+                            }.map { it.id }
+                            if (ids.isNotEmpty()) {
+                                com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.enqueue(context, all = false, ids = ids)
+                            }
                         }
+                    }, markQueued = {
+                        queued.add(item.name)
+                        saveQueued()
+                    }, retire = { source.retirePcImport(item) })
+                    if (retired) {
+                        queued.remove(item.name)
+                        saveQueued()
                     }
                     scheduleCatalogRepair(context)
                     source.pcImports().isNotEmpty()

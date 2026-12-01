@@ -54,6 +54,68 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun windowsHandoffKeepsRequestUntilClassificationIsDurablyQueued() = runBlocking {
+        var queued = false
+        var attempts = 0
+        var retireCalls = 0
+        try {
+            SharedPcImports.finish(queued, enqueue = {
+                attempts++
+                error("Queue unavailable")
+            }, markQueued = { queued = true }, retire = { retireCalls++; true })
+            fail("A failed enqueue must propagate")
+        } catch (_: IllegalStateException) { }
+        assertFalse(queued)
+        assertEquals(0, retireCalls)
+        assertFalse(SharedPcImports.finish(queued, enqueue = { attempts++ },
+            markQueued = { queued = true }, retire = { retireCalls++; false }))
+        assertTrue(queued)
+        assertEquals(2, attempts)
+        assertTrue(SharedPcImports.finish(queued, enqueue = { attempts++ },
+            markQueued = { queued = true }, retire = { retireCalls++; true }))
+        assertEquals(2, attempts)
+        assertEquals(2, retireCalls)
+    }
+
+    @Test fun windowsProducerFixtureIsAcceptedByAndroidWithoutConversion() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val assets = instrumentation.context.assets
+        val fixture = "pc-import-fixture/"
+        val root = File(context.cacheDir, "pc-cross-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val technical = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val name = assets.open(fixture + "name.txt").bufferedReader().use { it.readText().trim() }
+            val payload = assets.open(fixture + "handoff.zip").use { it.readBytes() }
+            val bytes = assets.open(fixture + "original.epub").use { it.readBytes() }
+            val hash = SharedDocumentStore.hash(bytes)
+            assertEquals(SharedPcImports.hash(name), SharedDocumentStore.hash(payload))
+            val handoff = File(technical, name).apply { writeBytes(payload) }
+            val stage = File(root, "stage").apply { mkdirs() }
+            val item = SharedDocumentStore.Item(name, Uri.fromFile(handoff), handoff.length())
+            val content = SharedPcImports.read(store, item, stage)
+            assertEquals(setOf(hash), content.missingHashes)
+            val original = File(cloud, "Libro.epub").apply { writeBytes(bytes) }
+            val result = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+            assertTrue(result.errors.toString(), result.errors.isEmpty())
+            assertTrue(hash in result.verifiedNow)
+            assertTrue(SharedLibrary.syncStore(store, b, "b".repeat(32)).errors.isEmpty())
+            val book = b.backupDao().booksAll().single()
+            assertEquals(hash, book.contentHash)
+            assertEquals("Título PC", book.title)
+            assertEquals("Autor PC", book.authors)
+            assertEquals("", book.localPath)
+            assertEquals("Argumento", b.synopsisDao().byBook(book.id)?.text)
+            assertTrue(b.refsDao().tagNamesForBook(book.id).contains("Historia"))
+            assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
+            assertEquals(1, cloud.listFiles()!!.count { it.extension == "epub" })
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "pc-import-182-" + UUID.randomUUID()).apply { mkdirs() }

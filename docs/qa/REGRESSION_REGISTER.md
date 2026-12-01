@@ -123,3 +123,5 @@ Conservar PENDING/FINISHED históricos y nuevo WANT_TO_READ, estado explícito i
 
 ## #182 — Importación interoperable Windows/Android
 Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de metadatos temporal; Android verifica y publica recibos. Reintento sin duplicados, colisión sin pérdida, paquete antes de original no crea ficha fantasma, hash y tamaño obligatorios, protección de bajas y datos de lectura. Pruebas permanentes: test_pc_importer, EXE --self-test, SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges. Implementado WIP, CI y prueba cruzada/real pendientes. No certificar concurrencia distribuida ni aceptación física.
+
+- #182 (cierre): SharedLibraryJourneyTest.windowsHandoffKeepsRequestUntilClassificationIsDurablyQueued y windowsProducerFixtureIsAcceptedByAndroidWithoutConversion protegen pérdida de encolado y contrato cruzado real. Los gates emulador generan fixture con productor Python. Validación del nuevo HEAD pendiente. No certificar exactly-once distribuido en SAF.

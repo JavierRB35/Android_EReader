@@ -31,6 +31,20 @@ internal object SharedPcImports {
         return content
     }
 
+    /**
+     * Never delete the only durable cross-device request before the local
+     * classification queue accepts it. The caller persists the queue marker
+     * so a retry after a refused deletion doesn't enqueue again.
+     */
+    suspend fun finish(alreadyQueued: Boolean, enqueue: suspend () -> Unit,
+                       markQueued: () -> Unit, retire: () -> Boolean): Boolean {
+        if (!alreadyQueued) {
+            enqueue()
+            markQueued()
+        }
+        return retire()
+    }
+
     fun validate(content: CompleteBackupArchive.Contents) {
         val snapshot = BackupCodec.fromJson(content.json)
         val books = snapshot.books
