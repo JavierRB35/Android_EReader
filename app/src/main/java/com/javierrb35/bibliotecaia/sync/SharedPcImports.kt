@@ -5,6 +5,7 @@ import com.javierrb35.bibliotecaia.backup.CompleteBackupArchive
 import com.javierrb35.bibliotecaia.data.BookFormat
 import com.javierrb35.bibliotecaia.data.ReadingStatus
 import java.io.File
+import java.security.MessageDigest
 import org.json.JSONObject
 
 /**
@@ -18,14 +19,44 @@ internal object SharedPcImports {
     private val pattern = Regex("bia-pc-import-v1-([a-f0-9]{64})\\.zip")
     fun hash(name: String): String? = pattern.matchEntire(name)?.groupValues?.get(1)
 
+    fun validAdvertisedSize(size: Long): Boolean = size == -1L || size in 1..MAX_BYTES
+
+    fun matchesVerifiedSize(advertised: Long, actual: Long): Boolean =
+        validAdvertisedSize(advertised) && actual in 1..MAX_BYTES &&
+            (advertised == -1L || advertised == actual)
+
     fun read(store: SharedStore, item: SharedDocumentStore.Item, stage: File): CompleteBackupArchive.Contents {
         val expected = requireNotNull(hash(item.name))
-        require(!item.directory && item.size in 1..MAX_BYTES) {
+        require(!item.directory && validAdvertisedSize(item.size)) {
             "El envío de Windows está incompleto o excede el límite."
         }
         val zip = File(stage, "handoff.zip")
-        // Read exactly the bytes advertised by this immutable handoff.
-        store.extract(item, zip, expected, item.size)
+        // SAF may not expose COLUMN_SIZE for a cloud document (-1). Its
+        // immutable name still authenticates the complete bounded stream.
+        // Do not trust an unknown or stale size, and never accept partial bytes.
+        val digest = MessageDigest.getInstance("SHA-256")
+        var count = 0L
+        store.open(item).use { input ->
+            zip.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException("Envío cancelado.")
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    count += n
+                    require(count <= MAX_BYTES && (item.size == -1L || count <= item.size)) {
+                        "El envío de Windows supera el tamaño permitido."
+                    }
+                    digest.update(buffer, 0, n)
+                    output.write(buffer, 0, n)
+                }
+            }
+        }
+        require(count > 0 && (item.size == -1L || count == item.size) &&
+            digest.digest().joinToString("") { "%02x".format(it) } == expected) {
+            "El envío de Windows no está íntegro; espera a que Drive termine de sincronizar."
+        }
         val unpacked = File(stage, "metadata").apply { check(mkdir()) }
         val content = zip.inputStream().use { CompleteBackupArchive.read(it, unpacked) }
         validate(content)

@@ -120,8 +120,12 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
         val exact = childrenOf(parent).singleOrNull {
             it.name == item.name && !it.directory && sameDocument(it.uri, item.uri)
         } ?: return false
-        if (exact.size !in 1..SharedPcImports.MAX_BYTES || exact.size != item.size ||
-            !verify(exact, hash, exact.size)) return false
+        if (!SharedPcImports.validAdvertisedSize(exact.size) ||
+            !SharedPcImports.validAdvertisedSize(item.size)) return false
+        // Recheck identity AND exact bytes, including providers with no size.
+        val (actualHash, actualSize) = open(exact).use { digest(it, SharedPcImports.MAX_BYTES) }
+        if (actualHash != hash || !SharedPcImports.matchesVerifiedSize(exact.size, actualSize) ||
+            !SharedPcImports.matchesVerifiedSize(item.size, actualSize)) return false
         return DocumentsContract.deleteDocument(resolver, exact.uri)
     }
     override fun open(item: Item): InputStream = resolver.openInputStream(item.uri)

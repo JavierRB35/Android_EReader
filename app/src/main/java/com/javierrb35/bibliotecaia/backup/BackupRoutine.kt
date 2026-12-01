@@ -170,6 +170,10 @@ object BackupRoutine {
                 if (com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(context)) {
                     val shared = com.javierrb35.bibliotecaia.sync.SharedLibrary
                     if (shared.namedFolderMode(context)) {
+                        // Explicit Biblioteca completa access must also discover
+                        // new PC handoffs; metadata refresh alone cannot adopt them.
+                        // Enqueue outside the catalogue read, without blocking UI.
+                        shared.schedulePcImports(context)
                         val result = shared.refreshCatalogue(context, database)
                         require(result.errors.isEmpty()) { result.errors.joinToString(" · ") }
                     } else shared.sync(context, database)
