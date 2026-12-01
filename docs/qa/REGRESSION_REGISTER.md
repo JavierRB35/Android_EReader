@@ -120,3 +120,12 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 
 ## #179 — Estados de lectura
 Conservar PENDING/FINISHED históricos y nuevo WANT_TO_READ, estado explícito independiente de progreso/localización/favorito; escrituras parciales de descarga, revinculación y edición impiden sobrescrituras de fichas obsoletas; reconciliación por SHA-256 y fecha por estado (desempate determinista; datos legacy sin fecha no sobrescriben). Pruebas BackupCodecTest, LibrarySearchTest, BackupRestoreInstrumentedTest (migración v7→v8 y estado), SharedLibraryJourneyTest (A/B y cambios offline), LibraryHomeUxDeviceTest (filtros y recreación), BookDetailLaunchTest (selector de ficha y persistencia). Pendiente CI, APK y aceptación física con dos dispositivos actualizados.
+
+## #182 — Importación interoperable Windows/Android
+Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de metadatos temporal; Android verifica y publica recibos. Reintento sin duplicados, colisión sin pérdida, paquete antes de original no crea ficha fantasma, hash y tamaño obligatorios, protección de bajas y datos de lectura. Pruebas permanentes: test_pc_importer, EXE --self-test, SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges. Implementado WIP, CI y prueba cruzada/real pendientes. No certificar concurrencia distribuida ni aceptación física.
+
+- #182 (cierre): SharedLibraryJourneyTest.windowsHandoffKeepsRequestUntilClassificationIsDurablyQueued y windowsProducerFixtureIsAcceptedByAndroidWithoutConversion protegen pérdida de encolado y contrato cruzado real. Los gates emulador generan fixture con productor Python. Validación del nuevo HEAD pendiente. No certificar exactly-once distribuido en SAF.
+
+- #182 (concurrencia/repetición): descriptor tardío no puede añadir etiquetas a una ficha existente, reemplazar argumento, posición o marca de clasificación ni resucitar bajas. SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges amplía regresión. Windows PcImporterTest.test_android_original_appearing_between_scan_and_reservation_is_reused. CI del incremento pendiente.
+
+- #182 (destinatario IA): el productor fija pcCatalogOwner y el consumidor no encola ni retira desde otro dispositivo; prueba cruzada verifica publicación B con A offline y posterior aceptación A, productor verifica identidad inmutable y reintento. CI del incremento pendiente. No prometer exclusión global de IA ajena a un envío.

@@ -21,6 +21,8 @@ internal interface SharedStore : java.io.Closeable {
     val namedOriginals: Boolean get() = false
     fun commit() {}
     fun retireManagedState(item: SharedDocumentStore.Item, owner: String): Boolean = false
+    fun pcImports(): List<SharedDocumentStore.Item> = emptyList()
+    fun retirePcImport(item: SharedDocumentStore.Item): Boolean = false
     fun canDeleteOriginal(item: SharedDocumentStore.Item): Boolean = false
     fun deleteVerifiedOriginal(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean = false
     override fun close() {}
@@ -104,6 +106,23 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
                 ((it.name.startsWith("bia-state-") && it.name.endsWith(".json")) || SharedCoverArt.isName(it.name)) }
         }.orEmpty() else emptyList()
         return files + metadata
+    }
+    override fun pcImports(): List<Item> {
+        if (!namedOriginals) return emptyList()
+        val parent = technicalFolder(false) ?: return emptyList()
+        return childrenOf(parent).filter { !it.directory && SharedPcImports.hash(it.name) != null }
+    }
+
+    override fun retirePcImport(item: Item): Boolean {
+        require(namedOriginals && !item.directory)
+        val hash = requireNotNull(SharedPcImports.hash(item.name))
+        val parent = technicalFolder(false) ?: return false
+        val exact = childrenOf(parent).singleOrNull {
+            it.name == item.name && !it.directory && sameDocument(it.uri, item.uri)
+        } ?: return false
+        if (exact.size !in 1..SharedPcImports.MAX_BYTES || exact.size != item.size ||
+            !verify(exact, hash, exact.size)) return false
+        return DocumentsContract.deleteDocument(resolver, exact.uri)
     }
     override fun open(item: Item): InputStream = resolver.openInputStream(item.uri)
         ?: throw IOException("No se puede leer " + item.name)

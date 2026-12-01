@@ -47,6 +47,9 @@ jobs:
             echo "No /dev/kvm on hosted runner: use explicitly enabled TCG fallback."
           fi
 
+      - name: Generate actual Windows importer fixture for Android
+        run: python3 tools/calibre-migrator/generate_pc_fixture.py app/src/androidTest/assets/pc-import-fixture
+
       - name: Run instrumented Android tests in an x86_64 emulator
         # Emulator 37+ refuses -accel off unless this is explicitly enabled.
         # KVM is still preferred when the hosted runner exposes /dev/kvm.

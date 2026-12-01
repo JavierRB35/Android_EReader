@@ -791,14 +791,22 @@ object SharedLibrary {
      * originals into filesDir/books. Preserve previously downloaded paths. */
     internal suspend fun migrateZipStore(store: SharedStore, db: AppDatabase, owner: String,
                                         content: CompleteBackupArchive.Contents, filesDir: File? = null,
-                                        onProgress: (String) -> Unit = {}): StoreResult {
+                                        onProgress: (String) -> Unit = {},
+                                        strictExternal: Boolean = false): StoreResult {
         require(store.namedOriginals) { "La restauración necesita una carpeta compartida." }
+        if (strictExternal) SharedPcImports.validate(content)
         val inv = inventory(store)
         require(inv.errors.isEmpty()) { inv.errors.joinToString(" · ") }
         val manager = BackupManager(db, BuildConfig.VERSION_NAME, filesDir)
         onProgress("Integrando el catálogo compartido…")
         for (json in inv.states) manager.restoreJson(json, synchronize = true)
-        val snapshot = BackupCodec.fromJson(content.json)
+        val incoming = BackupCodec.fromJson(content.json)
+        // A PC handoff is not an explicit resurrection of a deleted book.
+        // Reconcile peer tombstones first and conservatively exclude them.
+        val snapshot = if (strictExternal)
+            manager.withoutDeletedBooks(incoming, db.backupDao().deletedBooksAll()
+                .associate { it.contentHash to Long.MAX_VALUE })
+            else incoming
         val known = inv.receipts.toMutableMap()
         val available = inv.listedHashes().toMutableSet()
         val verifiedNow = mutableSetOf<String>()
@@ -808,7 +816,7 @@ object SharedLibrary {
         // A ZIP has already been validated locally by CompleteBackupArchive.read.
         // Never confuse catalogue membership with a new audit of remote bytes.
         val nameOwners = known.values.flatten().groupBy { it.name }
-        val registered = known.filterValues { receipts ->
+        val registered = if (strictExternal) emptySet() else known.filterValues { receipts ->
             receipts.any { receipt ->
                 val item = inv.items[receipt.name].orEmpty().singleOrNull()
                 item != null && !item.directory && item.size == receipt.bytes &&
@@ -827,7 +835,7 @@ object SharedLibrary {
                 val existing = SharedNamedOriginals.find(store, book, candidates, excluded)
                 val receipt = when {
                     existing != null -> Receipt(book.contentHash, existing.name, book.sizeBytes)
-                    book.contentHash !in content.missingHashes -> {
+                    !strictExternal && book.contentHash !in content.missingHashes -> {
                         val file = content.staged.getValue(CompleteBackupArchive.entryName(book.id))
                         upload(store, book, file, excluded)
                     }
@@ -842,6 +850,10 @@ object SharedLibrary {
             }
             onProgress("Originales de la copia procesados: ${index + 1}/${snapshot.books.size}")
         }
+        // A Windows handoff never advertises an absent or unverified original.
+        // Abort before restoring its metadata; the immutable handoff remains for retry.
+        if (strictExternal) require(errors.isEmpty()) { errors.joinToString(" · ") }
+        val eligibleHashes = snapshot.books.map { it.contentHash }.toSet()
         // Issue #155: portadas ya incluidas en la copia se publican durante la
         // migración; nunca se reabren originales remotos solo para una carátula.
         if (content.coverFiles.isNotEmpty()) {
@@ -849,6 +861,7 @@ object SharedLibrary {
             val listing = store.list()
             for ((hash, file) in content.coverFiles) {
                 coroutineContext.ensureActive()
+                if (strictExternal && hash !in eligibleHashes) continue
                 try {
                     if (SharedCoverArt.read(store, listing, hash) != null) continue
                     val bytes = BookCoverLoader.jpegFromBytes(file.readBytes()) ?: continue
@@ -857,8 +870,20 @@ object SharedLibrary {
                 catch (_: Exception) { /* una portada no bloquea la migración */ }
             }
         }
+        // A PC handoff is an addition, not a metadata edit. A peer may have
+        // imported and edited the same hash while the PC was offline, or this
+        // descriptor may be replayed after its first successful publication.
+        // Verify/repair the original receipt above, but never restore PC tags,
+        // titles, synopsis or defaults onto a book already in the catalogue.
+        val additions = if (strictExternal) {
+            val existing = db.backupDao().booksAll().associate { it.contentHash to Long.MAX_VALUE }
+            val fresh = manager.withoutDeletedBooks(snapshot, existing)
+            val usedTags = fresh.bookTags.map { it.tagId }.toSet()
+            fresh.copy(tags = fresh.tags.filter { it.id in usedTags })
+        } else snapshot
         // No availableOriginals paths: all ZIP originals remain in Drive.
-        manager.restoreJson(content.json, synchronize = true)
+        manager.restoreJson(if (strictExternal) BackupCodec.toJson(additions, BuildConfig.VERSION_NAME, 0)
+            else content.json, synchronize = true)
         onProgress("Publicando y verificando el catálogo compartido…")
         publish(owner, store, db, known.values.flatten())
         store.commit()
@@ -871,6 +896,103 @@ object SharedLibrary {
         }
         return StoreResult(confirmed, errors, verifiedNow.intersect(active))
     }
+    /**
+     * Process at most one Windows handoff per background execution. No new
+     * originals are uploaded here: all bytes must already exist and verify.
+     * Rotating the cursor prevents a delayed/corrupt package starving others.
+     */
+    internal suspend fun consumePcImports(context: Context, db: AppDatabase): Boolean = withContext(Dispatchers.IO) {
+        if (!namedFolderMode(context) || !hasAccess(context)) return@withContext false
+        mutex.withLock {
+            if (!namedFolderMode(context) || !hasAccess(context)) return@withLock false
+            val tree = uri(context) ?: return@withLock false
+            store(context).use { source ->
+                val allPackages = source.pcImports().sortedBy { it.name }
+                val owner = ReadingPositionSafSync.deviceId(context)
+                val seenKey = "pc_import_adopted:" + tree.toString()
+                val savedSeen = prefs(context).getStringSet(seenKey, emptySet()).orEmpty().toSet()
+                val seen = savedSeen.intersect(allPackages.map { it.name }.toSet()).toMutableSet()
+                fun saveSeen() {
+                    check(prefs(context).edit().putStringSet(seenKey, seen.toSet()).commit()) {
+                        "No se pudo guardar la incorporación del envío."
+                    }
+                }
+                if (savedSeen != seen) saveSeen()
+                val packages = allPackages.filterNot { it.name in seen }
+                val queuedKey = "pc_import_queued:" + tree.toString()
+                val saved = prefs(context).getStringSet(queuedKey, emptySet()).orEmpty().toSet()
+                val queued = saved.intersect(allPackages.map { it.name }.toSet()).toMutableSet()
+                fun saveQueued() {
+                    check(prefs(context).edit().putStringSet(queuedKey, queued.toSet()).commit()) {
+                        "No se pudo guardar el estado de catalogación del envío."
+                    }
+                }
+                if (saved != queued) saveQueued()
+                if (packages.isEmpty()) return@withLock false
+                val cursorKey = "pc_import_cursor:" + tree.toString()
+                val cursor = prefs(context).getString(cursorKey, "").orEmpty()
+                val item = packages.firstOrNull { it.name > cursor } ?: packages.first()
+                prefs(context).edit().putString(cursorKey, item.name).apply()
+                val stage = File(context.cacheDir, "pc-import-" + UUID.randomUUID())
+                check(stage.mkdirs())
+                try {
+                    val content = SharedPcImports.read(source, item, stage)
+                    val incoming = BackupCodec.fromJson(content.json).books.map { it.contentHash }.toSet()
+                    val result = migrateZipStore(source, db, owner,
+                        content, context.filesDir, strictExternal = true)
+                    require(uri(context) == tree) { "La biblioteca ha cambiado." }
+                    require(result.errors.isEmpty()) { result.errors.joinToString(" · ") }
+                    val verified = hashes(context).intersect(result.hashes) + result.verifiedNow
+                    prefs(context).edit().putStringSet("hashes", verified)
+                        .putStringSet("catalogue_hashes", result.hashes)
+                        .putLong("last_publication", System.currentTimeMillis())
+                        .putString("status", "Importación Windows integrada en la biblioteca compartida.")
+                        .apply()
+                    rememberCovers(tree, source.list())
+                    changes.value += 1
+                    // Any connected Android can adopt the books. Only the
+                    // immutable recipient may enqueue and retire this request.
+                    // An offline recipient must not block other devices from
+                    // seeing the verified books or repeatedly run their worker.
+                    if (!SharedPcImports.mayRetire(content, owner)) {
+                        seen.add(item.name)
+                        saveSeen()
+                        scheduleCatalogRepair(context)
+                        return@withLock source.pcImports().any { it.name !in seen }
+                    }
+                    val retired = SharedPcImports.finish(item.name in queued, enqueue = {
+                        if (SharedPcImports.shouldEnqueue(content, owner) &&
+                            com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
+                            val ids = db.backupDao().booksAll().filter { book ->
+                                if (book.contentHash !in incoming) false else {
+                                    val row = db.classificationDao().byBook(book.id)
+                                    row == null || row.status ==
+                                        com.javierrb35.bibliotecaia.data.BookClassificationEntity.STATUS_PENDING
+                                }
+                            }.map { it.id }
+                            if (ids.isNotEmpty()) {
+                                com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.enqueue(context, all = false, ids = ids)
+                            }
+                        }
+                    }, markQueued = {
+                        queued.add(item.name)
+                        saveQueued()
+                    }, retire = { source.retirePcImport(item) })
+                    if (retired) {
+                        queued.remove(item.name)
+                        saveQueued()
+                    }
+                    scheduleCatalogRepair(context)
+                    source.pcImports().any { it.name !in seen }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    recordFailure(context, e)
+                    true
+                } finally { stage.deleteRecursively() }
+            }
+        }
+    }
+
     private fun verifiedCopy(store: SharedStore, inv: Inventory, book: BookEntity, target: File) {
         for (receipt in inv.receipts[book.contentHash].orEmpty()) {
             if (receipt.bytes != book.sizeBytes) continue
@@ -1654,6 +1776,14 @@ object SharedLibrary {
         work.enqueueUniquePeriodicWork("shared-library-periodic", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<SharedLibraryWorker>(15, TimeUnit.MINUTES).build())
         scheduleCovers(context)
+        schedulePcImports(context)
+    }
+    internal fun schedulePcImports(context: Context) {
+        if (!namedFolderMode(context)) return
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("shared-library-pc-imports", ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<SharedPcImportWorker>()
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
     }
     internal fun scheduleCovers(context: Context) {
         if (!namedFolderMode(context)) return
@@ -1672,6 +1802,7 @@ class SharedLibraryWorker(context: Context, params: WorkerParameters) : Coroutin
             val db = AppDatabase.get(applicationContext)
             val result = SharedLibrary.syncMetadata(applicationContext, db)
             SharedLibrary.scheduleCovers(applicationContext)
+            SharedLibrary.schedulePcImports(applicationContext)
             // La reparación también se propaga: la sincronización publica las
             // correcciones y los peers reconcilian sus placeholders (#155).
             if (SharedLibrary.placeholderBooks(db).isNotEmpty())
@@ -1685,6 +1816,18 @@ class SharedLibraryWorker(context: Context, params: WorkerParameters) : Coroutin
             SharedLibrary.recordFailure(applicationContext, e)
             Result.retry()
         }
+    }
+}
+
+/** Windows handoffs are independent from routine metadata and cover workers. */
+class SharedPcImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = try {
+        if (SharedLibrary.consumePcImports(applicationContext, AppDatabase.get(applicationContext)))
+            Result.retry() else Result.success()
+    } catch (e: CancellationException) { throw e }
+    catch (e: Exception) {
+        SharedLibrary.recordFailure(applicationContext, e)
+        Result.retry()
     }
 }
 
