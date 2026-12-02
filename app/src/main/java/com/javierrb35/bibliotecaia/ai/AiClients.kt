@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Adaptadores de proveedores IA (BYOK, Prompt Maestro §12-13): Gemini y Groq.
+ * Adaptadores BYOK: Gemini, Groq, OpenRouter y Cloudflare Workers AI.
  * Los cuerpos de petición se construyen con funciones puras (testeables) y las
  * llamadas usan HTTPS con timeouts acotados. Errores diferenciados para diagnóstico:
  * red, clave inválida, cuota, permisos, modelo y servidor.
@@ -103,7 +103,7 @@ object AiClients {
             .put("provider", JSONObject()
                 .put("data_collection", "deny")
                 .put("zdr", true)
-                .put("max_price", JSONObject().put("prompt", 0).put("completion", 0)))
+                .put("max_price", JSONObject().put("prompt", 0).put("completion", 0).put("request", 0)))
 
     fun cloudflareBody(question: String, fragments: List<String>, history: List<Pair<String, String>>,
                        systemInstruction: String = SYSTEM_INSTRUCTION): JSONObject =
@@ -200,7 +200,7 @@ object AiClients {
                 else -> {
                     val root = JSONObject(payload)
                     root.optJSONObject("error")?.let {
-                        throw classifyHttp(it.optInt("code", 500), "")
+                        throw classifyHttp(it.optInt("code", 400), "")
                     }
                     root.optString("model").ifBlank {
                         throw AiException(AiErrorKind.PARSE, "OpenRouter no identificó el modelo utilizado.")

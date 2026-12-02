@@ -26,7 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Two independent credentials. Never prefill, copy or persist a plaintext draft. */
+/** Independent encrypted credentials. Never prefill, copy or persist a plaintext draft. */
 class AiSetupActivity : AppCompatActivity() {
     private data class ProviderCard(
         val provider: String,
@@ -169,11 +169,16 @@ class AiSetupActivity : AppCompatActivity() {
 
     private fun refreshCard(card: ProviderCard, message: String? = null) {
         val saved = !AiKeyStore.getKey(this, card.provider).isNullOrBlank()
-        card.status.text = "${card.name}: " + (message ?: if (saved) "clave guardada (cifrada). Puedes probarla." else "sin clave configurada.")
+
         card.input.isEnabled = !card.busy
         card.save.isEnabled = !card.busy
         val isExtra = card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE
         val authorized = !isExtra || AiFallbackConsent.extraEnabled(this, card.provider)
+        card.status.text = "${card.name}: " + (message ?: when {
+            !saved -> "sin clave configurada."
+            !authorized -> "clave guardada (cifrada). Autoriza este proveedor para probarlo."
+            else -> "clave guardada (cifrada). Puedes probarla."
+        })
         card.test.isEnabled = saved && authorized && !card.busy
         extraSwitches[card.provider]?.isEnabled = saved && !card.busy
         if (card.provider == AiClients.CLOUDFLARE) cloudflareAccount.isEnabled = !card.busy
@@ -208,6 +213,10 @@ class AiSetupActivity : AppCompatActivity() {
         }
         // Preserve the reader's existing explicit opt-out; new configurations default to on.
         val preferred = AiFallbackConsent.preferred(this)
+        if (card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE) {
+            AiFallbackConsent.setExtraEnabled(this, card.provider, false)
+            extraSwitches[card.provider]?.isChecked = false
+        }
         if (!AiKeyStore.saveKey(this, card.provider, key)) {
             refreshCard(card, "no se pudo guardar la clave. La prueba no se ha realizado.")
             return
@@ -215,13 +224,9 @@ class AiSetupActivity : AppCompatActivity() {
         if (card.provider == AiClients.GROQ) {
             AiFallbackConsent.setEnabled(this, preferred)
         }
-        if (card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE) {
-            AiFallbackConsent.setExtraEnabled(this, card.provider, false)
-            extraSwitches[card.provider]?.isChecked = false
-            if (card.provider == AiClients.CLOUDFLARE) {
-                cloudflareAccount.text?.clear()
-                cloudflareAccount.error = null
-            }
+        if (card.provider == AiClients.CLOUDFLARE) {
+            cloudflareAccount.text?.clear()
+            cloudflareAccount.error = null
         }
         card.input.text?.clear()
         card.input.error = null

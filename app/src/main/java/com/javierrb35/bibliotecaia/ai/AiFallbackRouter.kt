@@ -50,26 +50,30 @@ internal object AiFallbackRouter {
             else groqConfigured && (!geminiConfigured || fallbackAllowed())
         }, generate)
 
-    private fun permitted(context: Context, provider: String): Boolean {
+    private fun permitted(context: Context, provider: String, geminiConfigured: Boolean): Boolean {
         if (AiKeyStore.getKey(context, provider).isNullOrBlank()) return false
         return when (provider) {
             AiClients.GEMINI -> true
-            AiClients.GROQ -> AiKeyStore.getKey(context, AiClients.GEMINI).isNullOrBlank() ||
-                AiFallbackConsent.enabled(context)
+            AiClients.GROQ -> !geminiConfigured || AiFallbackConsent.enabled(context)
             else -> AiFallbackConsent.extraEnabled(context, provider)
         }
     }
 
-    fun hasConfigured(context: Context): Boolean =
-        AiKeyStore.providers().any { permitted(context, it) }
+    fun hasConfigured(context: Context): Boolean {
+        val geminiConfigured = !AiKeyStore.getKey(context, AiClients.GEMINI).isNullOrBlank()
+        return AiKeyStore.providers().any { permitted(context, it, geminiConfigured) }
+    }
 
     fun askConfigured(context: Context, question: String, fragments: List<String>,
                       history: List<Pair<String, String>>,
-                      systemInstruction: String = AiClients.SYSTEM_INSTRUCTION): AiClients.Answer =
-        askOrdered(AiKeyStore.providers(), { permitted(context, it) }) { provider ->
+                      systemInstruction: String = AiClients.SYSTEM_INSTRUCTION): AiClients.Answer {
+        // A disappearing Gemini key must not turn a previously revoked Groq backup into a direct provider.
+        val geminiConfigured = !AiKeyStore.getKey(context, AiClients.GEMINI).isNullOrBlank()
+        return askOrdered(AiKeyStore.providers(), { permitted(context, it, geminiConfigured) }) { provider ->
             val key = AiKeyStore.getKey(context, provider) ?: throw AiClients.AiException(
                 AiClients.AiErrorKind.INVALID_KEY, "La clave del proveedor ya no está disponible.")
             AiClients.ask(provider, key, question, fragments, history,
                 geminiModel = AiModelSettings.current(context), systemInstruction = systemInstruction)
         }
+    }
 }

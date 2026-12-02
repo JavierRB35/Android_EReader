@@ -10,10 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.javierrb35.bibliotecaia.ai.AiClients
-import com.javierrb35.bibliotecaia.ai.AiFallbackConsent
 import com.javierrb35.bibliotecaia.ai.AiFallbackRouter
-import com.javierrb35.bibliotecaia.ai.AiKeyStore
-import com.javierrb35.bibliotecaia.ai.AiModelSettings
 import com.javierrb35.bibliotecaia.ai.BookCatalog
 import com.javierrb35.bibliotecaia.backup.CentralCatalogue
 import com.javierrb35.bibliotecaia.data.AppDatabase
@@ -143,7 +140,7 @@ private data class Batch(
 
 /**
  * Cataloga por lotes sin bloquear la aplicación: reutiliza la sesión de
- * lectura del almacén compartido, llama a la IA con el enrutado Gemini→Groq
+ * lectura del almacén compartido, llama a la IA con el enrutado de proveedores BYOK
  * existente y escribe solo huecos (contrato #142). Cancelable mediante
  * marcador, reanudable (las fichas ya clasificadas se omiten) e idempotente.
  */

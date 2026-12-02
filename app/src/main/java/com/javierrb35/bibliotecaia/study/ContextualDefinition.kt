@@ -4,10 +4,7 @@ import android.app.Activity
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.javierrb35.bibliotecaia.ai.AiClients
-import com.javierrb35.bibliotecaia.ai.AiFallbackConsent
 import com.javierrb35.bibliotecaia.ai.AiFallbackRouter
-import com.javierrb35.bibliotecaia.ai.AiKeyStore
-import com.javierrb35.bibliotecaia.ai.AiModelSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
