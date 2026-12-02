@@ -1443,13 +1443,13 @@ object SharedLibrary {
 
     /** Progressive historical backfill outside the UI. Never download a book
      * merely because a grid cell is visible. Keep batches bounded. */
-    internal suspend fun maintainCovers(context: Context, db: AppDatabase): Boolean = withContext(Dispatchers.IO) {
-        if (!namedFolderMode(context)) return@withContext false
-        val tree = uri(context) ?: return@withContext false
+    internal suspend fun maintainCovers(context: Context, db: AppDatabase): CatalogRepairOutcome = withContext(Dispatchers.IO) {
+        if (!namedFolderMode(context)) return@withContext CatalogRepairOutcome.DONE
+        val tree = uri(context) ?: return@withContext CatalogRepairOutcome.DONE
         try {
             folderStore(context, tree, named = true).use { source ->
                 val inv = inventory(source)
-                if (inv.errors.isNotEmpty()) return@withContext true
+                if (inv.errors.isNotEmpty()) return@withContext CatalogRepairOutcome.RETRY
                 val listed = inv.listedHashes()
                 val already = inv.items.keys.mapNotNull(SharedCoverArt::bookHash).toHashSet()
                 val absence = context.getSharedPreferences("cover_absence_v2", Context.MODE_PRIVATE)
@@ -1497,10 +1497,11 @@ object SharedLibrary {
                     finally { temp?.delete() }
                 }
                 if (uri(context) == tree) rememberCovers(tree, source.list())
-                uri(context) == tree && attempted < books.size
+                if (uri(context) == tree && attempted < books.size) CatalogRepairOutcome.CONTINUE
+                else CatalogRepairOutcome.DONE
             }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { true /* Retry independently; no cover failure changes original integrity. */ }
+        catch (_: Exception) { CatalogRepairOutcome.RETRY /* Retry independently; no cover failure changes original integrity. */ }
     }
 
     /** Fichas cuyo título o autor sigue siendo un placeholder del defecto #155. */
@@ -1829,6 +1830,13 @@ object SharedLibrary {
                 OneTimeWorkRequestBuilder<SharedPcImportWorker>()
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
     }
+    internal fun continueCovers(context: Context) {
+        if (!namedFolderMode(context)) return
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("shared-library-covers", ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<SharedCoverWorker>()
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
+    }
     internal fun scheduleCovers(context: Context) {
         if (!namedFolderMode(context)) return
         val work = WorkManager.getInstance(context.applicationContext)
@@ -1878,8 +1886,14 @@ class SharedPcImportWorker(context: Context, params: WorkerParameters) : Corouti
 /** Thumbnail work never holds the catalogue/download mutex and cannot delay metadata publication. */
 class SharedCoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
-        if (SharedLibrary.maintainCovers(applicationContext, AppDatabase.get(applicationContext)))
-            Result.retry() else Result.success()
+        when (SharedLibrary.maintainCovers(applicationContext, AppDatabase.get(applicationContext))) {
+            SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
+            SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
+            SharedLibrary.CatalogRepairOutcome.CONTINUE -> {
+                SharedLibrary.continueCovers(applicationContext)
+                Result.success()
+            }
+        }
 }
 
 /** Reparación incremental de fichas con placeholders (#155): lotes de 16/60 s, reanudable. */
