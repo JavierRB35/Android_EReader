@@ -147,4 +147,119 @@ class ReadingDashboardDeviceTest {
             else prefs.edit().putString("dimensions", previous).commit()
         }
     }
+
+    @Test fun chartTableDrillDownAndSavedViewSurviveNewLaunch() {
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val prefs = context.getSharedPreferences("reading_dashboard", android.content.Context.MODE_PRIVATE)
+        val before = prefs.all.toMap()
+        val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(context)
+        val token = java.util.UUID.randomUUID().toString()
+        val hash = token.replace("-", "") + java.util.UUID.randomUUID().toString().replace("-", "")
+        val otherHash = "0".repeat(32) + token.replace("-", "")
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val day = today.minusDays(2)
+        val secondDay = today.minusDays(1)
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val dateLabel = day.format(formatter)
+        fun event(suffix: String, book: String, date: java.time.LocalDate, seconds: Long) =
+            com.javierrb35.bibliotecaia.data.ReadingActivityEntity(
+                "$token-$suffix", "$token-$suffix", book, "dashboard-test",
+                date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
+                date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli() + seconds * 1000,
+                zone.id, "MANUAL")
+        val rows = listOf(event("one", hash, day, 60), event("two", hash, secondDay, 120),
+            event("other", otherHash, day, 240))
+        val label = "$dateLabel · 1 min 0 s"
+        val chartDescription = "$dateLabel: 1 min 0 s"
+        val bookLabel = "Obra sin ficha · " + hash.take(12) + " · 1 min 0 s"
+        val savedName = "C07-" + token.take(8)
+        fun awaitText(scenario: ActivityScenario<ReadingDashboardActivity>, expected: String) {
+            fun contains(view: android.view.View): Boolean {
+                if (view is android.widget.TextView && view.text.toString() == expected) return true
+                return view is android.view.ViewGroup &&
+                    (0 until view.childCount).any { contains(view.getChildAt(it)) }
+            }
+            repeat(100) {
+                var found = false
+                scenario.onActivity { found = contains(it.window.decorView) }
+                if (found) return
+                android.os.SystemClock.sleep(100)
+            }
+            org.junit.Assert.fail("Dashboard did not render: $expected")
+        }
+        fun tapText(value: String) = onView(withText(value)).perform(
+            androidx.test.espresso.action.ViewActions.scrollTo(), click())
+        try {
+            prefs.edit().clear().putString("period", "WEEK").putString("mode", "MANUAL")
+                .putString("chart", "true").commit()
+            kotlinx.coroutines.runBlocking { db.readingActivityDao().record(rows) }
+            val intent = android.content.Intent(context, ReadingDashboardActivity::class.java)
+                .putExtra("book_hash", hash)
+            ActivityScenario.launch<ReadingDashboardActivity>(intent).use { scenario ->
+                awaitText(scenario, "3 min 0 s")
+                awaitText(scenario, label)
+                onView(withContentDescription(chartDescription)).check(matches(
+                    isAssignableFrom(com.google.android.material.progressindicator.LinearProgressIndicator::class.java)))
+                tapText("Ver como tabla")
+                onView(withContentDescription(chartDescription)).check(
+                    androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+                awaitText(scenario, label)
+                // Drill into the precise date while keeping the book and modality filters.
+                onView(org.hamcrest.Matchers.allOf(withText("Ver período"),
+                    withParent(hasDescendant(withText(label)))))
+                    .perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+                awaitText(scenario, bookLabel)
+                org.junit.Assert.assertEquals("CUSTOM", prefs.getString("period", null))
+                org.junit.Assert.assertEquals(day.toString(), prefs.getString("from", null))
+                org.junit.Assert.assertEquals(day.plusDays(1).toString(), prefs.getString("until", null))
+                // Remove the book filter, then select the book via the real results row.
+                tapText("Obra sin ficha · " + hash.take(12))
+                onView(withText("Todos los libros")).perform(click())
+                awaitText(scenario, bookLabel)
+                tapText(bookLabel)
+                org.junit.Assert.assertEquals(hash, prefs.getString("book", null))
+                awaitText(scenario, "Ver como gráfico")
+                tapText("Vistas guardadas")
+                onView(withText("Guardar vista actual")).perform(click())
+                onView(isAssignableFrom(android.widget.EditText::class.java)).perform(
+                    androidx.test.espresso.action.ViewActions.replaceText(savedName),
+                    androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+                onView(withText("Guardar")).perform(click())
+                tapText("Limpiar")
+            }
+            // Launch a new Activity, not only a recreation of its saved instance.
+            ActivityScenario.launch(ReadingDashboardActivity::class.java).use { scenario ->
+                tapText("Vistas guardadas")
+                onView(withText(savedName)).perform(click())
+                onView(withText("Aplicar")).perform(click())
+                awaitText(scenario, bookLabel)
+                awaitText(scenario, "Ver como gráfico")
+                org.junit.Assert.assertEquals(hash, prefs.getString("book", null))
+                org.junit.Assert.assertEquals("MANUAL", prefs.getString("mode", null))
+                org.junit.Assert.assertEquals("CUSTOM", prefs.getString("period", null))
+                org.junit.Assert.assertEquals("false", prefs.getString("chart", null))
+            }
+        } finally {
+            // Only delete the synthetic IDs created by this test, never existing activity.
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                rows.forEach { row ->
+                    db.openHelper.writableDatabase.execSQL("DELETE FROM reading_activity WHERE id = ?", arrayOf<Any>(row.id))
+                }
+            }
+            val editor = prefs.edit().clear()
+            before.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            editor.commit()
+        }
+    }
 }
