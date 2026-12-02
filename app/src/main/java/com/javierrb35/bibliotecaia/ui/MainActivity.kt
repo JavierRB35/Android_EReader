@@ -426,6 +426,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Queue PC adoption before waiting for any remote catalogue or position refresh.
+        SharedLibrary.schedulePcImports(applicationContext)
         findViewById<View>(R.id.btnStorageSetup).visibility =
             if (StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
         setCentralMode(centralFlow.value.first)
