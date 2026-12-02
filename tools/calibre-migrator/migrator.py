@@ -70,6 +70,7 @@ class BookMeta:
 class Record:
     folder: Path
     entries: tuple  # ((path, BookMeta), …)
+    flat: bool = False  # raw files: never discard editions by title/author
     @property
     def files(self):
         return tuple(path for path, _ in self.entries)
@@ -583,7 +584,7 @@ def scan(root):
                 warnings.append((str(folder / "metadata.opf"),
                                  "Metadatos externos no coinciden con el registro interno de algún archivo; ese archivo usa sus metadatos internos"))
             if entries:
-                records.append(Record(folder, tuple(entries)))
+                records.append(Record(folder, tuple(entries), flat=external is None))
     return records, warnings
 
 
@@ -601,7 +602,7 @@ def choose_files(record, all_formats=False):
     preference. Fallback after a format error stays inside the same record.
     """
     files = sorted(record.files, key=lambda p: (FORMATS.index(p.suffix.lower()[1:]), str(p).casefold()))
-    if all_formats:
+    if all_formats or record.flat:
         return files
     chosen, seen = [], set()
     for path in files:
@@ -614,6 +615,8 @@ def choose_files(record, all_formats=False):
 
 def format_candidates(record, path):
     """All formats of path's bibliographic record, in preference order."""
+    if record.flat:
+        return [path]
     group = _bibliographic_group(record, path)
     return [f for f in choose_files(record, True) if _bibliographic_group(record, f) == group]
 
@@ -695,6 +698,8 @@ def _is_image(data):
     if not data or len(data) > MAX_COVER_BYTES:
         return False
     if data[:2] == b"\xff\xd8":
+        return True
+    if data[:2] == b"BM":
         return True
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return True
