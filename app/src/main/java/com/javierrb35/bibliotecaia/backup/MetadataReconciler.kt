@@ -15,7 +15,7 @@ import java.util.Locale
 internal object BookMetadataPlaceholders {
 
     private val GENERIC_TITLES = setOf(
-        "epub", "mobi", "pdf", "libro", "book", "untitled",
+        "epub", "epubbiblio", "desktop", "mobi", "pdf", "libro", "book", "untitled",
         "unknown", "desconocido", "sin título", "documento", "nuevo documento",
     )
     private val GENERIC_AUTHORS = setOf(
@@ -25,10 +25,13 @@ internal object BookMetadataPlaceholders {
 
     private fun normalize(value: String) = value.trim().lowercase(Locale.ROOT)
 
+    /** Only known generic markers; a legitimate title matching its filename is not rejected as incoming evidence. */
+    fun isGenericTitle(title: String?): Boolean = title.isNullOrBlank() || normalize(title) in GENERIC_TITLES
+
     /** Genérico, vacío o simplemente el nombre del archivo (fallback de importación). */
     fun isPlaceholderTitle(title: String, fileName: String): Boolean {
         val value = normalize(title)
-        if (value.isEmpty() || value in GENERIC_TITLES) return true
+        if (isGenericTitle(title)) return true
         val stem = fileName.substringBeforeLast('.', fileName).trim()
         return stem.isNotEmpty() && normalize(stem) == value
     }
@@ -57,11 +60,11 @@ internal object MetadataReconciler {
     fun plan(existing: BookEntity, incoming: BookEntity): MetadataRepairPlan {
         if (existing.contentHash != incoming.contentHash) return MetadataRepairPlan()
         val title = incoming.title.trim().takeIf {
-            it.isNotEmpty() && it != existing.title &&
+            !BookMetadataPlaceholders.isGenericTitle(it) && it != existing.title &&
                 BookMetadataPlaceholders.isPlaceholderTitle(existing.title, existing.fileName)
         }
         val authors = incoming.authors?.trim().takeIf {
-            !it.isNullOrEmpty() && it != existing.authors &&
+            !BookMetadataPlaceholders.isPlaceholderAuthors(it) && it != existing.authors &&
                 BookMetadataPlaceholders.isPlaceholderAuthors(existing.authors)
         }
         return MetadataRepairPlan(title, authors)

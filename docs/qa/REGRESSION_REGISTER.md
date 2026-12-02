@@ -132,5 +132,11 @@ Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de 
 
 - #182 (v0.1.264, físico): originales en Drive no visibles; causa física no confirmada. Reapertura de Biblioteca completa encola SharedPcImportWorker, y lectura de handoff con COLUMN_SIZE ausente verifica bytes acotados, tamaño real y hash. SharedLibraryJourneyTest.windowsProducerFixtureIsAcceptedByAndroidWithoutConversion comprueba -1, tamaño conocido discordante y corrupción. CI y prueba real pendientes.
 
+## #155 — regresión física de carpeta plana (02/12/2026)
+- Caso sintético exacto: título `epubBiblio`, autor `Desktop` o ya correcto; recuperar desde EPUB verificado por SHA-256 sin afectar ediciones, posición, originales o ID. No admitir un placeholder entrante como evidencia. `MetadataReconciliationTest.flatFolderPlaceholderWithAlreadyCorrectAuthorRepairsOnlyTitle`, `MetadataMigrationJourneyTest.repairCatalogBatchFixesExistingPlaceholdersFromOriginalsAndConverges` (ampliada), incluye listado de portada obsoleto y reutilización del derivado.
+- Estado: implementado, CI pendiente. Comprobar publicación progresiva, reinicio, Drive real A/B y biblioteca de cientos de libros; no se acredita exclusión distribuida ni limpieza de duplicados históricos.
+
+- Recuperación histórica excepcional: `MetadataMigrationJourneyTest.historicalRecoveryPacketCompletesOnlyExistingHashesThenPublishesAndRetires`: paquete de metadatos por hash, IDs históricos distintos, campos válidos/posición/etiqueta manual intactos, originales intactos, publicación y retirada del paquete, convergencia del peer. No equivale a aceptación de la biblioteca física real. Pendiente CI del HEAD final.
+
 ## Categoría en tarjetas (02/12/2026)
-- LibraryHomeUxDeviceTest.cardsShowAssignedCategoryInsteadOfFormatInEveryViewAndRefreshOnClassification: tres layouts, categoría estable, ausencia de categoría, favorito, disponibilidad y actualización por clasificación sin alterar BookEntity. Reutiliza proyección observable de Room; no se modifica formato real ni sincronización. CI y prueba física pendientes.
+- LibraryHomeUxDeviceTest.cardsShowAssignedCategoryInsteadOfFormatInEveryViewAndRefreshOnClassification: tres layouts, categoría estable, ausencia de categoría, favorito, disponibilidad y actualización por clasificación sin alterar BookEntity. Reutiliza proyección observable de Room; no se modifica formato real ni sincronización. CI original 4/4 superado; nueva validación de integración y prueba física pendientes.

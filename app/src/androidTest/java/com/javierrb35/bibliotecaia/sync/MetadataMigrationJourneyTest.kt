@@ -209,7 +209,8 @@ class MetadataMigrationJourneyTest {
         val peer = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val books = listOf(real1, real2, real3).mapIndexed { index, file ->
-                BookEntity(UUID.randomUUID().toString(), "epub", "Desktop", BookFormat.EPUB,
+                BookEntity(UUID.randomUUID().toString(), "epubBiblio",
+                    if (index == 1) "Bo Carre" else "Desktop", BookFormat.EPUB,
                     file.name, "", SharedDocumentStore.hash(file.readBytes()), file.length(), (index + 1).toLong())
             }
             books.forEach { db.bookDao().insert(it) }
@@ -225,6 +226,12 @@ class MetadataMigrationJourneyTest {
             assertEquals("Resumen interno de La Sombra", db.synopsisDao().byBook(books[0].id)!!.text)
             assertNotNull(SharedCoverArt.read(store, store.list(), books[0].contentHash))
             assertEquals(0, remaining)
+            assertEquals("Bo Carre", after.getValue(books[1].contentHash).authors)
+            assertEquals(3, folder.listFiles().orEmpty().count { it.extension == "epub" })
+
+            // A stale listing supplied by another cover worker must not create a duplicate.
+            assertFalse(SharedCoverArt.publish(store, books[0].contentHash, jpegBytes(), emptyList()))
+            assertEquals(3, folder.listFiles().orEmpty().count { SharedCoverArt.isName(it.name) })
 
             // Idempotencia: repetir el lote no cambia nada.
             assertEquals(0, SharedLibrary.repairCatalogBatchStore(store, db, prefs, cache))
@@ -244,4 +251,69 @@ class MetadataMigrationJourneyTest {
             assertEquals("Nudo (edición del usuario)", peerAfter.getValue(books[2].contentHash).title)
         } finally { db.close(); peer.close(); root.deleteRecursively() }
     }
+    @Test fun historicalRecoveryPacketCompletesOnlyExistingHashesThenPublishesAndRetires() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "recover-155-" + UUID.randomUUID()).apply { mkdirs() }
+        val folder = File(root, "cloud").apply { mkdirs() }
+        val base = FlatStore(folder)
+        val store = object : SharedStore by base {
+            override fun catalogRecoveries() = base.list().filter { SharedCatalogRecovery.hash(it.name) != null }
+            override fun retireCatalogRecovery(item: SharedDocumentStore.Item): Boolean {
+                val hash = requireNotNull(SharedCatalogRecovery.hash(item.name))
+                return base.verify(item, hash, item.size) && File(item.uri.path!!).delete()
+            }
+        }
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val peer = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val files = listOf(
+                originalWithOpf(folder, "uno.epub", "Libro Uno", "Ana Ruiz", "Historia", "Resumen uno"),
+                originalWithOpf(folder, "dos.epub", "Libro Dos", "Bo Carre", "Misterio", "Resumen dos"))
+            val books = files.mapIndexed { i, file ->
+                BookEntity("book-$i", "epubBiblio", "Desktop", BookFormat.EPUB,
+                    file.name, "", SharedDocumentStore.hash(file.readBytes()), file.length(), 1L)
+            }
+            books.forEach { db.bookDao().insert(it) }
+            db.bookDao().update(books[1].copy(title = "Título editado", authors = "Autor editado"))
+            db.readingDao().savePosition(ReadingPositionEntity(books[0].id, "chapter:5", .4f, 20L))
+            db.synopsisDao().save(BookSynopsisEntity(books[1].id, "Mi argumento", "manual", 50L, true))
+            val manualTag = TagEntity("manual-tag", "Mi etiqueta")
+            db.tagDao().insert(manualTag)
+            db.refsDao().addBookTag(BookTagCrossRef(books[1].id, manualTag.id))
+            assertTrue(SharedLibrary.syncStore(store, db, "a".repeat(32)).errors.isEmpty())
+            val incoming = books.mapIndexed { i, b -> b.copy(id = "historic-$i",
+                title = if (i == 0) "Libro Uno" else "Libro Dos",
+                authors = if (i == 0) "Ana Ruiz" else "Bo Carre") }
+            val category = com.javierrb35.bibliotecaia.data.CategoryEntity("cat", "Historia", null, 0)
+            val tag = TagEntity("tag", "Archivo")
+            val snapshot = LibrarySnapshot(books = incoming, categories = listOf(category),
+                tags = listOf(tag), collections = emptyList(),
+                bookCategories = incoming.map { com.javierrb35.bibliotecaia.data.BookCategoryCrossRef(it.id, category.id) },
+                bookTags = incoming.map { BookTagCrossRef(it.id, tag.id) },
+                collectionBooks = emptyList(), annotations = emptyList(), versions = emptyList(),
+                positions = emptyList(),
+                synopses = incoming.map { BookSynopsisEntity(it.id, "Argumento histórico", "calibre", 1L, false) })
+            val bytes = BackupCodec.toJson(snapshot, "CatalogRecovery-1", 0).toByteArray(Charsets.UTF_8)
+            val digest = SharedDocumentStore.hash(bytes)
+            val name = "bia-catalog-recovery-v1-$digest.json"
+            base.create(name, "application/json", bytes.inputStream(), digest, bytes.size.toLong())
+            // The packet is applied by ordinary metadata sync, not original import.
+            val result = SharedLibrary.syncStore(store, db, "a".repeat(32), verifyOriginals = false)
+            assertTrue(result.errors.toString(), result.errors.isEmpty())
+            assertTrue(store.catalogRecoveries().isEmpty())
+            assertEquals(2, db.backupDao().booksAll().size)
+            assertEquals("Libro Uno", db.bookDao().findById(books[0].id)?.title)
+            assertEquals("Ana Ruiz", db.bookDao().findById(books[0].id)?.authors)
+            assertEquals("Título editado", db.bookDao().findById(books[1].id)?.title)
+            assertEquals("Mi argumento", db.synopsisDao().byBook(books[1].id)?.text)
+            assertEquals(listOf("Mi etiqueta"), db.refsDao().tagNamesForBook(books[1].id))
+            assertEquals("chapter:5", db.readingDao().position(books[0].id)?.locator)
+            assertEquals("Argumento histórico", db.synopsisDao().byBook(books[0].id)?.text)
+            assertEquals(2, folder.listFiles().orEmpty().count { it.extension == "epub" })
+            assertTrue(SharedLibrary.syncStore(store, peer, "b".repeat(32), verifyOriginals = false).errors.isEmpty())
+            assertEquals("Libro Uno", peer.bookDao().findByHash(books[0].contentHash)?.title)
+            assertEquals(2, peer.backupDao().booksAll().size)
+        } finally { db.close(); peer.close(); root.deleteRecursively() }
+    }
+
 }

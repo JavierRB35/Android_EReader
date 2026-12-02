@@ -1,0 +1,5 @@
+- Corrige los títulos genéricos procedentes de migraciones de carpetas de EPUB y recupera autores y portadas desde originales verificados.
+- Reanuda la reparación en segundo plano sin volver a importar los libros ni perder sus datos de lectura.
+- Evita nuevas miniaturas redundantes cuando coinciden tareas de reparación dentro del dispositivo.
+- Recupera automáticamente la catalogación histórica disponible desde un archivo temporal verificado, sin volver a importar originales ni sobrescribir datos existentes.
+- Acelera los lotes de recuperación de carátulas cuando no hay errores de conexión.
