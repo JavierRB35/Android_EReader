@@ -13,6 +13,8 @@ import csv
 import hashlib
 import json
 import os
+import posixpath
+from urllib.parse import unquote, urlsplit
 import re
 import sqlite3
 import struct
@@ -190,47 +192,94 @@ def _opf_cover_file(folder, tree):
     return None
 
 
+def _zip_resource(base, href):
+    """Resolve EPUB package-relative IRI without escaping the archive."""
+    try:
+        parts = urlsplit(href)
+        if parts.scheme or parts.netloc:
+            return None
+        name = unquote(parts.path)
+        if not name or name.startswith(("/", "\\")) or "\\" in name:
+            return None
+        entry = posixpath.normpath(posixpath.join(posixpath.dirname(base), name))
+        return None if entry == ".." or entry.startswith("../") else entry
+    except ValueError:
+        return None
+
+
+def _read_xml_entry(z, name):
+    info = z.getinfo(name)
+    if info.file_size > MAX_XML:
+        raise ValueError("XML demasiado grande")
+    return _parse_xml(z.read(info))
+
+
 def epub_metadata(path):
-    """Internal EPUB metadata: container.xml → OPF. Cover follows EpubCoverSource parity."""
+    """Read each individual EPUB OPF and resolve EPUB2/3 cover references."""
     with zipfile.ZipFile(path) as z:
-        if z.testzip() is not None:
-            raise ValueError("EPUB con entradas dañadas")
-        container = _parse_xml(z.read("META-INF/container.xml"))
-        opf_path = None
-        for element in container.iter():
-            if _local(element.tag) == "rootfile":
-                full = element.get("full-path") or ""
-                if full and not full.startswith(("/", "\\")) and ".." not in full.split("/"):
-                    opf_path = full
-                    break
+        container = _read_xml_entry(z, "META-INF/container.xml")
+        opf_path = next((e.get("full-path") for e in container.iter()
+                         if _local(e.tag) == "rootfile" and e.get("full-path")), None)
+        opf_path = _zip_resource("", opf_path or "")
         if not opf_path:
             raise ValueError("EPUB sin OPF localizable")
-        fields = _opf_fields(_parse_xml(z.read(opf_path)))
-    title, authors = fields["title"], " & ".join(fields["creators"]) or None
-    tags = tuple(dict.fromkeys(fields["subjects"]))
-    synopsis = (fields["description"] or "")[:SYNOPSIS_LIMIT]
-    extended = _extended(fields)
-    cover = None
-    if fields["cover_item"]:
-        with zipfile.ZipFile(path) as z:
-            for item in _parse_xml(z.read(opf_path)).iter():
-                if _local(item.tag) != "item" or item.get("id") != fields["cover_item"]:
+        tree = _read_xml_entry(z, opf_path)
+        fields = _opf_fields(tree)
+        items = [e for e in tree.iter() if _local(e.tag) == "item"]
+        image_types = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp")
+        def image_ref(base, href):
+            entry = _zip_resource(base, href)
+            if entry is None:
+                return None
+            try:
+                info = z.getinfo(entry)
+                if 0 < info.file_size <= MAX_COVER_BYTES:
+                    return CoverRef("epub", path, entry=entry)
+            except KeyError:
+                pass
+            return None
+        cover = None
+        # EPUB3 cover-image, EPUB2 meta name=cover, then an explicitly named cover.
+        for item in sorted(items, key=lambda e: 0 if e.get("id") == fields["cover_item"] else 1):
+            if item.get("media-type") not in image_types:
+                continue
+            if (item.get("id") == fields["cover_item"] or
+                    "cover-image" in (item.get("properties") or "").split() or
+                    re.fullmatch(r"cover(?:[-_]?image)?", item.get("id") or "", re.I)):
+                cover = image_ref(opf_path, item.get("href") or "")
+                if cover:
+                    break
+        # EPUB2 guide may point to a XHTML/SVG cover page with an embedded image.
+        if not cover:
+            for ref in tree.iter():
+                if _local(ref.tag) != "reference" or "cover" not in (ref.get("type") or "").split():
                     continue
-                if item.get("media-type") not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
-                    break
-                href = item.get("href") or ""
-                if not href or href.startswith(("/", "\\")) or ".." in href:
-                    break
-                directory = opf_path.rsplit("/", 1)[0] if "/" in opf_path else ""
-                entry = (directory + "/" + href) if directory else href
+                page = _zip_resource(opf_path, ref.get("href") or "")
+                if not page:
+                    continue
+                if any(_zip_resource(opf_path, e.get("href") or "") == page and
+                       e.get("media-type") in image_types for e in items):
+                    cover = image_ref(opf_path, ref.get("href") or "")
+                    if cover:
+                        break
                 try:
-                    info = z.getinfo(entry)
-                    if info.file_size <= MAX_COVER_BYTES:
-                        cover = CoverRef("epub", path, entry=entry)
-                except KeyError:
-                    pass
-                break
-    return title, authors, tags, synopsis, extended, cover
+                    page_tree = _read_xml_entry(z, page)
+                except (KeyError, ValueError, ET.ParseError):
+                    continue
+                for element in page_tree.iter():
+                    if _local(element.tag) in ("img", "image"):
+                        href = element.get("src") or element.get("href") or element.get("{http://www.w3.org/1999/xlink}href")
+                        candidate = _zip_resource(page, href or "")
+                        if candidate and any(_zip_resource(opf_path, e.get("href") or "") == candidate and
+                                             e.get("media-type") in image_types for e in items):
+                            cover = image_ref(page, href)
+                            if cover:
+                                break
+                if cover:
+                    break
+        return (fields["title"], " & ".join(fields["creators"]) or None,
+                tuple(dict.fromkeys(fields["subjects"])),
+                (fields["description"] or "")[:SYNOPSIS_LIMIT], _extended(fields), cover)
 
 
 def mobi_metadata(path):
@@ -376,25 +425,27 @@ def external_metadata(folder):
 
 def _meta(base_title, base_authors, base_tags, base_synopsis, base_extended, base_cover,
           internal, file_name, source):
-    """Hierarchy: external evidence, then internal metadata, then the file name."""
-    title, authors, tags, synopsis, extended, cover = base_title, base_authors, base_tags, base_synopsis, base_extended, base_cover
-    used = source
-    if (not title or not authors) and internal[0]:
-        if not title:
-            title, used = internal[0], "interno" if used in ("", "nombre") else used
-        if not authors:
-            authors = authors or internal[1]
-        tags = tags or internal[2]
-        synopsis = synopsis or internal[3]
-        extended = extended or internal[4]
-        cover = cover or internal[5]
-        if source in ("", "nombre") and title == internal[0]:
-            used = "interno"
+    """Resolve every field independently; never use folder names as metadata."""
+    def usable(value):
+        return _clean(value) if _clean(value).casefold() not in ("epub", "epubbiblio", "desktop", "unknown", "desconocido") else ""
+    title, authors = usable(base_title), usable(base_authors)
+    used = source if title else ""
+    if not title and usable(internal[0]):
+        title, used = usable(internal[0]), "interno"
+    authors = authors or usable(internal[1])
+    tags = base_tags or internal[2]
+    synopsis = base_synopsis or internal[3]
+    extended = tuple(dict(tuple(internal[4]) + tuple(base_extended)).items())
+    cover = base_cover or internal[5]
+    stem = re.sub(r"\.(epub|mobi)$", "", file_name, flags=re.I).strip()
+    parts = stem.rsplit(" - ", 1)
     if not title:
-        title = re.sub(r"\.(epub|mobi)$", "", file_name, flags=re.I).strip()
+        title = parts[0].strip() or stem
         used = "nombre"
+    if not authors and len(parts) == 2:
+        authors = usable(parts[1])
     cover_name = str(base_cover.source.name) if base_cover is not None else ""
-    return BookMeta(title, authors or "", tuple(tags), synopsis, cover, cover_name, used, tuple(extended))
+    return BookMeta(title, authors, tuple(tags), synopsis, cover, cover_name, used, tuple(extended))
 
 
 def _external_applies(external, internal):
@@ -609,7 +660,7 @@ def safe_filename(path, digest):
 
 def is_jpeg(data):
     """SharedCoverArt parity: bounded SOI/EOI JPEG."""
-    return bool(data) and len(data) <= MAX_THUMB_BYTES and (
+    return bool(data) and 4 <= len(data) <= MAX_THUMB_BYTES and (
         data[0] == 0xFF and data[1] == 0xD8 and data[-2] == 0xFF and data[-1] == 0xD9)
 
 
@@ -671,8 +722,8 @@ def prepare_cover(ref, target, digest, progress=lambda msg: None):
                 data = out.getvalue()
         except Exception:
             data = None
-    if data is None:
-        # Without Pillow only small plain JPEGs ship as-is; Android derives the rest.
+    if data is None and _Image is None:
+        # Legacy source execution without Pillow; the portable EXE requires Pillow.
         data = raw if raw[:2] == b"\xff\xd8" and len(raw) <= MAX_THUMB_BYTES else None
     if not is_jpeg(data):
         progress("Portada recuperada pero miniatura no representable: " + digest[:12])
@@ -707,7 +758,7 @@ def build_snapshot(entries, extended_meta, covers):
                                  generated_at=now, spoiler_safe=False))
         if extended_meta.get(digest):
             extended_docs.append(dict(id=bid, content_hash=digest, fields=[list(pair) for pair in extended_meta[digest]]))
-    manifest = dict(app="biblioteca-ia", formatVersion=2, appVersion="CalibreMigrator-2",
+    manifest = dict(app="biblioteca-ia", formatVersion=2, appVersion="CalibreMigrator-3",
                 exportedAt=now, counts=dict(books=len(books), annotations=0, versions=0, positions=0,
                 synopses=len(synopses)))
     snapshot = dict(manifest=manifest, books=books, categories=[], tags=list(tags.values()),
