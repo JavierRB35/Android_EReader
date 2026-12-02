@@ -131,7 +131,9 @@ object SharedLibrary {
         if (!configured(context)) return "Sin biblioteca compartida configurada."
         val mode = if (fileMode(context)) "Contenedor propio · ${filePeers(context).size} otros dispositivos vinculados"
             else "Carpeta compartida"
-        return mode + "\n" + prefs(context).getString("status", "Pendiente de comprobar.").orEmpty()
+        return mode + "\n" + prefs(context).getString("status", "Pendiente de comprobar.").orEmpty() +
+            (if (namedFolderMode(context)) prefs(context).getString("pc_import_status:" + uri(context), "")
+                .orEmpty().let { if (it.isBlank()) "" else "\n" + it } else "")
     }
 
     data class SavedConnection(val uri: Uri, val files: Boolean, val peers: Set<String>, val named: Boolean = false) {
@@ -617,6 +619,7 @@ object SharedLibrary {
     internal data class StoreResult(val hashes: Set<String>, val errors: List<String>,
                                     val verifiedNow: Set<String> = emptySet())
     suspend fun sync(context: Context, db: AppDatabase, expectedUri: Uri? = null): Result = withContext(Dispatchers.IO) {
+        schedulePcImports(context)
         mutex.withLock {
             if (expectedUri != null) require(uri(context) == expectedUri) { "La ubicación de biblioteca ha cambiado." }
             val result = store(context).use { syncStore(it, db, ReadingPositionSafSync.deviceId(context), context.filesDir) }
@@ -922,11 +925,26 @@ object SharedLibrary {
      * originals are uploaded here: all bytes must already exist and verify.
      * Rotating the cursor prevents a delayed/corrupt package starving others.
      */
-    internal suspend fun consumePcImports(context: Context, db: AppDatabase): Boolean = withContext(Dispatchers.IO) {
-        if (!namedFolderMode(context) || !hasAccess(context)) return@withContext false
+    /** Status survives routine catalogue refreshes; never claim an empty catalogue is imported. */
+    internal fun pcImportStatus(context: Context, message: String) {
+        val tree = uri(context) ?: return
+        prefs(context).edit().putString("pc_import_status:" + tree, "Importación Windows: " + message).apply()
+        changes.value += 1
+    }
+
+    internal fun pcImportContinuation(pending: Boolean, progressed: Boolean): CatalogRepairOutcome =
+        if (!pending) CatalogRepairOutcome.DONE
+        else if (progressed) CatalogRepairOutcome.CONTINUE else CatalogRepairOutcome.RETRY
+
+    internal suspend fun consumePcImports(context: Context, db: AppDatabase): CatalogRepairOutcome = withContext(Dispatchers.IO) {
+        if (!namedFolderMode(context)) return@withContext CatalogRepairOutcome.DONE
+        if (!hasAccess(context)) {
+            pcImportStatus(context, "Falta permiso persistente de lectura y escritura.")
+            return@withContext CatalogRepairOutcome.DONE
+        }
         mutex.withLock {
-            if (!namedFolderMode(context) || !hasAccess(context)) return@withLock false
-            val tree = uri(context) ?: return@withLock false
+            if (!namedFolderMode(context) || !hasAccess(context)) return@withLock CatalogRepairOutcome.DONE
+            val tree = uri(context) ?: return@withLock CatalogRepairOutcome.DONE
             store(context).use { source ->
                 val allPackages = source.pcImports().sortedBy { it.name }
                 val owner = ReadingPositionSafSync.deviceId(context)
@@ -949,11 +967,15 @@ object SharedLibrary {
                     }
                 }
                 if (saved != queued) saveQueued()
-                if (packages.isEmpty()) return@withLock false
+                if (packages.isEmpty()) {
+                    pcImportStatus(context, "Sin envíos Windows pendientes visibles.")
+                    return@withLock CatalogRepairOutcome.DONE
+                }
                 val cursorKey = "pc_import_cursor:" + tree.toString()
                 val cursor = prefs(context).getString(cursorKey, "").orEmpty()
                 val item = packages.firstOrNull { it.name > cursor } ?: packages.first()
                 prefs(context).edit().putString(cursorKey, item.name).apply()
+                pcImportStatus(context, "Procesando un envío; ${packages.size} pendientes visibles.")
                 val stage = File(context.cacheDir, "pc-import-" + UUID.randomUUID())
                 check(stage.mkdirs())
                 try {
@@ -979,7 +1001,7 @@ object SharedLibrary {
                         seen.add(item.name)
                         saveSeen()
                         scheduleCatalogRepair(context)
-                        return@withLock source.pcImports().any { it.name !in seen }
+                        return@withLock pcImportContinuation(source.pcImports().any { it.name !in seen }, true)
                     }
                     val retired = SharedPcImports.finish(item.name in queued, enqueue = {
                         if (SharedPcImports.shouldEnqueue(content, owner) &&
@@ -1004,11 +1026,14 @@ object SharedLibrary {
                         saveQueued()
                     }
                     scheduleCatalogRepair(context)
-                    source.pcImports().any { it.name !in seen }
+                    val pending = source.pcImports().any { it.name !in seen }
+                    pcImportStatus(context, "${result.hashes.size} libros listados; " +
+                        if (retired) "envío incorporado." else "envío incorporado; retirada pendiente.")
+                    pcImportContinuation(pending, retired)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
-                    recordFailure(context, e)
-                    true
+                    pcImportStatus(context, "Envío pendiente: " + (e.message ?: e.javaClass.simpleName).take(1000))
+                    CatalogRepairOutcome.RETRY
                 } finally { stage.deleteRecursively() }
             }
         }
@@ -1411,6 +1436,8 @@ object SharedLibrary {
 
     /** Merge metadata without opening original streams or updating verified hashes. */
     suspend fun refreshCatalogue(context: Context, db: AppDatabase): Result = withContext(Dispatchers.IO) {
+        // A foreground catalogue refresh must also wake the independent PC importer.
+        schedulePcImports(context)
         mutex.withLock {
             val tree = uri(context) ?: error("Conecta una biblioteca central.")
             val result = store(context).use { source ->
@@ -1825,8 +1852,17 @@ object SharedLibrary {
     }
     internal fun schedulePcImports(context: Context) {
         if (!namedFolderMode(context)) return
+        val work = WorkManager.getInstance(context.applicationContext)
+        // Reset the legacy growing retry chain on update; the mutex protects in-flight work.
+        work.cancelUniqueWork("shared-library-pc-imports")
+        work.enqueueUniqueWork("shared-library-pc-imports-v2", ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<SharedPcImportWorker>()
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
+    }
+    internal fun continuePcImports(context: Context) {
+        if (!namedFolderMode(context)) return
         WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork("shared-library-pc-imports", ExistingWorkPolicy.KEEP,
+            .enqueueUniqueWork("shared-library-pc-imports-v2", ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<SharedPcImportWorker>()
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
     }
@@ -1874,11 +1910,17 @@ class SharedLibraryWorker(context: Context, params: WorkerParameters) : Coroutin
 /** Windows handoffs are independent from routine metadata and cover workers. */
 class SharedPcImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if (SharedLibrary.consumePcImports(applicationContext, AppDatabase.get(applicationContext)))
-            Result.retry() else Result.success()
+        when (SharedLibrary.consumePcImports(applicationContext, AppDatabase.get(applicationContext))) {
+            SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
+            SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
+            SharedLibrary.CatalogRepairOutcome.CONTINUE -> {
+                SharedLibrary.continuePcImports(applicationContext)
+                Result.success()
+            }
+        }
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) {
-        SharedLibrary.recordFailure(applicationContext, e)
+        SharedLibrary.pcImportStatus(applicationContext, "Error de recepción: " + (e.message ?: e.javaClass.simpleName).take(1000))
         Result.retry()
     }
 }
