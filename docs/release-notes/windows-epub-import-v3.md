@@ -1,0 +1,2 @@
+- Importador Windows v3: selección de carpetas de EPUB sin Calibre, extracción por archivo y campo, portadas EPUB2/3 con conversión JPEG incluida, control SHA-256 y conservación de ediciones distintas.
+- Informe de datos recuperados, portadas no representables y excepciones antes de incorporar la biblioteca en Android.
