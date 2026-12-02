@@ -103,10 +103,10 @@ class MetadataReconciliationTest {
 
     @Test fun filenameFallbackTitleIsStillPlaceholderSoCatalogueCanFixIt() {
         val existing = book("1", "novela-descargada", "Desktop", fileName = "novela-descargada.epub")
-        val incoming = book("9", "Novela Descargada", "Autor")
+        val incoming = book("9", "Novela Descargada", "Ana Ruiz")
         val plan = MetadataReconciler.plan(existing, incoming)
         assertEquals("Novela Descargada", plan.title)
-        assertEquals("Autor", plan.authors)
+        assertEquals("Ana Ruiz", plan.authors)
     }
 
     // ---------- Sinopsis importada ----------
