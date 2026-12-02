@@ -14,7 +14,7 @@ import uuid
 import zipfile
 
 from migrator import (BookMeta, Record, FORMATS, CHUNK, MAX_BOOK, MAX_JSON,
-                      file_metadata, identify, safe_filename, prepare_cover,
+                      file_metadata, identify, safe_filename, prepare_cover, _meta,
                       build_snapshot)
 
 TECH = "_Sincronizacion"
@@ -142,9 +142,8 @@ def scan_selection(paths):
         if path.suffix.lower().lstrip(".") not in FORMATS:
             warnings.append((str(path), "Formato no compatible"))
             return
-        title, authors, tags, synopsis, extended, cover = file_metadata(path)
-        meta = BookMeta(title or path.stem, authors or "", tuple(tags), synopsis,
-                        cover, "", "interno" if title else "nombre", tuple(extended))
+        internal = file_metadata(path)
+        meta = _meta("", "", (), "", (), None, internal, path.name, "")
         records.append(Record(path.parent, ((path, meta),)))
     for selected in paths:
         path = Path(selected)
