@@ -544,7 +544,7 @@ class MainActivity : AppCompatActivity() {
                     visibleBooks = groups.map { it.first() }
                     editions = groups.associateBy { it.first().id }
                     selection.retain(visibleBooks.map { it.id })
-                    adapter.submit(visibleBooks, editions)
+                    adapter.submit(visibleBooks, editions, docs.associate { it.book.id to it.categories })
                     renderSelection()
                     refreshMissingOriginals()
                     findViewById<TextView>(R.id.txtBookCount).text =

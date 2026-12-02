@@ -124,6 +124,46 @@ class LibraryHomeUxDeviceTest {
 
 
     @Test
+    fun cardsShowAssignedCategoryInsteadOfFormatInEveryViewAndRefreshOnClassification() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val book = com.javierrb35.bibliotecaia.data.BookEntity("category-a", "Libro A", null,
+                    com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "a.epub", "", "a".repeat(64), 1, 1)
+                val other = book.copy(id = "category-b", title = "Libro B", favorite = true)
+                val adapter = BookAdapter {}
+                var changes = 0
+                adapter.registerAdapterDataObserver(object : androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() {
+                    override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+                        changes += itemCount
+                    }
+                })
+                val parent = androidx.recyclerview.widget.RecyclerView(activity)
+                for (mode in LibraryViewMode.entries) {
+                    parent.layoutManager = if (mode == LibraryViewMode.GRID)
+                        androidx.recyclerview.widget.GridLayoutManager(activity, 2)
+                    else androidx.recyclerview.widget.LinearLayoutManager(activity)
+                    adapter.mode = mode
+                    adapter.submit(listOf(book, other), categories = mapOf(book.id to listOf("Novela", "Historia")))
+                    val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0))
+                    adapter.onBindViewHolder(holder, 0)
+                    assertEquals("Historia · " + activity.getString(R.string.central_not_downloaded), holder.format.text.toString())
+                    org.junit.Assert.assertFalse(holder.itemView.contentDescription.toString().contains("EPUB"))
+                    adapter.onBindViewHolder(holder, 1)
+                    assertEquals("Sin clasificar  ★ · " + activity.getString(R.string.central_not_downloaded), holder.format.text.toString())
+                    changes = 0
+                    adapter.submit(listOf(book, other), categories = mapOf(book.id to listOf("Novela", "Historia"),
+                        other.id to listOf("Filosofía")))
+                    assertEquals(1, changes)
+                    adapter.onBindViewHolder(holder, 1)
+                    assertEquals("Filosofía  ★ · " + activity.getString(R.string.central_not_downloaded), holder.format.text.toString())
+                    adapter.onViewRecycled(holder)
+                }
+            }
+        } finally { scenario.close() }
+    }
+
+    @Test
     fun catalogueAndCoverUpdatesPreserveCardClickAndDoNotInvalidateAllRows() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {

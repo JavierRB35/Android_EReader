@@ -25,6 +25,7 @@ class BookAdapter(
     private val items = mutableListOf<BookEntity>()
     private var editions: Map<String, List<BookEntity>> = emptyMap()
     private var selectedIds: Set<String> = emptySet()
+    private var cardCategories: Map<String, String> = emptyMap()
     fun showSelection(ids: Set<String>) {
         val changed = (selectedIds - ids) + (ids - selectedIds)
         selectedIds = ids.toSet()
@@ -74,10 +75,23 @@ class BookAdapter(
         get() = mode == LibraryViewMode.GRID
         set(value) { mode = if (value) LibraryViewMode.GRID else LibraryViewMode.CARDS }
 
-    fun submit(books: List<BookEntity>, alternatives: Map<String, List<BookEntity>> = emptyMap()) {
-        if (items == books && editions == alternatives) return
+    fun submit(
+        books: List<BookEntity>,
+        alternatives: Map<String, List<BookEntity>> = emptyMap(),
+        categories: Map<String, List<String>> = emptyMap()
+    ) {
+        // There is no persisted primary-category flag. Prefer the displayed edition,
+        // then the other editions, and pick a stable alphabetical category.
+        val nextCategories = books.associate { book ->
+            val names = categories[book.id].orEmpty().filter { it.isNotBlank() }
+                .ifEmpty { alternatives[book.id].orEmpty().flatMap { categories[it.id].orEmpty() }
+                    .filter { it.isNotBlank() } }
+            book.id to names.minWithOrNull(compareBy<String> { LibrarySearch.normalize(it) }.thenBy { it }).orEmpty()
+        }
+        if (items == books && editions == alternatives && cardCategories == nextCategories) return
         val old = items.toList()
         val oldEditions = editions
+        val oldCategories = cardCategories
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = old.size
             override fun getNewListSize() = books.size
@@ -86,10 +100,12 @@ class BookAdapter(
             override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
                 val previous = old[oldItemPosition]
                 val next = books[newItemPosition]
-                return previous == next && oldEditions[previous.id] == alternatives[next.id]
+                return previous == next && oldEditions[previous.id] == alternatives[next.id] &&
+                    oldCategories[previous.id] == nextCategories[next.id]
             }
         })
         editions = alternatives.toMap()
+        cardCategories = nextCategories
         items.clear()
         items.addAll(books)
         diff.dispatchUpdatesTo(this)
@@ -129,8 +145,10 @@ class BookAdapter(
         holder.title.text = book.title
         holder.authors.text = book.authors ?: ""
         val variants = variants(book)
-        val formats = variants.joinToString(" / ") { it.format.name }
-        holder.format.text = (if (book.favorite) "$formats  ★" else formats) +
+        val category = cardCategories[book.id].orEmpty().ifBlank {
+            context.getString(R.string.library_card_uncategorized)
+        }
+        holder.format.text = (if (book.favorite) "$category  ★" else category) +
             if (variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) })
                 " · " + context.getString(R.string.central_not_downloaded) else ""
         val percent = (book.progress.coerceIn(0f, 1f) * 100).roundToInt()

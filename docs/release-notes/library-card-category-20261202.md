@@ -1,0 +1,1 @@
+- Las tarjetas de la biblioteca muestran la categoría del libro en lugar de su formato; los libros sin categoría aparecen como «Sin clasificar». Se conservan el estado de descarga y los favoritos.

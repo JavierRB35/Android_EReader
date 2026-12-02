@@ -131,3 +131,6 @@ Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de 
 - #182 (destinatario IA): el productor fija pcCatalogOwner y el consumidor no encola ni retira desde otro dispositivo; prueba cruzada verifica publicación B con A offline y posterior aceptación A, productor verifica identidad inmutable y reintento. CI del incremento pendiente. No prometer exclusión global de IA ajena a un envío.
 
 - #182 (v0.1.264, físico): originales en Drive no visibles; causa física no confirmada. Reapertura de Biblioteca completa encola SharedPcImportWorker, y lectura de handoff con COLUMN_SIZE ausente verifica bytes acotados, tamaño real y hash. SharedLibraryJourneyTest.windowsProducerFixtureIsAcceptedByAndroidWithoutConversion comprueba -1, tamaño conocido discordante y corrupción. CI y prueba real pendientes.
+
+## Categoría en tarjetas (02/12/2026)
+- LibraryHomeUxDeviceTest.cardsShowAssignedCategoryInsteadOfFormatInEveryViewAndRefreshOnClassification: tres layouts, categoría estable, ausencia de categoría, favorito, disponibilidad y actualización por clasificación sin alterar BookEntity. Reutiliza proyección observable de Room; no se modifica formato real ni sincronización. CI y prueba física pendientes.

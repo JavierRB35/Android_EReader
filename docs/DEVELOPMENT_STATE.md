@@ -4,6 +4,10 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## Categoría en tarjeta — 02/12/2026
+- Rama feat/library-card-category-20261202 desde d91cd66b. Mandato: sustituir formato por categoría en las tres vistas de Dispositivo/Biblioteca completa, conservando disponibilidad/favorito, formatos reales en ficha/filtros y selector de edición. Reutiliza proyección observable de búsqueda; no cambia Room, Drive, IA ni originales.
+- Sin campo de prioridad persistido, primera categoría por orden alfabético normalizado de la edición representativa; alternativa si carece de ella; «Sin clasificar» si ninguna. DiffUtil detecta cambios de clasificación aunque BookEntity no cambie. Coordinación registrada en #103/#187/#173. Prueba LibraryHomeUxDeviceTest.cardsShowAssignedCategoryInsteadOfFormatInEveryViewAndRefreshOnClassification; CI, integración, APK y físico pendientes.
+
 ## #182 — Importador Windows de libros (01/12/2026)
 - Publicación v0.1.264 (main 1f081f24, PR #183, publicador 46688307434 correcto). Informe físico posterior: originales en Drive pero no visibles en APK. Rama de reparación fix/182-pc-import-cloud-visibility. Se corrigen dos defectos verificables: refresco de catálogo sin encolar adopción y rechazo de descriptor sin COLUMN_SIZE; se conserva comprobación SHA-256 acotada y revalidación previa a retirada. Ajuste de estado de éxito. Regresión ampliada del fixture; CI nuevo pendiente, causa física específica aún sin confirmar. No tocar datos reales ni reimportar a ciegas.
 - Rama propia feat/182-windows-importer, base f959c07d; #103 avisada; no tocar #173/#174/#181. Lista cerrada W01–W08 en incidencia #182.
