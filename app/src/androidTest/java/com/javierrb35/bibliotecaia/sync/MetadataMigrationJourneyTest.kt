@@ -209,7 +209,8 @@ class MetadataMigrationJourneyTest {
         val peer = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             val books = listOf(real1, real2, real3).mapIndexed { index, file ->
-                BookEntity(UUID.randomUUID().toString(), "epub", "Desktop", BookFormat.EPUB,
+                BookEntity(UUID.randomUUID().toString(), "epubBiblio",
+                    if (index == 1) "Bo Carre" else "Desktop", BookFormat.EPUB,
                     file.name, "", SharedDocumentStore.hash(file.readBytes()), file.length(), (index + 1).toLong())
             }
             books.forEach { db.bookDao().insert(it) }
@@ -225,6 +226,12 @@ class MetadataMigrationJourneyTest {
             assertEquals("Resumen interno de La Sombra", db.synopsisDao().byBook(books[0].id)!!.text)
             assertNotNull(SharedCoverArt.read(store, store.list(), books[0].contentHash))
             assertEquals(0, remaining)
+            assertEquals("Bo Carre", after.getValue(books[1].contentHash).authors)
+            assertEquals(3, folder.listFiles().orEmpty().count { it.extension == "epub" })
+
+            // A stale listing supplied by another cover worker must not create a duplicate.
+            assertFalse(SharedCoverArt.publish(store, books[0].contentHash, jpegBytes(), emptyList()))
+            assertEquals(3, folder.listFiles().orEmpty().count { SharedCoverArt.isName(it.name) })
 
             // Idempotencia: repetir el lote no cambia nada.
             assertEquals(0, SharedLibrary.repairCatalogBatchStore(store, db, prefs, cache))
