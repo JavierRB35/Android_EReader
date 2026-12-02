@@ -65,9 +65,9 @@ class SharedLibraryJourneyTest {
             override fun list() = delegate.list().map {
                 if (it.name.endsWith(".epub")) it.copy(size = -1L) else it
             }
-            override fun open(item: SharedDocumentStore.Item): InputStream {
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
                 if (item.name.endsWith(".epub")) originalReads++
-                return delegate.open(item)
+                return delegate.verify(item, hash, size)
             }
         }
         val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
