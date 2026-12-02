@@ -16,9 +16,31 @@ object AiClients {
 
     const val GEMINI = "gemini"
     const val GROQ = "groq"
+    const val OPENROUTER = "openrouter"
+    const val CLOUDFLARE = "cloudflare"
 
     const val GEMINI_MODEL = "gemini-3.6-flash"
     const val GROQ_MODEL = "openai/gpt-oss-20b"
+    const val OPENROUTER_MODEL = "openrouter/free"
+    const val CLOUDFLARE_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8"
+    const val OPENROUTER_KEYS_URL = "https://openrouter.ai/settings/keys"
+    const val CLOUDFLARE_KEYS_URL = "https://dash.cloudflare.com/profile/api-tokens"
+
+    fun providerName(provider: String): String = when (provider) {
+        GEMINI -> "Gemini"
+        GROQ -> "Groq"
+        OPENROUTER -> "OpenRouter"
+        CLOUDFLARE -> "Cloudflare"
+        else -> provider
+    }
+
+    fun validCloudflareAccount(account: String): Boolean = account.matches(Regex("[a-fA-F0-9]{32}"))
+
+    // Keep the account and token together in a single encrypted KeyStore entry.
+    fun cloudflareCredential(account: String, token: String): String {
+        require(validCloudflareAccount(account) && token.isNotBlank() && !token.contains(':'))
+        return "$account:$token"
+    }
 
     const val GEMINI_KEYS_URL = "https://aistudio.google.com/apikey"
     const val GROQ_KEYS_URL = "https://console.groq.com/keys"
@@ -73,6 +95,22 @@ object AiClients {
             .put("temperature", 0.2)
     }
 
+    fun openRouterBody(question: String, fragments: List<String>, history: List<Pair<String, String>>,
+                       systemInstruction: String = SYSTEM_INSTRUCTION): JSONObject =
+        groqBody(question, fragments, history, systemInstruction)
+            .put("model", OPENROUTER_MODEL)
+            .put("max_tokens", 2048)
+            .put("provider", JSONObject()
+                .put("data_collection", "deny")
+                .put("zdr", true)
+                .put("max_price", JSONObject().put("prompt", 0).put("completion", 0)))
+
+    fun cloudflareBody(question: String, fragments: List<String>, history: List<Pair<String, String>>,
+                       systemInstruction: String = SYSTEM_INSTRUCTION): JSONObject =
+        groqBody(question, fragments, history, systemInstruction)
+            .put("model", CLOUDFLARE_MODEL)
+            .put("max_tokens", 2048)
+
     fun contextBlock(fragments: List<String>): String = buildString {
         append("FRAGMENTOS DEL LIBRO:\n")
         fragments.forEachIndexed { i, fragment ->
@@ -109,6 +147,11 @@ object AiClients {
             history: List<Pair<String, String>>,
             geminiModel: String = GEMINI_MODEL,
             systemInstruction: String = SYSTEM_INSTRUCTION): Answer {
+        val cloudflareParts = if (provider == CLOUDFLARE) key.split(':', limit = 2) else emptyList()
+        if (provider == CLOUDFLARE &&
+            (cloudflareParts.size != 2 || !validCloudflareAccount(cloudflareParts[0]) || cloudflareParts[1].isBlank())) {
+            throw AiException(AiErrorKind.INVALID_KEY, "Configura el identificador de cuenta y el token Cloudflare.")
+        }
         val route: Triple<String, JSONObject, (String) -> String> = when (provider) {
             GEMINI -> Triple(
                 "https://generativelanguage.googleapis.com/v1beta/models/$geminiModel:generateContent",
@@ -120,25 +163,55 @@ object AiClients {
                 groqBody(question, fragments, history, systemInstruction),
                 ::parseGroq,
             )
+            OPENROUTER -> Triple(
+                "https://openrouter.ai/api/v1/chat/completions",
+                openRouterBody(question, fragments, history, systemInstruction), ::parseGroq)
+            CLOUDFLARE -> Triple(
+                "https://api.cloudflare.com/client/v4/accounts/${cloudflareParts[0]}/ai/v1/chat/completions",
+                cloudflareBody(question, fragments, history, systemInstruction), ::parseGroq)
             else -> throw AiException(AiErrorKind.INVALID_KEY, "Proveedor desconocido: $provider")
         }
         val connection = URL(route.first).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
         connection.requestMethod = "POST"
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         if (provider == GEMINI) connection.setRequestProperty("x-goog-api-key", key)
-        else connection.setRequestProperty("Authorization", "Bearer $key")
+        else connection.setRequestProperty("Authorization", "Bearer " + (if (provider == CLOUDFLARE) cloudflareParts[1] else key))
         try {
             connection.outputStream.use { it.write(route.second.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val payload = ((if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: "")
-            if (status !in 200..299) throw classifyHttp(status, payload)
-            return Answer(route.third(payload), provider, if (provider == GEMINI) geminiModel else GROQ_MODEL)
+            val isExtra = provider == OPENROUTER || provider == CLOUDFLARE
+            if (status !in 200..299) {
+                // Never expose arbitrary provider error text (it may echo credentials or prompts).
+                if (provider == OPENROUTER && status == 404 &&
+                    extractProviderMessage(payload).contains("No endpoints found", ignoreCase = true))
+                    throw AiException(AiErrorKind.SERVER, "No hay un modelo gratuito compatible con la privacidad requerida.")
+                throw classifyHttp(status, if (isExtra) "" else payload)
+            }
+            val model = when (provider) {
+                GEMINI -> geminiModel
+                GROQ -> GROQ_MODEL
+                CLOUDFLARE -> CLOUDFLARE_MODEL
+                else -> {
+                    val root = JSONObject(payload)
+                    root.optJSONObject("error")?.let {
+                        throw classifyHttp(it.optInt("code", 500), "")
+                    }
+                    root.optString("model").ifBlank {
+                        throw AiException(AiErrorKind.PARSE, "OpenRouter no identificó el modelo utilizado.")
+                    }
+                }
+            }
+            return Answer(route.third(payload), provider, model)
         } catch (e: AiException) {
             throw e
+        } catch (_: org.json.JSONException) {
+            throw AiException(AiErrorKind.PARSE, "Respuesta no válida del proveedor.")
         } catch (_: java.net.SocketTimeoutException) {
             throw AiException(AiErrorKind.TIMEOUT, "El proveedor ha agotado el tiempo de espera.")
         } catch (_: java.io.IOException) {
