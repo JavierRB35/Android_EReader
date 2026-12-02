@@ -29,6 +29,7 @@ class SelectionEdgeScrollDeviceTest {
         lateinit var text: TextView
         lateinit var scroll: SavedMarkScrollView
         var turns = 0
+        fun phase(name: String) = android.util.Log.i("SelectionEdgeQA", "leading=$leading phase=$name")
         try {
             scenario.onActivity { activity ->
                 text = TextView(activity).apply {
@@ -49,12 +50,14 @@ class SelectionEdgeScrollDeviceTest {
                     scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         (300 * activity.resources.displayMetrics.density).toInt(), Gravity.TOP))
             }
+            phase("initial-idle")
             instrumentation.waitForIdleSync()
             val selectedOffset = if (leading) 2500 else 3
             if (leading) scenario.onActivity {
                 val line = requireNotNull(text.layout).getLineForOffset(selectedOffset)
                 scroll.scrollTo(0, (text.layout.getLineTop(line) - scroll.height / 2).coerceAtLeast(0))
             }
+            phase("long-press")
             PlatformNoteTap.holdOnText(instrumentation, text, selectedOffset)
             instrumentation.waitForIdleSync()
             var start = 0
@@ -79,7 +82,9 @@ class SelectionEdgeScrollDeviceTest {
                 val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
                 try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
             }
+            phase("grip-down")
             send(MotionEvent.ACTION_DOWN, point.first, point.second)
+            phase("edge-move")
             send(MotionEvent.ACTION_MOVE, point.first, edge)
             SystemClock.sleep(900)
             scenario.onActivity {
@@ -93,12 +98,14 @@ class SelectionEdgeScrollDeviceTest {
                     assertTrue(text.selectionEnd > end)
                 }
             }
+            phase("center-move")
             send(MotionEvent.ACTION_MOVE, point.first, center)
             SystemClock.sleep(200)
             var stopped = 0
             scenario.onActivity { stopped = scroll.scrollY }
             SystemClock.sleep(300)
             scenario.onActivity { assertEquals(stopped, scroll.scrollY) }
+            phase("release")
             send(MotionEvent.ACTION_UP, point.first, center)
             SystemClock.sleep(300)
             scenario.onActivity {
@@ -112,6 +119,10 @@ class SelectionEdgeScrollDeviceTest {
                 }
                 assertEquals(0, turns)
             }
-        } finally { scenario.close() }
+        } finally {
+            phase("scenario-close")
+            scenario.close()
+            phase("scenario-closed")
+        }
     }
 }
