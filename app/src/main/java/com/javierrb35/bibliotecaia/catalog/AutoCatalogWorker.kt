@@ -311,23 +311,11 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
     /** Adaptador IA con el mismo enrutado y consentimiento que la ficha manual. */
     private fun buildAsk(app: Context):
         (suspend (question: String, fragments: List<String>) -> AiClients.Answer)? {
-        val geminiConfigured = AiKeyStore.getKey(app, AiClients.GEMINI) != null
-        val groqConfigured = AiKeyStore.getKey(app, AiClients.GROQ) != null
-        if (!geminiConfigured && !groqConfigured) return null
+        if (!AiFallbackRouter.hasConfigured(app)) return null
         return { question, fragments ->
             try {
-                AiFallbackRouter.ask(
-                    geminiConfigured = geminiConfigured,
-                    groqConfigured = groqConfigured,
-                    fallbackAllowed = { AiFallbackConsent.enabled(app) },
-                ) { provider ->
-                    val key = AiKeyStore.getKey(app, provider)
-                        ?: throw AiClients.AiException(AiClients.AiErrorKind.INVALID_KEY,
-                            "La clave del proveedor ya no está disponible.")
-                    AiClients.ask(provider, key, question, fragments, emptyList(),
-                        geminiModel = AiModelSettings.current(app),
-                        systemInstruction = BookCatalog.SYSTEM_INSTRUCTION)
-                }
+                AiFallbackRouter.askConfigured(app, question, fragments, emptyList(),
+                    systemInstruction = BookCatalog.SYSTEM_INSTRUCTION)
             } catch (e: AiClients.AiException) {
                 when (e.kind) {
                     AiClients.AiErrorKind.INVALID_KEY, AiClients.AiErrorKind.PERMISSION,
