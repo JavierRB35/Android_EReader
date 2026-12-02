@@ -1515,14 +1515,18 @@ object SharedLibrary {
         val tree = uri(context) ?: return@withContext false
         try {
             folderStore(context, tree, named = true).use { source ->
-                val prefs = context.getSharedPreferences("catalog_repair_v1", Context.MODE_PRIVATE)
+                val prefs = context.getSharedPreferences("catalog_repair_v2", Context.MODE_PRIVATE)
+                val before = placeholderBooks(db).size
+                if (before == 0) return@use false
                 val pending = repairCatalogBatchStore(source, db, prefs, context.cacheDir)
+                val after = placeholderBooks(db).size
+                if (after < before) schedule(context, immediate = true)
                 if (pending != null && pending > 0) {
                     prefs(context).edit().putString("status",
                         "Reparación de catálogo: restan $pending fichas con metadatos genéricos.").apply()
                     changes.value += 1
                 }
-                pending != null && pending > 0
+                pending == null || pending > 0
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { true /* Reintento independiente; una reparación nunca altera originales. */ }
@@ -1648,31 +1652,24 @@ object SharedLibrary {
                     continue
                 }
                 val rich = BookRichMetadataParser.parse(book.format, original)
-                val repair = MetadataRepairPlan(
-                    title = rich?.title?.trim()?.takeIf {
-                        it.isNotEmpty() && it != current.title &&
-                            BookMetadataPlaceholders.isPlaceholderTitle(current.title, current.fileName)
-                    },
-                    authors = rich?.authorsJoined?.trim()?.takeIf {
-                        it.isNotEmpty() && it != current.authors &&
-                            BookMetadataPlaceholders.isPlaceholderAuthors(current.authors)
-                    },
+                // The verified OPF is authoritative. A structured filename is
+                // only a fallback when a bibliographic field is absent/generic.
+                val stem = current.fileName.substringBeforeLast('.', current.fileName).trim()
+                val separator = stem.lastIndexOf(" - ")
+                val fallbackTitle = if (separator > 0) stem.substring(0, separator).trim() else stem
+                val fallbackAuthors = if (separator > 0) stem.substring(separator + 3).trim() else null
+                val incoming = current.copy(
+                    title = rich?.title?.trim()?.takeUnless(BookMetadataPlaceholders::isGenericTitle)
+                        ?: fallbackTitle,
+                    authors = rich?.authorsJoined?.trim()?.takeUnless(BookMetadataPlaceholders::isPlaceholderAuthors)
+                        ?: fallbackAuthors,
                 )
-                if (repair.hasChanges) {
-                    // Re-check the current metadata inside the transaction; parsing
-                    // the original may have overlapped a local or remote state edit.
-                    db.withTransaction {
-                        val latest = db.bookDao().findById(current.id)
-                        if (latest != null && latest.contentHash == current.contentHash) {
-                            val safe = MetadataRepairPlan(
-                                title = repair.title?.takeIf {
-                                    BookMetadataPlaceholders.isPlaceholderTitle(latest.title, latest.fileName)
-                                },
-                                authors = repair.authors?.takeIf {
-                                    BookMetadataPlaceholders.isPlaceholderAuthors(latest.authors)
-                                })
-                            if (safe.hasChanges) db.bookDao().update(MetadataReconciler.apply(latest, safe))
-                        }
+                db.withTransaction {
+                    val latest = db.bookDao().findById(current.id)
+                    if (latest != null && latest.contentHash == current.contentHash &&
+                        db.backupDao().deletedBooksAll().none { it.contentHash == latest.contentHash }) {
+                        val safe = MetadataReconciler.plan(latest, incoming)
+                        if (safe.hasChanges) db.bookDao().update(MetadataReconciler.apply(latest, safe))
                     }
                 }
                 // Etiquetas y argumento del propio archivo, solo si faltan (#155).
@@ -1777,6 +1774,7 @@ object SharedLibrary {
             PeriodicWorkRequestBuilder<SharedLibraryWorker>(15, TimeUnit.MINUTES).build())
         scheduleCovers(context)
         schedulePcImports(context)
+        scheduleCatalogRepair(context)
     }
     internal fun schedulePcImports(context: Context) {
         if (!namedFolderMode(context)) return
