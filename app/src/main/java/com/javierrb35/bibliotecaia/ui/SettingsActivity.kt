@@ -615,6 +615,27 @@ class SettingsActivity : AppCompatActivity() {
                 .setPositiveButton("Seleccionar carpeta") { _, _ -> sharedFolderProbe.launch(null) }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
+        action(setupCard, "Incorporar envíos de Windows") {
+            val app = applicationContext
+            if (!SharedLibrary.namedFolderMode(app) || !SharedLibrary.hasAccess(app)) {
+                Toast.makeText(this, "Conecta primero la carpeta de la biblioteca.", Toast.LENGTH_LONG).show()
+            } else {
+                // User-triggered work is independent of the periodic scheduler.
+                // Keep the receiver mutex and leave remaining batches to WorkManager.
+                lifecycleScope.launch {
+                    try {
+                        val outcome = SharedLibrary.consumePcImports(app, db)
+                        if (outcome != SharedLibrary.CatalogRepairOutcome.DONE)
+                            SharedLibrary.schedulePcImports(app)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) {
+                        SharedLibrary.pcImportStatus(app, "Error de recepción: " + (e.message ?: e.javaClass.simpleName))
+                        SharedLibrary.schedulePcImports(app)
+                    }
+                    refreshUnifiedStatus()
+                }
+            }
+        }
         action(setupCard, "Importar biblioteca de Calibre") { chooseSharedMigration() }
         // Restoration is not another configuration process.
         action(setupCard, "Recuperar una copia") {
@@ -713,6 +734,8 @@ class SettingsActivity : AppCompatActivity() {
             else if (access != com.javierrb35.bibliotecaia.sync.SharedWriteAccess.READY) access.message
             else if (catalogueReady) "Biblioteca única conectada. Catálogo sincronizado; originales comprobados al descargar o retirar.\nSelecciona la misma carpeta en los demás dispositivos."
             else "Biblioteca conectada; sincronización pendiente de comprobar. Puedes importar y conservar los libros localmente hasta sincronizar."
+            val pcStatus = SharedLibrary.pcImportStatusText(app)
+            if (pcStatus.isNotBlank()) unifiedStatus.append("\n" + pcStatus)
             unifiedAction.text = if (lib || catalogueReady) "Comprobar configuración" else "Resolver configuración"
             return
         }

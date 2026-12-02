@@ -131,7 +131,9 @@ object SharedLibrary {
         if (!configured(context)) return "Sin biblioteca compartida configurada."
         val mode = if (fileMode(context)) "Contenedor propio · ${filePeers(context).size} otros dispositivos vinculados"
             else "Carpeta compartida"
-        return mode + "\n" + prefs(context).getString("status", "Pendiente de comprobar.").orEmpty()
+        return mode + "\n" + prefs(context).getString("status", "Pendiente de comprobar.").orEmpty() +
+            (if (namedFolderMode(context)) prefs(context).getString("pc_import_status:" + uri(context), "")
+                .orEmpty().let { if (it.isBlank()) "" else "\n" + it } else "")
     }
 
     data class SavedConnection(val uri: Uri, val files: Boolean, val peers: Set<String>, val named: Boolean = false) {
@@ -617,6 +619,7 @@ object SharedLibrary {
     internal data class StoreResult(val hashes: Set<String>, val errors: List<String>,
                                     val verifiedNow: Set<String> = emptySet())
     suspend fun sync(context: Context, db: AppDatabase, expectedUri: Uri? = null): Result = withContext(Dispatchers.IO) {
+        schedulePcImports(context)
         mutex.withLock {
             if (expectedUri != null) require(uri(context) == expectedUri) { "La ubicación de biblioteca ha cambiado." }
             val result = store(context).use { syncStore(it, db, ReadingPositionSafSync.deviceId(context), context.filesDir) }
@@ -686,6 +689,19 @@ object SharedLibrary {
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { errors.add("Catálogo no integrado: " + (e.message ?: "error")) }
             }
+            // The one-time recovery packet is deliberately not a bia-state:
+            // merge the current peer catalogue first, then fill metadata gaps.
+            val recovered = mutableListOf<SharedDocumentStore.Item>()
+            if (store.namedOriginals && errors.isEmpty()) {
+                try {
+                    for (item in store.catalogRecoveries()) {
+                        val packet = SharedCatalogRecovery.read(store, item)
+                        SharedCatalogRecovery.apply(db, packet)
+                        recovered.add(item)
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { errors.add("Recuperación bibliográfica pendiente: " + (e.message ?: "error")) }
+            }
             val known = inv.receipts.toMutableMap()
             val available = if (store.namedOriginals) mutableSetOf<String>() else inv.availableHashes().toMutableSet()
             val verifiedNow = available.toMutableSet()
@@ -748,6 +764,14 @@ object SharedLibrary {
             // se acumulaban con cada salida del lector).
             if (outcome == PublishOutcome.RETENTION_PENDING)
                 errors.add("Compactación pendiente: no se pudo retirar alguna instantánea técnica antigua.")
+            // Never retire before the existing publication has succeeded.
+            if (errors.isEmpty()) for (item in recovered) {
+                try {
+                    if (!store.retireCatalogRecovery(item))
+                        errors.add("No se pudo retirar el archivo temporal de recuperación.")
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { errors.add("Retirada del archivo temporal de recuperación pendiente.") }
+            }
             val activeHashes = db.backupDao().booksAll().map { it.contentHash }.toSet()
             return StoreResult(available.intersect(activeHashes), errors, verifiedNow.intersect(activeHashes))
     }
@@ -901,11 +925,30 @@ object SharedLibrary {
      * originals are uploaded here: all bytes must already exist and verify.
      * Rotating the cursor prevents a delayed/corrupt package starving others.
      */
-    internal suspend fun consumePcImports(context: Context, db: AppDatabase): Boolean = withContext(Dispatchers.IO) {
-        if (!namedFolderMode(context) || !hasAccess(context)) return@withContext false
+    /** Status survives routine catalogue refreshes; never claim an empty catalogue is imported. */
+    internal fun pcImportStatusText(context: Context): String =
+        if (namedFolderMode(context)) prefs(context)
+            .getString("pc_import_status:" + uri(context), "").orEmpty() else ""
+
+    internal fun pcImportStatus(context: Context, message: String) {
+        val tree = uri(context) ?: return
+        prefs(context).edit().putString("pc_import_status:" + tree, "Importación Windows: " + message).apply()
+        changes.value += 1
+    }
+
+    internal fun pcImportContinuation(pending: Boolean, progressed: Boolean): CatalogRepairOutcome =
+        if (!pending) CatalogRepairOutcome.DONE
+        else if (progressed) CatalogRepairOutcome.CONTINUE else CatalogRepairOutcome.RETRY
+
+    internal suspend fun consumePcImports(context: Context, db: AppDatabase): CatalogRepairOutcome = withContext(Dispatchers.IO) {
+        if (!namedFolderMode(context)) return@withContext CatalogRepairOutcome.DONE
+        if (!hasAccess(context)) {
+            pcImportStatus(context, "Falta permiso persistente de lectura y escritura.")
+            return@withContext CatalogRepairOutcome.DONE
+        }
         mutex.withLock {
-            if (!namedFolderMode(context) || !hasAccess(context)) return@withLock false
-            val tree = uri(context) ?: return@withLock false
+            if (!namedFolderMode(context) || !hasAccess(context)) return@withLock CatalogRepairOutcome.DONE
+            val tree = uri(context) ?: return@withLock CatalogRepairOutcome.DONE
             store(context).use { source ->
                 val allPackages = source.pcImports().sortedBy { it.name }
                 val owner = ReadingPositionSafSync.deviceId(context)
@@ -928,11 +971,15 @@ object SharedLibrary {
                     }
                 }
                 if (saved != queued) saveQueued()
-                if (packages.isEmpty()) return@withLock false
+                if (packages.isEmpty()) {
+                    pcImportStatus(context, "Sin envíos Windows pendientes visibles.")
+                    return@withLock CatalogRepairOutcome.DONE
+                }
                 val cursorKey = "pc_import_cursor:" + tree.toString()
                 val cursor = prefs(context).getString(cursorKey, "").orEmpty()
                 val item = packages.firstOrNull { it.name > cursor } ?: packages.first()
                 prefs(context).edit().putString(cursorKey, item.name).apply()
+                pcImportStatus(context, "Procesando un envío; ${packages.size} pendientes visibles.")
                 val stage = File(context.cacheDir, "pc-import-" + UUID.randomUUID())
                 check(stage.mkdirs())
                 try {
@@ -958,7 +1005,7 @@ object SharedLibrary {
                         seen.add(item.name)
                         saveSeen()
                         scheduleCatalogRepair(context)
-                        return@withLock source.pcImports().any { it.name !in seen }
+                        return@withLock pcImportContinuation(source.pcImports().any { it.name !in seen }, true)
                     }
                     val retired = SharedPcImports.finish(item.name in queued, enqueue = {
                         if (SharedPcImports.shouldEnqueue(content, owner) &&
@@ -983,11 +1030,14 @@ object SharedLibrary {
                         saveQueued()
                     }
                     scheduleCatalogRepair(context)
-                    source.pcImports().any { it.name !in seen }
+                    val pending = source.pcImports().any { it.name !in seen }
+                    pcImportStatus(context, "${result.hashes.size} libros listados; " +
+                        if (retired) "envío incorporado." else "envío incorporado; retirada pendiente.")
+                    pcImportContinuation(pending, retired)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
-                    recordFailure(context, e)
-                    true
+                    pcImportStatus(context, "Envío pendiente: " + (e.message ?: e.javaClass.simpleName).take(1000))
+                    CatalogRepairOutcome.RETRY
                 } finally { stage.deleteRecursively() }
             }
         }
@@ -1390,6 +1440,8 @@ object SharedLibrary {
 
     /** Merge metadata without opening original streams or updating verified hashes. */
     suspend fun refreshCatalogue(context: Context, db: AppDatabase): Result = withContext(Dispatchers.IO) {
+        // A foreground catalogue refresh must also wake the independent PC importer.
+        schedulePcImports(context)
         mutex.withLock {
             val tree = uri(context) ?: error("Conecta una biblioteca central.")
             val result = store(context).use { source ->
@@ -1422,13 +1474,13 @@ object SharedLibrary {
 
     /** Progressive historical backfill outside the UI. Never download a book
      * merely because a grid cell is visible. Keep batches bounded. */
-    internal suspend fun maintainCovers(context: Context, db: AppDatabase): Boolean = withContext(Dispatchers.IO) {
-        if (!namedFolderMode(context)) return@withContext false
-        val tree = uri(context) ?: return@withContext false
+    internal suspend fun maintainCovers(context: Context, db: AppDatabase): CatalogRepairOutcome = withContext(Dispatchers.IO) {
+        if (!namedFolderMode(context)) return@withContext CatalogRepairOutcome.DONE
+        val tree = uri(context) ?: return@withContext CatalogRepairOutcome.DONE
         try {
             folderStore(context, tree, named = true).use { source ->
                 val inv = inventory(source)
-                if (inv.errors.isNotEmpty()) return@withContext true
+                if (inv.errors.isNotEmpty()) return@withContext CatalogRepairOutcome.RETRY
                 val listed = inv.listedHashes()
                 val already = inv.items.keys.mapNotNull(SharedCoverArt::bookHash).toHashSet()
                 val absence = context.getSharedPreferences("cover_absence_v2", Context.MODE_PRIVATE)
@@ -1476,10 +1528,11 @@ object SharedLibrary {
                     finally { temp?.delete() }
                 }
                 if (uri(context) == tree) rememberCovers(tree, source.list())
-                uri(context) == tree && attempted < books.size
+                if (uri(context) == tree && attempted < books.size) CatalogRepairOutcome.CONTINUE
+                else CatalogRepairOutcome.DONE
             }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { true /* Retry independently; no cover failure changes original integrity. */ }
+        catch (_: Exception) { CatalogRepairOutcome.RETRY /* Retry independently; no cover failure changes original integrity. */ }
     }
 
     /** Fichas cuyo título o autor sigue siendo un placeholder del defecto #155. */
@@ -1508,24 +1561,48 @@ object SharedLibrary {
      * datos de lectura. Lotes acotados fuera del mutex: nunca bloquea la
      * navegación ni las sincronizaciones; es idempotente y reanudable.
      *
-     * @return true si quedan fichas pendientes (el worker debe reintentar).
+     * Los lotes sanos continúan sin aplicar backoff; los fallos de inventario se reintentan.
      */
-    internal suspend fun repairCatalogBatch(context: Context, db: AppDatabase): Boolean = withContext(Dispatchers.IO) {
-        if (!namedFolderMode(context)) return@withContext false
-        val tree = uri(context) ?: return@withContext false
+    internal enum class CatalogRepairOutcome { DONE, CONTINUE, RETRY }
+
+    internal suspend fun repairCatalogBatch(context: Context, db: AppDatabase): CatalogRepairOutcome = withContext(Dispatchers.IO) {
+        if (!namedFolderMode(context)) return@withContext CatalogRepairOutcome.DONE
+        val tree = uri(context) ?: return@withContext CatalogRepairOutcome.DONE
         try {
+            val before = placeholderBooks(db).size
+            if (before == 0) return@withContext CatalogRepairOutcome.DONE
             folderStore(context, tree, named = true).use { source ->
-                val prefs = context.getSharedPreferences("catalog_repair_v1", Context.MODE_PRIVATE)
-                val pending = repairCatalogBatchStore(source, db, prefs, context.cacheDir)
-                if (pending != null && pending > 0) {
-                    prefs(context).edit().putString("status",
-                        "Reparación de catálogo: restan $pending fichas con metadatos genéricos.").apply()
-                    changes.value += 1
+                val repairPrefs = context.getSharedPreferences("catalog_repair_v2", Context.MODE_PRIVATE)
+                val pending = repairCatalogBatchStore(source, db, repairPrefs, context.cacheDir)
+                if (uri(context) != tree) return@use CatalogRepairOutcome.DONE
+                val after = placeholderBooks(db).size
+                if (after < before) schedule(context, immediate = true)
+                prefs(context).edit().putString("status", when {
+                    pending == null -> "Reparación de catálogo pendiente: Drive no está disponible."
+                    after > 0 -> "Reparación de catálogo: restan $after fichas con metadatos genéricos."
+                    else -> "Metadatos genéricos reparados."
+                }).apply()
+                changes.value += 1
+                when {
+                    pending == null -> CatalogRepairOutcome.RETRY
+                    pending > 0 -> CatalogRepairOutcome.CONTINUE
+                    else -> CatalogRepairOutcome.DONE // Periodic sync retries unavailable originals later.
                 }
-                pending != null && pending > 0
             }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { true /* Reintento independiente; una reparación nunca altera originales. */ }
+        catch (e: Exception) {
+            recordFailure(context, e)
+            CatalogRepairOutcome.RETRY
+        }
+    }
+
+    /** Continue healthy batches immediately, without growing WorkManager backoff. */
+    internal fun continueCatalogRepair(context: Context) {
+        if (!namedFolderMode(context)) return
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("catalog-repair-v1", ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<CatalogRepairWorker>()
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
     }
 
     /**
@@ -1648,31 +1725,24 @@ object SharedLibrary {
                     continue
                 }
                 val rich = BookRichMetadataParser.parse(book.format, original)
-                val repair = MetadataRepairPlan(
-                    title = rich?.title?.trim()?.takeIf {
-                        it.isNotEmpty() && it != current.title &&
-                            BookMetadataPlaceholders.isPlaceholderTitle(current.title, current.fileName)
-                    },
-                    authors = rich?.authorsJoined?.trim()?.takeIf {
-                        it.isNotEmpty() && it != current.authors &&
-                            BookMetadataPlaceholders.isPlaceholderAuthors(current.authors)
-                    },
+                // The verified OPF is authoritative. A structured filename is
+                // only a fallback when a bibliographic field is absent/generic.
+                val stem = current.fileName.substringBeforeLast('.', current.fileName).trim()
+                val separator = stem.lastIndexOf(" - ")
+                val fallbackTitle = if (separator > 0) stem.substring(0, separator).trim() else stem
+                val fallbackAuthors = if (separator > 0) stem.substring(separator + 3).trim() else null
+                val incoming = current.copy(
+                    title = rich?.title?.trim()?.takeUnless(BookMetadataPlaceholders::isGenericTitle)
+                        ?: fallbackTitle,
+                    authors = rich?.authorsJoined?.trim()?.takeUnless(BookMetadataPlaceholders::isPlaceholderAuthors)
+                        ?: fallbackAuthors,
                 )
-                if (repair.hasChanges) {
-                    // Re-check the current metadata inside the transaction; parsing
-                    // the original may have overlapped a local or remote state edit.
-                    db.withTransaction {
-                        val latest = db.bookDao().findById(current.id)
-                        if (latest != null && latest.contentHash == current.contentHash) {
-                            val safe = MetadataRepairPlan(
-                                title = repair.title?.takeIf {
-                                    BookMetadataPlaceholders.isPlaceholderTitle(latest.title, latest.fileName)
-                                },
-                                authors = repair.authors?.takeIf {
-                                    BookMetadataPlaceholders.isPlaceholderAuthors(latest.authors)
-                                })
-                            if (safe.hasChanges) db.bookDao().update(MetadataReconciler.apply(latest, safe))
-                        }
+                db.withTransaction {
+                    val latest = db.bookDao().findById(current.id)
+                    if (latest != null && latest.contentHash == current.contentHash &&
+                        db.backupDao().deletedBooksAll().none { it.contentHash == latest.contentHash }) {
+                        val safe = MetadataReconciler.plan(latest, incoming)
+                        if (safe.hasChanges) db.bookDao().update(MetadataReconciler.apply(latest, safe))
                     }
                 }
                 // Etiquetas y argumento del propio archivo, solo si faltan (#155).
@@ -1707,7 +1777,12 @@ object SharedLibrary {
                         if (bytes != null) SharedCoverArt.publish(source, book.contentHash, bytes)
                     }
                 }
-                // Intentado una vez por hash: no releer el mismo original (#155).
+                // A verified original without usable metadata must not starve the remaining batch.
+                val repaired = db.bookDao().findByHash(book.contentHash)
+                if (repaired != null && (BookMetadataPlaceholders.isPlaceholderTitle(repaired.title, repaired.fileName) ||
+                        BookMetadataPlaceholders.isPlaceholderAuthors(repaired.authors))) {
+                    editor.putLong("retry:" + book.contentHash, System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000)
+                }
                 editor.putBoolean("done:" + book.contentHash, true)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
@@ -1777,13 +1852,30 @@ object SharedLibrary {
             PeriodicWorkRequestBuilder<SharedLibraryWorker>(15, TimeUnit.MINUTES).build())
         scheduleCovers(context)
         schedulePcImports(context)
+        scheduleCatalogRepair(context)
     }
     internal fun schedulePcImports(context: Context) {
         if (!namedFolderMode(context)) return
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork("shared-library-pc-imports", ExistingWorkPolicy.KEEP,
+        val work = WorkManager.getInstance(context.applicationContext)
+        // Reset the legacy growing retry chain on update; the mutex protects in-flight work.
+        work.cancelUniqueWork("shared-library-pc-imports")
+        work.enqueueUniqueWork("shared-library-pc-imports-v2", ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<SharedPcImportWorker>()
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
+    }
+    internal fun continuePcImports(context: Context) {
+        if (!namedFolderMode(context)) return
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("shared-library-pc-imports-v2", ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<SharedPcImportWorker>()
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
+    }
+    internal fun continueCovers(context: Context) {
+        if (!namedFolderMode(context)) return
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("shared-library-covers", ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<SharedCoverWorker>()
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
     }
     internal fun scheduleCovers(context: Context) {
         if (!namedFolderMode(context)) return
@@ -1822,11 +1914,17 @@ class SharedLibraryWorker(context: Context, params: WorkerParameters) : Coroutin
 /** Windows handoffs are independent from routine metadata and cover workers. */
 class SharedPcImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if (SharedLibrary.consumePcImports(applicationContext, AppDatabase.get(applicationContext)))
-            Result.retry() else Result.success()
+        when (SharedLibrary.consumePcImports(applicationContext, AppDatabase.get(applicationContext))) {
+            SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
+            SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
+            SharedLibrary.CatalogRepairOutcome.CONTINUE -> {
+                SharedLibrary.continuePcImports(applicationContext)
+                Result.success()
+            }
+        }
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) {
-        SharedLibrary.recordFailure(applicationContext, e)
+        SharedLibrary.pcImportStatus(applicationContext, "Error de recepción: " + (e.message ?: e.javaClass.simpleName).take(1000))
         Result.retry()
     }
 }
@@ -1834,13 +1932,25 @@ class SharedPcImportWorker(context: Context, params: WorkerParameters) : Corouti
 /** Thumbnail work never holds the catalogue/download mutex and cannot delay metadata publication. */
 class SharedCoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
-        if (SharedLibrary.maintainCovers(applicationContext, AppDatabase.get(applicationContext)))
-            Result.retry() else Result.success()
+        when (SharedLibrary.maintainCovers(applicationContext, AppDatabase.get(applicationContext))) {
+            SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
+            SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
+            SharedLibrary.CatalogRepairOutcome.CONTINUE -> {
+                SharedLibrary.continueCovers(applicationContext)
+                Result.success()
+            }
+        }
 }
 
 /** Reparación incremental de fichas con placeholders (#155): lotes de 16/60 s, reanudable. */
 class CatalogRepairWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
-        if (SharedLibrary.repairCatalogBatch(applicationContext, AppDatabase.get(applicationContext)))
-            Result.retry() else Result.success()
+        when (SharedLibrary.repairCatalogBatch(applicationContext, AppDatabase.get(applicationContext))) {
+            SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
+            SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
+            SharedLibrary.CatalogRepairOutcome.CONTINUE -> {
+                SharedLibrary.continueCatalogRepair(applicationContext)
+                Result.success()
+            }
+        }
 }

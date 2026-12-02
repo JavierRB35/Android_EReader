@@ -37,6 +37,10 @@ internal object SharedCoverArt {
         return null
     }
 
+    // Cover maintenance and metadata repair can overlap inside the same process.
+    // Re-list immediately before creating a thumbnail under the common lock.
+    // This does not claim distributed atomicity between distinct SAF clients.
+    @Synchronized
     fun publish(store: SharedStore, book: String, bytes: ByteArray,
                 items: List<SharedDocumentStore.Item> = store.list()): Boolean {
         if (!store.namedOriginals || !hash.matches(book) || !isJpeg(bytes)) return false
@@ -44,6 +48,8 @@ internal object SharedCoverArt {
         val digest = SharedDocumentStore.hash(bytes)
         val name = "bia-cover-v1-$book-$digest.jpg"
         if (items.any { it.name == name }) return false // Never overwrite a provider document.
+        val current = store.list()
+        if (current.any { it.name == name } || read(store, current, book) != null) return false
         store.create(name, "image/jpeg", bytes.inputStream(), digest, bytes.size.toLong())
         return true
     }

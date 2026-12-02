@@ -21,6 +21,8 @@ internal interface SharedStore : java.io.Closeable {
     val namedOriginals: Boolean get() = false
     fun commit() {}
     fun retireManagedState(item: SharedDocumentStore.Item, owner: String): Boolean = false
+    fun catalogRecoveries(): List<SharedDocumentStore.Item> = emptyList()
+    fun retireCatalogRecovery(item: SharedDocumentStore.Item): Boolean = false
     fun pcImports(): List<SharedDocumentStore.Item> = emptyList()
     fun retirePcImport(item: SharedDocumentStore.Item): Boolean = false
     fun canDeleteOriginal(item: SharedDocumentStore.Item): Boolean = false
@@ -107,6 +109,27 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
         }.orEmpty() else emptyList()
         return files + metadata
     }
+    override fun catalogRecoveries(): List<Item> {
+        if (!namedOriginals) return emptyList()
+        val parent = technicalFolder(false) ?: return emptyList()
+        return childrenOf(parent).filter { !it.directory && SharedCatalogRecovery.hash(it.name) != null }
+    }
+
+    override fun retireCatalogRecovery(item: Item): Boolean {
+        require(namedOriginals && !item.directory)
+        val hash = requireNotNull(SharedCatalogRecovery.hash(item.name))
+        val parent = technicalFolder(false) ?: return false
+        val exact = childrenOf(parent).singleOrNull {
+            it.name == item.name && !it.directory && sameDocument(it.uri, item.uri)
+        } ?: return false
+        if (!SharedCatalogRecovery.validSize(exact.size) || !SharedCatalogRecovery.validSize(item.size)) return false
+        val (actualHash, actualSize) = open(exact).use { digest(it, SharedCatalogRecovery.MAX_BYTES) }
+        if (actualHash != hash || actualSize <= 0 ||
+            (exact.size >= 0 && exact.size != actualSize) ||
+            (item.size >= 0 && item.size != actualSize)) return false
+        return DocumentsContract.deleteDocument(resolver, exact.uri)
+    }
+
     override fun pcImports(): List<Item> {
         if (!namedOriginals) return emptyList()
         val parent = technicalFolder(false) ?: return emptyList()
