@@ -686,6 +686,19 @@ object SharedLibrary {
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { errors.add("Catálogo no integrado: " + (e.message ?: "error")) }
             }
+            // The one-time recovery packet is deliberately not a bia-state:
+            // merge the current peer catalogue first, then fill metadata gaps.
+            val recovered = mutableListOf<SharedDocumentStore.Item>()
+            if (store.namedOriginals && errors.isEmpty()) {
+                try {
+                    for (item in store.catalogRecoveries()) {
+                        val packet = SharedCatalogRecovery.read(store, item)
+                        SharedCatalogRecovery.apply(db, packet)
+                        recovered.add(item)
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { errors.add("Recuperación bibliográfica pendiente: " + (e.message ?: "error")) }
+            }
             val known = inv.receipts.toMutableMap()
             val available = if (store.namedOriginals) mutableSetOf<String>() else inv.availableHashes().toMutableSet()
             val verifiedNow = available.toMutableSet()
@@ -748,6 +761,14 @@ object SharedLibrary {
             // se acumulaban con cada salida del lector).
             if (outcome == PublishOutcome.RETENTION_PENDING)
                 errors.add("Compactación pendiente: no se pudo retirar alguna instantánea técnica antigua.")
+            // Never retire before the existing publication has succeeded.
+            if (errors.isEmpty()) for (item in recovered) {
+                try {
+                    if (!store.retireCatalogRecovery(item))
+                        errors.add("No se pudo retirar el archivo temporal de recuperación.")
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { errors.add("Retirada del archivo temporal de recuperación pendiente.") }
+            }
             val activeHashes = db.backupDao().booksAll().map { it.contentHash }.toSet()
             return StoreResult(available.intersect(activeHashes), errors, verifiedNow.intersect(activeHashes))
     }
