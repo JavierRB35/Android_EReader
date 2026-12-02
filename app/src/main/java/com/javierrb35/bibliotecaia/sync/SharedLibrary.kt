@@ -1508,28 +1508,48 @@ object SharedLibrary {
      * datos de lectura. Lotes acotados fuera del mutex: nunca bloquea la
      * navegación ni las sincronizaciones; es idempotente y reanudable.
      *
-     * @return true si quedan fichas pendientes (el worker debe reintentar).
+     * Los lotes sanos continúan sin aplicar backoff; los fallos de inventario se reintentan.
      */
-    internal suspend fun repairCatalogBatch(context: Context, db: AppDatabase): Boolean = withContext(Dispatchers.IO) {
-        if (!namedFolderMode(context)) return@withContext false
-        val tree = uri(context) ?: return@withContext false
+    internal enum class CatalogRepairOutcome { DONE, CONTINUE, RETRY }
+
+    internal suspend fun repairCatalogBatch(context: Context, db: AppDatabase): CatalogRepairOutcome = withContext(Dispatchers.IO) {
+        if (!namedFolderMode(context)) return@withContext CatalogRepairOutcome.DONE
+        val tree = uri(context) ?: return@withContext CatalogRepairOutcome.DONE
         try {
+            val before = placeholderBooks(db).size
+            if (before == 0) return@withContext CatalogRepairOutcome.DONE
             folderStore(context, tree, named = true).use { source ->
-                val prefs = context.getSharedPreferences("catalog_repair_v2", Context.MODE_PRIVATE)
-                val before = placeholderBooks(db).size
-                if (before == 0) return@use false
-                val pending = repairCatalogBatchStore(source, db, prefs, context.cacheDir)
+                val repairPrefs = context.getSharedPreferences("catalog_repair_v2", Context.MODE_PRIVATE)
+                val pending = repairCatalogBatchStore(source, db, repairPrefs, context.cacheDir)
+                if (uri(context) != tree) return@use CatalogRepairOutcome.DONE
                 val after = placeholderBooks(db).size
                 if (after < before) schedule(context, immediate = true)
-                if (pending != null && pending > 0) {
-                    prefs(context).edit().putString("status",
-                        "Reparación de catálogo: restan $pending fichas con metadatos genéricos.").apply()
-                    changes.value += 1
+                prefs(context).edit().putString("status", when {
+                    pending == null -> "Reparación de catálogo pendiente: Drive no está disponible."
+                    after > 0 -> "Reparación de catálogo: restan $after fichas con metadatos genéricos."
+                    else -> "Metadatos genéricos reparados."
+                }).apply()
+                changes.value += 1
+                when {
+                    pending == null -> CatalogRepairOutcome.RETRY
+                    pending > 0 -> CatalogRepairOutcome.CONTINUE
+                    else -> CatalogRepairOutcome.DONE // Periodic sync retries unavailable originals later.
                 }
-                pending == null || pending > 0
             }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { true /* Reintento independiente; una reparación nunca altera originales. */ }
+        catch (e: Exception) {
+            recordFailure(context, e)
+            CatalogRepairOutcome.RETRY
+        }
+    }
+
+    /** Continue healthy batches immediately, without growing WorkManager backoff. */
+    internal fun continueCatalogRepair(context: Context) {
+        if (!namedFolderMode(context)) return
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("catalog-repair-v1", ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<CatalogRepairWorker>()
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
     }
 
     /**
@@ -1704,7 +1724,12 @@ object SharedLibrary {
                         if (bytes != null) SharedCoverArt.publish(source, book.contentHash, bytes)
                     }
                 }
-                // Intentado una vez por hash: no releer el mismo original (#155).
+                // A verified original without usable metadata must not starve the remaining batch.
+                val repaired = db.bookDao().findByHash(book.contentHash)
+                if (repaired != null && (BookMetadataPlaceholders.isPlaceholderTitle(repaired.title, repaired.fileName) ||
+                        BookMetadataPlaceholders.isPlaceholderAuthors(repaired.authors))) {
+                    editor.putLong("retry:" + book.contentHash, System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000)
+                }
                 editor.putBoolean("done:" + book.contentHash, true)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
@@ -1839,6 +1864,12 @@ class SharedCoverWorker(context: Context, params: WorkerParameters) : CoroutineW
 /** Reparación incremental de fichas con placeholders (#155): lotes de 16/60 s, reanudable. */
 class CatalogRepairWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
-        if (SharedLibrary.repairCatalogBatch(applicationContext, AppDatabase.get(applicationContext)))
-            Result.retry() else Result.success()
+        when (SharedLibrary.repairCatalogBatch(applicationContext, AppDatabase.get(applicationContext))) {
+            SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
+            SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
+            SharedLibrary.CatalogRepairOutcome.CONTINUE -> {
+                SharedLibrary.continueCatalogRepair(applicationContext)
+                Result.success()
+            }
+        }
 }
