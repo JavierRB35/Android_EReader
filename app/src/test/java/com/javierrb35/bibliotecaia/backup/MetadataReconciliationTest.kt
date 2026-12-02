@@ -28,6 +28,8 @@ class MetadataReconciliationTest {
     @Test fun folderAndFileNameArtifactsArePlaceholders() {
         assertTrue(BookMetadataPlaceholders.isPlaceholderTitle("epub", "libro.epub"))
         assertTrue(BookMetadataPlaceholders.isPlaceholderTitle("EPUB", "x.epub"))
+        assertTrue(BookMetadataPlaceholders.isPlaceholderTitle(" epubBiblio ", "Título - Autor.epub"))
+        assertFalse(BookMetadataPlaceholders.isPlaceholderTitle("epubBiblioteca histórica", "x.epub"))
         assertTrue(BookMetadataPlaceholders.isPlaceholderTitle("  ", "x.epub"))
         assertTrue(BookMetadataPlaceholders.isPlaceholderTitle("Desktop", "Desktop.epub"))
         assertTrue(BookMetadataPlaceholders.isPlaceholderTitle("Mi Novela", "Mi Novela.epub"))
@@ -59,6 +61,18 @@ class MetadataReconciliationTest {
         assertEquals(existing.id, repaired.id)
         assertEquals(existing.contentHash, repaired.contentHash)
         assertEquals(existing.progress, repaired.progress)
+    }
+
+    @Test fun flatFolderPlaceholderWithAlreadyCorrectAuthorRepairsOnlyTitle() {
+        val existing = book("1", "epubBiblio", "Ana Ruiz", "Título - Ana Ruiz.epub")
+        val incoming = book("9", "Título", "Otra Autora")
+        val plan = MetadataReconciler.plan(existing, incoming)
+        assertEquals("Título", plan.title)
+        assertNull(plan.authors)
+        val fixed = MetadataReconciler.apply(existing, plan)
+        assertFalse(MetadataReconciler.plan(fixed, existing).hasChanges)
+        assertFalse(MetadataReconciler.plan(book("1", "epub", "Desktop"),
+            book("9", "epubBiblio", "Unknown")).hasChanges)
     }
 
     @Test fun userEditedTitleIsNeverOverwritten() {
