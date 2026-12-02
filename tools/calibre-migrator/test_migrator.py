@@ -133,7 +133,20 @@ class MigratorTest(unittest.TestCase):
 
     # ---------- Issue #155: per-file metadata, covers and synopses ----------
 
-JPEG = b"\xff\xd8\xff\xd9"  # minimal bounded JPEG thumbnail shipped without Pillow
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+def fixture_jpeg():
+    if Image is None:
+        return b"\xff\xd8\xff\xd9"  # legacy source-only tests, not the Windows gate
+    import io
+    out = io.BytesIO()
+    Image.new("RGB", (80, 120), (45, 80, 150)).save(out, "JPEG")
+    return out.getvalue()
+
+JPEG = fixture_jpeg()
 
 
 def build_epub(path, title, authors, subject="", description="", language="",
@@ -479,6 +492,108 @@ class MetadataHierarchyTest(unittest.TestCase):
             self.assertEqual(summary["metadata_catalog"],1)
             self.assertEqual(summary["covers"],1)
             self.assertEqual(summary["synopses"],1)
+
+
+class FreshEpubFolderAcceptanceTest(unittest.TestCase):
+    def test_epubbiblio_from_scratch_with_526_books(self):
+        """Actual workflow: a raw folder, no metadata.db, no backup, no AI."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "Desktop" / "epubBiblio"
+            root.mkdir(parents=True)
+            expected = {}
+            for i in range(526):
+                name = f"Obra {i:03d} - Escritora {i:03d}.epub"
+                book = root / name
+                build_epub(book, f"Obra {i:03d}", (f"Escritora {i:03d}",),
+                           "Historia", f"Descripción {i}", cover=JPEG,
+                           cover_href="images/cover.jpg")
+                data = book.read_bytes()
+                expected[hashlib.sha256(data).hexdigest()] = (name, data, i)
+            (root / "Duplicado.epub").write_bytes(next(iter(expected.values()))[1])
+            run, packages, count = migrate(root, Path(d) / "out", True)
+            self.assertEqual((packages, count), (1, 526))
+            with zipfile.ZipFile(run / "Migracion-001.zip") as z:
+                snap = json.loads(z.read("biblioteca.json"))
+                self.assertEqual(snap["manifest"]["counts"]["books"], 526)
+                self.assertEqual(len(snap["bookSynopses"]), 526)
+                self.assertEqual(len(snap["bookTags"]), 526)
+                self.assertEqual(len(snap["covers"]), 526)
+                cover_hashes = {c["book"]: c["image"] for c in snap["covers"]}
+                for b in snap["books"]:
+                    name, raw, i = expected[b["content_hash"]]
+                    self.assertEqual(b["title"], f"Obra {i:03d}")
+                    self.assertEqual(b["authors"], f"Escritora {i:03d}")
+                    self.assertEqual(z.read("books/" + b["id"] + ".bin"), raw)
+                    thumb = z.read("covers/" + b["content_hash"] + ".jpg")
+                    self.assertEqual(hashlib.sha256(thumb).hexdigest(), cover_hashes[b["content_hash"]])
+                    if Image:
+                        import io
+                        with Image.open(io.BytesIO(thumb)) as image:
+                            image.load()
+                            self.assertEqual(image.format, "JPEG")
+                    self.assertEqual((root / name).read_bytes(), raw)
+            summary = summarize_report(run)
+            self.assertEqual(summary["duplicate"], 1)
+            self.assertEqual(summary["metadata_internal"], 526)
+            self.assertEqual(summary["covers"], 526)
+            self.assertEqual(summary["error"], 0)
+
+    def test_missing_title_does_not_discard_other_metadata_and_same_title_editions_survive(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "Desktop" / "epubBiblio"
+            root.mkdir(parents=True)
+            build_epub(root / "Obra - Ana Ruiz.epub", "epubBiblio", ("Desktop",),
+                       "Historia", "Resumen", cover=JPEG)
+            build_epub(root / "Edición A.epub", "Igual", ("Ana Ruiz",), description="Primera")
+            build_epub(root / "Edición B.epub", "Igual", ("Ana Ruiz",), description="Segunda")
+            run, _, count = migrate(root, Path(d) / "out")
+            self.assertEqual(count, 3)
+            with zipfile.ZipFile(run / "Migracion-001.zip") as z:
+                snap = json.loads(z.read("biblioteca.json"))
+                repaired = next(b for b in snap["books"] if b["title"] == "Obra")
+                self.assertEqual(repaired["authors"], "Ana Ruiz")
+                self.assertEqual(len(snap["covers"]), 3)
+                self.assertEqual(len(snap["bookSynopses"]), 3)
+                self.assertEqual(len(snap["bookTags"]), 1)
+
+    @unittest.skipIf(Image is None, "Pillow required in Windows executable gate")
+    def test_epub3_and_epub2_guide_png_with_encoded_relative_iri(self):
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "epubBiblio"
+            root.mkdir()
+            png = io.BytesIO()
+            Image.new("RGB", (120, 180), (40, 100, 160)).save(png, "PNG")
+            for version in (2, 3):
+                path = root / f"Book {version}.epub"
+                manifest = '<item id="art" href="../Images/My%20Cover.png" media-type="image/png"'
+                manifest += ' properties="cover-image"/>' if version == 3 else '/>'
+                guide = ''
+                if version == 2:
+                    manifest += '<item id="page" href="cover.xhtml" media-type="application/xhtml+xml"/>'
+                    guide = '<guide><reference type="cover" href="cover.xhtml"/></guide>'
+                opf = (f'<package xmlns="http://www.idpf.org/2007/opf" version="{version}.0">'
+                       '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                       f'<dc:title>Book {version}</dc:title><dc:creator>Ana Ruiz</dc:creator>'
+                       f'</metadata><manifest>{manifest}</manifest>{guide}</package>')
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("mimetype", "application/epub+zip")
+                    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OPS/package.opf"/></rootfiles></container>')
+                    z.writestr("OPS/package.opf", opf)
+                    z.writestr("Images/My Cover.png", png.getvalue())
+                    z.writestr("OPS/cover.xhtml", '<html><body><img src="../Images/My%20Cover.png"/></body></html>')
+            run, _, count = migrate(root, Path(d) / "out", True)
+            self.assertEqual(count, 2)
+            self.assertEqual(summarize_report(run)["covers"], 2)
+            with zipfile.ZipFile(run / "Migracion-001.zip") as z:
+                snap = json.loads(z.read("biblioteca.json"))
+                for c in snap["covers"]:
+                    thumb = z.read("covers/" + c["book"] + ".jpg")
+                    with Image.open(io.BytesIO(thumb)) as image:
+                        image.load()
+                        self.assertEqual(image.format, "JPEG")
+                        self.assertEqual(image.size, (120, 180))
+
 
 if __name__=="__main__":
     unittest.main()
