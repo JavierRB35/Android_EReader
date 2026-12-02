@@ -28,4 +28,17 @@ internal object AiFallbackConsent {
     }
 
     fun revoke(context: Context) = setEnabled(context, false)
+
+    fun extraPreferred(context: Context, provider: String): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("authorized_$provider", false)
+
+    fun extraEnabled(context: Context, provider: String): Boolean =
+        extraPreferred(context, provider) && !AiKeyStore.getKey(context, provider).isNullOrBlank()
+
+    fun setExtraEnabled(context: Context, provider: String, enabled: Boolean) {
+        require(provider == AiClients.OPENROUTER || provider == AiClients.CLOUDFLARE)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean("authorized_$provider", enabled).apply()
+    }
 }

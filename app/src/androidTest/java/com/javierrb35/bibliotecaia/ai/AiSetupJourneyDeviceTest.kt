@@ -62,6 +62,56 @@ class AiSetupJourneyDeviceTest {
         }
     }
 
+    @Test fun additionalProvidersRequireIndependentConsentAndRevokeOnReplacement() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val providers = listOf(AiClients.OPENROUTER, AiClients.CLOUDFLARE)
+        fun clean() {
+            providers.forEach {
+                AiKeyStore.deleteKey(app, it)
+                AiFallbackConsent.setExtraEnabled(app, it, false)
+            }
+        }
+        clean()
+        val account = "0123456789abcdef0123456789abcdef"
+        val scenario = ActivityScenario.launch<AiSetupActivity>(Intent(app, AiSetupActivity::class.java))
+        try {
+            onView(withContentDescription("Clave API de OpenRouter"))
+                .perform(scrollTo(), replaceText("synthetic-router"), closeSoftKeyboard())
+            onView(withText("Guardar clave OpenRouter")).perform(scrollTo(), click())
+            assertEquals("synthetic-router", AiKeyStore.getKey(app, AiClients.OPENROUTER))
+            assertFalse(AiFallbackConsent.extraEnabled(app, AiClients.OPENROUTER))
+            onView(withContentDescription("Respaldo automático con OpenRouter"))
+                .perform(scrollTo(), click())
+            assertTrue(AiFallbackConsent.extraEnabled(app, AiClients.OPENROUTER))
+            onView(withContentDescription("Identificador de cuenta Cloudflare"))
+                .perform(scrollTo(), replaceText(account), closeSoftKeyboard())
+            onView(withContentDescription("Clave API de Cloudflare"))
+                .perform(scrollTo(), replaceText("synthetic-cf"), closeSoftKeyboard())
+            onView(withText("Guardar clave Cloudflare")).perform(scrollTo(), click())
+            assertEquals(AiClients.cloudflareCredential(account, "synthetic-cf"),
+                AiKeyStore.getKey(app, AiClients.CLOUDFLARE))
+            assertFalse(AiFallbackConsent.extraEnabled(app, AiClients.CLOUDFLARE))
+            onView(withContentDescription("Respaldo automático con Cloudflare"))
+                .perform(scrollTo(), click())
+            assertTrue(AiFallbackConsent.extraEnabled(app, AiClients.CLOUDFLARE))
+            onView(withContentDescription("Clave API de OpenRouter"))
+                .perform(scrollTo(), replaceText("replacement-router"), closeSoftKeyboard())
+            onView(withText("Guardar clave OpenRouter")).perform(scrollTo(), click())
+            assertFalse(AiFallbackConsent.extraEnabled(app, AiClients.OPENROUTER))
+            assertTrue(AiFallbackConsent.extraEnabled(app, AiClients.CLOUDFLARE))
+            scenario.recreate()
+            onView(withContentDescription("Clave API de Cloudflare")).perform(scrollTo()).check(matches(withText("")))
+            onView(withText("Eliminar clave Cloudflare")).perform(scrollTo(), click())
+            onView(withText("Eliminar")).perform(click())
+            assertNull(AiKeyStore.getKey(app, AiClients.CLOUDFLARE))
+            assertFalse(AiFallbackConsent.extraEnabled(app, AiClients.CLOUDFLARE))
+            assertEquals("replacement-router", AiKeyStore.getKey(app, AiClients.OPENROUTER))
+        } finally {
+            scenario.close()
+            clean()
+        }
+    }
+
     @Test fun legacyDisabledAndNewExplicitOptOutAreNotOverridden() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = app.getSharedPreferences("bibliotecaia_ai_fallback_consent", Context.MODE_PRIVATE)

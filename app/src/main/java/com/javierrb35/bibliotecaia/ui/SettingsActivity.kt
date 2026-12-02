@@ -688,12 +688,16 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun refreshAiStatus() {
         if (!::aiStatus.isInitialized) return
-        val gemini = !AiKeyStore.getKey(this, AiClients.GEMINI).isNullOrBlank()
-        val groq = !AiKeyStore.getKey(this, AiClients.GROQ).isNullOrBlank()
-        aiStatus.text = "Gemini: " + (if (gemini) "configurado" else "sin clave") +
-            " · Groq: " + (if (groq) "configurado" else "sin clave") +
-            if (gemini && AiFallbackConsent.enabled(this)) "\nRespaldo automático activo"
-            else if (groq && !gemini) "\nGroq disponible como proveedor único" else ""
+        aiStatus.text = AiKeyStore.providers().joinToString(" · ") { provider ->
+            val saved = !AiKeyStore.getKey(this, provider).isNullOrBlank()
+            val status = when {
+                !saved -> "sin clave"
+                (provider == AiClients.OPENROUTER || provider == AiClients.CLOUDFLARE) &&
+                    !AiFallbackConsent.extraEnabled(this, provider) -> "sin autorización"
+                else -> "configurado"
+            }
+            AiClients.providerName(provider) + ": " + status
+        }
     }
 
     private fun refreshUnifiedStatus() {

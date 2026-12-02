@@ -10,10 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.javierrb35.bibliotecaia.ai.AiClients
-import com.javierrb35.bibliotecaia.ai.AiFallbackConsent
 import com.javierrb35.bibliotecaia.ai.AiFallbackRouter
-import com.javierrb35.bibliotecaia.ai.AiKeyStore
-import com.javierrb35.bibliotecaia.ai.AiModelSettings
 import com.javierrb35.bibliotecaia.ai.BookCatalog
 import com.javierrb35.bibliotecaia.backup.CentralCatalogue
 import com.javierrb35.bibliotecaia.data.AppDatabase
@@ -143,7 +140,7 @@ private data class Batch(
 
 /**
  * Cataloga por lotes sin bloquear la aplicación: reutiliza la sesión de
- * lectura del almacén compartido, llama a la IA con el enrutado Gemini→Groq
+ * lectura del almacén compartido, llama a la IA con el enrutado de proveedores BYOK
  * existente y escribe solo huecos (contrato #142). Cancelable mediante
  * marcador, reanudable (las fichas ya clasificadas se omiten) e idempotente.
  */
@@ -311,23 +308,11 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
     /** Adaptador IA con el mismo enrutado y consentimiento que la ficha manual. */
     private fun buildAsk(app: Context):
         (suspend (question: String, fragments: List<String>) -> AiClients.Answer)? {
-        val geminiConfigured = AiKeyStore.getKey(app, AiClients.GEMINI) != null
-        val groqConfigured = AiKeyStore.getKey(app, AiClients.GROQ) != null
-        if (!geminiConfigured && !groqConfigured) return null
+        if (!AiFallbackRouter.hasConfigured(app)) return null
         return { question, fragments ->
             try {
-                AiFallbackRouter.ask(
-                    geminiConfigured = geminiConfigured,
-                    groqConfigured = groqConfigured,
-                    fallbackAllowed = { AiFallbackConsent.enabled(app) },
-                ) { provider ->
-                    val key = AiKeyStore.getKey(app, provider)
-                        ?: throw AiClients.AiException(AiClients.AiErrorKind.INVALID_KEY,
-                            "La clave del proveedor ya no está disponible.")
-                    AiClients.ask(provider, key, question, fragments, emptyList(),
-                        geminiModel = AiModelSettings.current(app),
-                        systemInstruction = BookCatalog.SYSTEM_INSTRUCTION)
-                }
+                AiFallbackRouter.askConfigured(app, question, fragments, emptyList(),
+                    systemInstruction = BookCatalog.SYSTEM_INSTRUCTION)
             } catch (e: AiClients.AiException) {
                 when (e.kind) {
                     AiClients.AiErrorKind.INVALID_KEY, AiClients.AiErrorKind.PERMISSION,

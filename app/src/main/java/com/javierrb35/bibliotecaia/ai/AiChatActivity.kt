@@ -283,7 +283,7 @@ class AiChatActivity : AppCompatActivity() {
                 text = when (provider) {
                     AiClients.GEMINI -> "Gemini"
                     AiClients.GROQ -> "Groq"
-                    else -> provider
+                    else -> AiClients.providerName(provider)
                 }
                 textSize = 12f
                 setTextColor(getColor(R.color.bia_text_secondary))
@@ -352,8 +352,7 @@ class AiChatActivity : AppCompatActivity() {
         val spoilerSafe = if (interpretationMode) true else spoilerSwitch.isChecked
         lifecycleScope.launch {
             val geminiConfigured = AiKeyStore.getKey(this@AiChatActivity, AiClients.GEMINI) != null
-            val groqConfigured = AiKeyStore.getKey(this@AiChatActivity, AiClients.GROQ) != null
-            if (!geminiConfigured && !groqConfigured) {
+            if (!AiFallbackRouter.hasConfigured(this@AiChatActivity)) {
                 if (interpretationMode)
                     interpretationError(getString(R.string.ai_needs_key), configure = true)
                 else {
@@ -387,20 +386,7 @@ class AiChatActivity : AppCompatActivity() {
                 val requestHistory = if (overview) emptyList() else history.toList()
                 val requestContext = context.toList()
                 val answer = withContext(Dispatchers.IO) {
-                    AiFallbackRouter.ask(
-                        geminiConfigured = geminiConfigured,
-                        groqConfigured = groqConfigured,
-                        fallbackAllowed = { AiFallbackConsent.enabled(applicationContext) },
-                    ) { requestedProvider ->
-                        val currentKey = AiKeyStore.getKey(applicationContext, requestedProvider)
-                            ?: throw AiClients.AiException(AiClients.AiErrorKind.INVALID_KEY,
-                                "La clave del proveedor ya no está disponible.")
-                        // Both providers receive exactly the SAME already bounded context.
-                        // The failed Gemini call does not enter the conversation history.
-                        AiClients.ask(requestedProvider, currentKey, question,
-                            requestContext, requestHistory,
-                            geminiModel = AiModelSettings.current(applicationContext))
-                    }
+                    AiFallbackRouter.askConfigured(applicationContext, question, requestContext, requestHistory)
                 }
                 val provider = answer.provider
                 val label = if (overview) getString(R.string.ai_book_overview) else typed
@@ -422,7 +408,7 @@ class AiChatActivity : AppCompatActivity() {
                         val assigned = BookSynopsisRepository(db).save(bookId, stored,
                             provider, spoilerSafe, parsed.tags)
                         recordSuccessfulExchange(label, parsed.synopsis, provider)
-                        addAnswer(parsed.synopsis, provider, geminiConfigured)
+                        addAnswer(parsed.synopsis, provider, geminiConfigured, answer.model)
                         addBubble(if (assigned.isEmpty()) getString(R.string.ai_overview_saved)
                             else getString(R.string.ai_overview_saved_tags, assigned.joinToString(", ")))
                         if (automaticSynopsisMode) finish() // Refresh detail CTA in onResume.
@@ -430,7 +416,7 @@ class AiChatActivity : AppCompatActivity() {
                 } else {
                     recordSuccessfulExchange(label, answer.text, provider)
                     thinking?.visibility = View.GONE
-                    addAnswer(answer.text, provider, geminiConfigured)
+                    addAnswer(answer.text, provider, geminiConfigured, answer.model)
                     if (selectedQuote != null && selectedLocator != null)
                         addSaveInterpretation(answer.text, provider)
                 }
@@ -548,12 +534,12 @@ class AiChatActivity : AppCompatActivity() {
         return bubble
     }
 
-    private fun addAnswer(text: String, provider: String, geminiConfigured: Boolean) {
+    private fun addAnswer(text: String, provider: String, geminiConfigured: Boolean, model: String) {
         val bubble = addBubble(text)
         val providerLabel = when (provider) {
             AiClients.GEMINI -> "Gemini"
             AiClients.GROQ -> if (geminiConfigured) "Groq · respaldo" else "Groq"
-            else -> provider
+            else -> AiClients.providerName(provider) + " · " + model
         }
         bubble.addView(TextView(this).apply {
             this.text = providerLabel

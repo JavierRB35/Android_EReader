@@ -23,7 +23,7 @@ object AiKeyStore {
     private const val PREFS = "ai_keys_enc"
     private const val GCM_TAG_BITS = 128
 
-    fun providers(): List<String> = listOf("gemini", "groq")
+    fun providers(): List<String> = listOf(AiClients.GEMINI, AiClients.GROQ, AiClients.OPENROUTER, AiClients.CLOUDFLARE)
 
     fun saveKey(context: Context, provider: String, plainKey: String): Boolean {
         return try {

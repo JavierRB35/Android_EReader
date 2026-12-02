@@ -26,7 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Two independent credentials. Never prefill, copy or persist a plaintext draft. */
+/** Independent encrypted credentials. Never prefill, copy or persist a plaintext draft. */
 class AiSetupActivity : AppCompatActivity() {
     private data class ProviderCard(
         val provider: String,
@@ -43,6 +43,8 @@ class AiSetupActivity : AppCompatActivity() {
     private lateinit var fallbackStatus: TextView
     private lateinit var modelButton: MaterialButton
     private val cards = mutableMapOf<String, ProviderCard>()
+    private val extraSwitches = mutableMapOf<String, SwitchMaterial>()
+    private lateinit var cloudflareAccount: TextInputEditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,7 +60,7 @@ class AiSetupActivity : AppCompatActivity() {
         })
 
         header(layout, "Configurar inteligencia artificial")
-        hint(layout, "Gemini es el proveedor principal y Groq el respaldo automático. Introduce las claves por separado; puedes utilizar solo uno de los servicios.")
+        hint(layout, "Gemini → Groq → OpenRouter → Cloudflare. Cada proveedor es opcional; los respaldos nuevos requieren autorización explícita.")
 
         addProvider(layout, AiClients.GEMINI, "Gemini", "Proveedor principal", AiClients.GEMINI_KEYS_URL)
         modelButton = action(layout, getString(R.string.ai_gemini_model_label, AiModelSettings.current(this))) {
@@ -82,6 +84,12 @@ class AiSetupActivity : AppCompatActivity() {
             refreshFallback()
         }
         refreshFallback()
+        addProvider(layout, AiClients.OPENROUTER, "OpenRouter", "Respaldo gratuito", AiClients.OPENROUTER_KEYS_URL)
+        addExtraConsent(layout, AiClients.OPENROUTER, "Autorizar OpenRouter (solo modelos gratuitos sin entrenamiento ni retención)")
+        hint(layout, "Se solicita el enrutador gratuito, sin modelos de pago. Desactiva también el registro y uso de datos en tu cuenta de OpenRouter.")
+        addProvider(layout, AiClients.CLOUDFLARE, "Cloudflare", "Respaldo Workers AI", AiClients.CLOUDFLARE_KEYS_URL)
+        addExtraConsent(layout, AiClients.CLOUDFLARE, "Autorizar Cloudflare; confirmo que mi cuenta usa Workers Free")
+        hint(layout, "Usa exclusivamente el plan Workers Free. Si activas Workers Paid fuera de la aplicación, Cloudflare puede cobrar por superar su cuota. La aplicación no verifica el plan ni lo cambia.")
         hint(layout, "Las claves se guardan cifradas en este dispositivo. La prueba usa una consulta de ejemplo, nunca tus libros. Los fragmentos reales solo se envían cuando consultas la IA.")
         layout.requestFocus()
     }
@@ -89,6 +97,20 @@ class AiSetupActivity : AppCompatActivity() {
     private fun addProvider(parent: LinearLayout, provider: String, name: String, role: String, url: String) {
         section(parent, "$name · $role")
         val status = statusView(parent)
+        if (provider == AiClients.CLOUDFLARE) {
+            val accountLayout = TextInputLayout(this).apply { hint = "Identificador de cuenta Cloudflare" }
+            cloudflareAccount = TextInputEditText(this).apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                setSingleLine(true)
+                contentDescription = "Identificador de cuenta Cloudflare"
+                isSaveEnabled = false
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                setTextColor(getColor(R.color.bia_text))
+            }
+            accountLayout.addView(cloudflareAccount)
+            parent.addView(accountLayout)
+            hint(parent, "Copia el Account ID de 32 caracteres y crea un token con permiso Account → Workers AI → Read, limitado a esa cuenta. No contrates un plan de pago.")
+        }
         val keyLayout = TextInputLayout(this).apply {
             hint = "Clave API de $name"
             endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
@@ -121,6 +143,23 @@ class AiSetupActivity : AppCompatActivity() {
         refreshCard(card)
     }
 
+    private fun addExtraConsent(parent: LinearLayout, provider: String, label: String) {
+        val consent = SwitchMaterial(this).apply {
+            text = label
+            contentDescription = "Respaldo automático con " + AiClients.providerName(provider)
+            setTextColor(getColor(R.color.bia_text))
+            minHeight = dp(48)
+            isChecked = AiFallbackConsent.extraPreferred(this@AiSetupActivity, provider)
+            isEnabled = !AiKeyStore.getKey(this@AiSetupActivity, provider).isNullOrBlank()
+        }
+        extraSwitches[provider] = consent
+        consent.setOnCheckedChangeListener { _, checked ->
+            AiFallbackConsent.setExtraEnabled(this, provider, checked)
+            refreshCard(cards.getValue(provider))
+        }
+        parent.addView(consent)
+    }
+
     private fun statusView(parent: LinearLayout): TextView = TextView(this).apply {
         textSize = 14f
         setTextColor(getColor(R.color.bia_text_secondary))
@@ -130,10 +169,19 @@ class AiSetupActivity : AppCompatActivity() {
 
     private fun refreshCard(card: ProviderCard, message: String? = null) {
         val saved = !AiKeyStore.getKey(this, card.provider).isNullOrBlank()
-        card.status.text = "${card.name}: " + (message ?: if (saved) "clave guardada (cifrada). Puedes probarla." else "sin clave configurada.")
+
         card.input.isEnabled = !card.busy
         card.save.isEnabled = !card.busy
-        card.test.isEnabled = saved && !card.busy
+        val isExtra = card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE
+        val authorized = !isExtra || AiFallbackConsent.extraEnabled(this, card.provider)
+        card.status.text = "${card.name}: " + (message ?: when {
+            !saved -> "sin clave configurada."
+            !authorized -> "clave guardada (cifrada). Autoriza este proveedor para probarlo."
+            else -> "clave guardada (cifrada). Puedes probarla."
+        })
+        card.test.isEnabled = saved && authorized && !card.busy
+        extraSwitches[card.provider]?.isEnabled = saved && !card.busy
+        if (card.provider == AiClients.CLOUDFLARE) cloudflareAccount.isEnabled = !card.busy
         card.delete.isEnabled = saved && !card.busy
         if (card.provider == AiClients.GEMINI && ::modelButton.isInitialized) {
             modelButton.isEnabled = !card.busy
@@ -150,19 +198,35 @@ class AiSetupActivity : AppCompatActivity() {
     }
 
     private fun saveKey(card: ProviderCard) {
-        val key = card.input.text?.toString()?.trim().orEmpty()
+        var key = card.input.text?.toString()?.trim().orEmpty()
         if (key.isBlank()) {
             card.input.error = "Introduce la clave de ${card.name}."
             return
         }
+        if (card.provider == AiClients.CLOUDFLARE) {
+            val account = cloudflareAccount.text?.toString()?.trim().orEmpty()
+            if (!AiClients.validCloudflareAccount(account) || key.contains(':')) {
+                cloudflareAccount.error = "Introduce un Account ID de 32 caracteres y un token válido."
+                return
+            }
+            key = AiClients.cloudflareCredential(account, key)
+        }
         // Preserve the reader's existing explicit opt-out; new configurations default to on.
         val preferred = AiFallbackConsent.preferred(this)
+        if (card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE) {
+            AiFallbackConsent.setExtraEnabled(this, card.provider, false)
+            extraSwitches[card.provider]?.isChecked = false
+        }
         if (!AiKeyStore.saveKey(this, card.provider, key)) {
             refreshCard(card, "no se pudo guardar la clave. La prueba no se ha realizado.")
             return
         }
         if (card.provider == AiClients.GROQ) {
             AiFallbackConsent.setEnabled(this, preferred)
+        }
+        if (card.provider == AiClients.CLOUDFLARE) {
+            cloudflareAccount.text?.clear()
+            cloudflareAccount.error = null
         }
         card.input.text?.clear()
         card.input.error = null
@@ -171,6 +235,8 @@ class AiSetupActivity : AppCompatActivity() {
     }
 
     private fun testKey(card: ProviderCard) {
+        if ((card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE) &&
+            !AiFallbackConsent.extraEnabled(this, card.provider)) return
         val key = AiKeyStore.getKey(this, card.provider) ?: return
         val model = AiModelSettings.current(this)
         card.busy = true
@@ -211,6 +277,11 @@ class AiSetupActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Eliminar") { _, _ ->
                 AiKeyStore.deleteKey(this, card.provider)
+                if (card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE) {
+                    AiFallbackConsent.setExtraEnabled(this, card.provider, false)
+                    extraSwitches[card.provider]?.isChecked = false
+                }
+                if (card.provider == AiClients.CLOUDFLARE) cloudflareAccount.text?.clear()
                 card.input.text?.clear()
                 refreshCard(card)
                 refreshFallback()

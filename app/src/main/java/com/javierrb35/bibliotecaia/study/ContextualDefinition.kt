@@ -4,10 +4,7 @@ import android.app.Activity
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.javierrb35.bibliotecaia.ai.AiClients
-import com.javierrb35.bibliotecaia.ai.AiFallbackConsent
 import com.javierrb35.bibliotecaia.ai.AiFallbackRouter
-import com.javierrb35.bibliotecaia.ai.AiKeyStore
-import com.javierrb35.bibliotecaia.ai.AiModelSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,19 +81,10 @@ object ContextualDefinition {
                 val safe = requireNotNull(WordMeaning.searchPhrase(query))
                 val context = fragments(safe, passage)
                 val answer = withContext(Dispatchers.IO) {
-                    AiFallbackRouter.ask(
-                        geminiConfigured = !AiKeyStore.getKey(app, AiClients.GEMINI).isNullOrBlank(),
-                        groqConfigured = !AiKeyStore.getKey(app, AiClients.GROQ).isNullOrBlank(),
-                        fallbackAllowed = { AiFallbackConsent.enabled(app) }
-                    ) { provider ->
-                        val key = AiKeyStore.getKey(app, provider) ?: throw AiClients.AiException(
-                            AiClients.AiErrorKind.INVALID_KEY, "Configura la clave en Ajustes.")
-                        AiClients.ask(provider, key, "Define la expresión seleccionada según su contexto.",
-                            context, emptyList(), geminiModel = AiModelSettings.current(app),
-                            systemInstruction = INSTRUCTION)
-                    }
+                    AiFallbackRouter.askConfigured(app, "Define la expresión seleccionada según su contexto.",
+                        context, emptyList(), systemInstruction = INSTRUCTION)
                 }
-                callback.done(answer.text.trim(), if (answer.provider == AiClients.GEMINI) "Gemini" else "Groq", null)
+                callback.done(answer.text.trim(), AiClients.providerName(answer.provider) + (if (answer.provider == AiClients.OPENROUTER || answer.provider == AiClients.CLOUDFLARE) " · " + answer.model else ""), null)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: AiClients.AiException) {
                 callback.done(null, null, when (error.kind) {
