@@ -80,7 +80,7 @@ jobs:
           # The two workflow_run events may finish in either order. With one
           # serialized publication queue, do not issue two releases for a SHA.
           already="$(gh api -X GET "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq ".[] | select(.target_commitish == \"$SOURCE_SHA\") | .tag_name" | head -n 1)"
+            --jq ".[] | select(.target_commitish == \"$SOURCE_SHA\" and .draft == false and .prerelease == false) | select(.tag_name | test(\"^v[0-9]+[.][0-9]+[.][0-9]+$\")) | .tag_name" | head -n 1)"
           if [[ -n "$already" ]]; then
             echo "Already published for $SOURCE_SHA: $already"
             exit 0
@@ -265,7 +265,7 @@ jobs:
             exit 0
           fi
           already="$(gh api -X GET "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq ".[] | select(.target_commitish == \"$RELEASE_SHA\") | .tag_name" | head -n 1)"
+            --jq ".[] | select(.target_commitish == \"$RELEASE_SHA\" and .draft == false and .prerelease == false) | select(.tag_name | test(\"^v[0-9]+[.][0-9]+[.][0-9]+$\")) | .tag_name" | head -n 1)"
           if [[ -n "$already" ]]; then
             echo "Commit already has release $already; no duplicate."
             exit 0
