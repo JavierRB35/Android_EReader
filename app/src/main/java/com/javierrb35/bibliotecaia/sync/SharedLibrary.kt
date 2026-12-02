@@ -926,6 +926,10 @@ object SharedLibrary {
      * Rotating the cursor prevents a delayed/corrupt package starving others.
      */
     /** Status survives routine catalogue refreshes; never claim an empty catalogue is imported. */
+    internal fun pcImportStatusText(context: Context): String =
+        if (namedFolderMode(context)) prefs(context)
+            .getString("pc_import_status:" + uri(context), "").orEmpty() else ""
+
     internal fun pcImportStatus(context: Context, message: String) {
         val tree = uri(context) ?: return
         prefs(context).edit().putString("pc_import_status:" + tree, "Importación Windows: " + message).apply()
