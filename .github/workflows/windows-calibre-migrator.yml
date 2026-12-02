@@ -65,3 +65,41 @@ jobs:
             tools/calibre-migrator/dist/BibliotecaAI-Migrador-Calibre.exe.sha256
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BibliotecaAI-Migrador-Calibre-Windows
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: BibliotecaAI-Importador-Windows
+          path: release
+      - name: Verify and publish desktop tools v3 separately from Android
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c BibliotecaAI-Migrador-Calibre.exe.sha256
+          sha256sum -c BibliotecaAI-Importador.exe.sha256
+          tag=migrador-calibre-3
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Version already published; do not overwrite."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "BibliotecaAI — Importador masivo EPUB v3 (Windows)" --prerelease --latest=false --notes "Importación desde carpeta de EPUB sin Calibre instalado. Metadatos por archivo y campo, portadas EPUB2/3 JPEG/PNG convertidas a miniaturas verificadas, deduplicación por SHA-256. Incluye importador ZIP para biblioteca nueva e importador PC directo para biblioteca vinculada. Pruebas automáticas de 526 EPUB sintéticos y del ejecutable; aceptación física de biblioteca real pendiente." BibliotecaAI-Migrador-Calibre.exe BibliotecaAI-Migrador-Calibre.exe.sha256 BibliotecaAI-Importador.exe BibliotecaAI-Importador.exe.sha256
+          mkdir verified
+          gh release download "$tag" -D verified -p '*.exe' -p '*.sha256'
+          cd verified
+          sha256sum -c BibliotecaAI-Migrador-Calibre.exe.sha256
+          sha256sum -c BibliotecaAI-Importador.exe.sha256
+          gh release view "$tag" --json url,tagName,isPrerelease,assets
