@@ -577,4 +577,103 @@ class ReadingDashboardDeviceTest {
             editor.commit()
         }
     }
+
+    @Test fun sharedAnnotationRelationFromKnowledgeAppearsInDashboardAndPreservesNotes() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(context)
+        val token = java.util.UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val first = com.javierrb35.bibliotecaia.data.AnnotationEntity("$token-a", null, null, "",
+            "C09 A $token", "NOTE", 0, now, now)
+        val second = first.copy(id = "$token-b", body = "C09 B $token")
+        val relation = com.javierrb35.bibliotecaia.data.AnnotationRelation.between(first.id, second.id, "Tema C09")
+        val label = "${first.body} ↔ ${second.body}\nTema C09"
+        val prefs = context.getSharedPreferences("reading_dashboard", android.content.Context.MODE_PRIVATE)
+        val before = prefs.all.toMap()
+        fun dialogText(value: String) = onView(withText(value))
+            .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+        fun awaitDialog(value: String) {
+            repeat(100) {
+                if (runCatching { dialogText(value).check(matches(isDisplayed())) }.isSuccess) return
+                android.os.SystemClock.sleep(50)
+            }
+            dialogText(value).check(matches(isDisplayed()))
+        }
+        fun tap(value: String) { awaitDialog(value); dialogText(value).perform(click()) }
+        fun search(value: String) {
+            onView(withHint("Buscar texto de anotación"))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                .perform(androidx.test.espresso.action.ViewActions.replaceText(value),
+                    androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+            tap("Buscar")
+            tap(value)
+        }
+        fun saved() = kotlinx.coroutines.runBlocking { db.readingAnalyticsEditDao().find(relation.id) }
+        try {
+            kotlinx.coroutines.runBlocking {
+                db.readingDao().insertAnnotation(first)
+                db.readingDao().insertAnnotation(second)
+            }
+            ActivityScenario.launch(com.javierrb35.bibliotecaia.ui.KnowledgeActivity::class.java).use {
+                onView(withContentDescription("Opciones de conocimiento")).perform(click())
+                onView(withText("Relaciones entre anotaciones")).perform(click())
+                tap("Añadir relación")
+                search(first.body)
+                search(second.body)
+                onView(withHint("Motivo del vínculo"))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                    .perform(androidx.test.espresso.action.ViewActions.replaceText("Tema C09"),
+                        androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+                tap("Guardar")
+                awaitDialog(label)
+                org.junit.Assert.assertEquals(relation,
+                    com.javierrb35.bibliotecaia.data.AnnotationRelation.decode(requireNotNull(saved()).payload))
+                tap("Cerrar")
+            }
+            prefs.edit().clear().putString("period", "WEEK").commit()
+            ActivityScenario.launch(ReadingDashboardActivity::class.java).use {
+                // Both entry points must read the same persisted relation, not parallel models.
+                for (attempt in 0 until 100) {
+                    if (runCatching { onView(withText("Cartografía intelectual")).perform(
+                        androidx.test.espresso.action.ViewActions.scrollTo()).check(matches(isDisplayed())) }.isSuccess) break
+                    android.os.SystemClock.sleep(50)
+                }
+                onView(withText("Cartografía intelectual")).perform(
+                    androidx.test.espresso.action.ViewActions.scrollTo(), click())
+                tap("Relaciones entre anotaciones")
+                tap(label)
+                tap("Eliminar")
+                tap("Eliminar")
+                awaitDialog("Añadir relación")
+                dialogText(label).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+                org.junit.Assert.assertTrue(com.javierrb35.bibliotecaia.data.AnnotationRelation.decode(
+                    requireNotNull(saved()).payload).deleted)
+                tap("Cerrar")
+            }
+            kotlinx.coroutines.runBlocking {
+                org.junit.Assert.assertEquals(first, db.readingDao().annotation(first.id))
+                org.junit.Assert.assertEquals(second, db.readingDao().annotation(second.id))
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                val sql = db.openHelper.writableDatabase
+                sql.execSQL("DELETE FROM reading_analytics_edits WHERE id = ?", arrayOf<Any>(relation.id))
+                listOf(first, second).forEach {
+                    sql.execSQL("DELETE FROM annotations WHERE id = ?", arrayOf<Any>(it.id))
+                }
+            }
+            val editor = prefs.edit().clear()
+            before.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            editor.commit()
+        }
+    }
 }

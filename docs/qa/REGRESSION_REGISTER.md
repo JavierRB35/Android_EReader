@@ -316,3 +316,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C08: `HistoricalReadingTest.recalledDatesOutsideMeasuredHorizonRemainAccessibleWithoutInventingTime` y recorrido UI de fecha 1965, cambio de filtro temporal y ausencia de minutos inventados; preparados, no ejecutados.
 
 - #172 C08: histórico voluntario UI, sesión manual y reconciliación A/B acreditados en 675962ab (178/178, 112/112, 7/7). Nueva regresión instrumental de cinco estados y diario con nota sin minutos, y corrección de recuerdo anterior a primer evento medido, pendientes de CI.
+
+- #172 C08 CERRADO cb0a84df: 179/179, 113/113 y 7/7, histórico 1965 y cinco estados/diario acreditados. C09 nuevas pruebas UI de edición bibliográfica y relaciones de obras/anotaciones con entradas compartidas Conocimiento-dashboard, pendiente CI.
