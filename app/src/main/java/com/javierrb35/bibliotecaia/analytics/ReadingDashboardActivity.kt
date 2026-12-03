@@ -394,7 +394,9 @@ class ReadingDashboardActivity : AppCompatActivity() {
         tools.add(button("Cartografía intelectual") { showMap(result.insights) })
         tools.add(button("Diario de actividad") { showDiary(result.insights.diary) })
         tools.add(button("Corregir actividad") { ReadingCorrectionDialog.show(this, db, result.scope, books) { reload() } })
-        tools.add(button("Histórico no medido") { HistoricalReadingDialog.show(this, db, books, result.scope) })
+        tools.add(button("Histórico no medido") {
+            HistoricalReadingDialog.show(this, db, books, result.scope, period == ReadingDashboardView.Period.HISTORY)
+        })
         tools.add(button("Registrar lectura voluntaria") { ManualReadingDialog.show(this, db, books) { reload() } })
         tools.add(button("Escribir reflexión") {
             lifecycleScope.launch {

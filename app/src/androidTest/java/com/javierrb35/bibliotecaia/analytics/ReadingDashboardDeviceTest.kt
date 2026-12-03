@@ -402,17 +402,23 @@ class ReadingDashboardDeviceTest {
                 org.junit.Assert.assertTrue(activityRows().isEmpty())
                 tap(unknown)
                 tap("Editar")
+                val recalledDay = java.time.LocalDate.of(1965, 6, 1)
                 onView(org.hamcrest.Matchers.allOf(
                     isAssignableFrom(android.widget.EditText::class.java),
                     org.hamcrest.Matchers.not(withHint("Recuerdo, procedencia o contexto"))))
                     .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
-                    .perform(androidx.test.espresso.action.ViewActions.replaceText(day.toString()),
+                    .perform(androidx.test.espresso.action.ViewActions.replaceText(recalledDay.toString()),
                         androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
                 enterNote("Fecha confirmada")
                 tap("Guardar")
-                val dated = "$title · $day\nFecha confirmada"
+                val dated = "$title · $recalledDay\nFecha confirmada"
                 awaitDialog(dated)
-                org.junit.Assert.assertEquals(day, memory().date)
+                org.junit.Assert.assertEquals(recalledDay, memory().date)
+                tap("Solo período seleccionado")
+                awaitDialog("Todos los recuerdos (sin filtro temporal)")
+                dialogText(dated).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+                tap("Todos los recuerdos (sin filtro temporal)")
+                awaitDialog(dated)
                 org.junit.Assert.assertEquals("Fecha confirmada", memory().note)
                 org.junit.Assert.assertTrue(activityRows().isEmpty())
                 tap(dated)

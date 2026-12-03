@@ -12,6 +12,10 @@ data class HistoricalReading(val key: String, val bookHash: String, val date: Lo
         require(note.length <= 4000 && (deleted || date != null || note.isNotBlank()))
     }
     val id get() = "historical:$key"
+    /** A dated recollection is separate from the measured history horizon. */
+    fun visibleIn(hashes: Set<String>?, from: LocalDate, until: LocalDate, allDates: Boolean = false): Boolean =
+        !deleted && (hashes == null || bookHash in hashes) &&
+            (allDates || date == null || (date >= from && date < until))
     fun encode() = JSONObject().put("key", key).put("book", bookHash)
         .put("date", date?.toString() ?: JSONObject.NULL).put("note", note).put("deleted", deleted).toString()
     companion object {
