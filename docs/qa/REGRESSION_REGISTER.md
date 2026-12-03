@@ -137,3 +137,6 @@ Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de 
 - Estado: implementado, CI pendiente. Comprobar publicación progresiva, reinicio, Drive real A/B y biblioteca de cientos de libros; no se acredita exclusión distribuida ni limpieza de duplicados históricos.
 
 - Recuperación histórica excepcional: `MetadataMigrationJourneyTest.historicalRecoveryPacketCompletesOnlyExistingHashesThenPublishesAndRetires`: paquete de metadatos por hash, IDs históricos distintos, campos válidos/posición/etiqueta manual intactos, originales intactos, publicación y retirada del paquete, convergencia del peer. No equivale a aceptación de la biblioteca física real. Pendiente CI del HEAD final.
+
+## #177 — retirada solicitada y guardado diferido (03/12/2026)
+- La vista Dispositivo oculta las copias exactas de solicitudes REMOVE persistidas y activas; nunca borra Room ni originales Drive por ocultación. Ficha y multiselección comparten cola. Ante error de Drive, reintento durable; cancelación o selección obsoleta devuelve copias todavía existentes a la vista. La verificación SHA/tamaño de todo el lote precede al borrado físico. Progreso de comprobación y soporte foreground para lotes prolongados. Gates y aceptación física pendientes.

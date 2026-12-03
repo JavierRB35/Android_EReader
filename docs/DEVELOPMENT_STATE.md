@@ -4,6 +4,9 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## #177 — Retirada visual inmediata y guardado diferido (03/12/2026)
+- Mandato nuevo: aceptar retirada aunque falte copia en Drive; ocultar de Dispositivo tras persistir solicitud, preservar archivo local y Room hasta verificar remoto; reintentar en segundo plano. Rama fix/177-long-running-local-removal, base 5b072ba1. Reutiliza cola; ficha y multiselección comparten flujo. Mantiene guardia SHA/tamaño y cancelación, añade progreso de comprobación y foreground para lotes. Causa exacta física no confirmada. CI y prueba física pendientes. No tocar datos reales ni ramas ajenas.
+
 ## #155 — Nueva regresión de migración (02/12/2026)
 - Evidencia física privada: informe de migración 526/526 registros con título de carpeta `epubBiblio` y autor `Desktop`; catálogo activo v0.1.269 contiene 526 originales EPUB, títulos genéricos incluso con autores ya reparados. 295 derivados de portada, 166 nombres únicos. No se modificó Drive.
 - Rama `fix/155-flat-folder-epubbiblio`: se amplía detector explícito de placeholders, se rechazan metadatos entrantes genéricos; reparación desde original verificado (nombre estructurado solo de respaldo), preservación de datos de lectura y ediciones válidas, arranque independiente, reactivación de reintentos, publicación por lote y continuación sana sin backoff creciente. Exclusión de creación de miniaturas redundantes en el mismo proceso con relectura de listado. SAF entre dispositivos no garantiza exclusión distribuida; no borrar derivados existentes a ciegas.

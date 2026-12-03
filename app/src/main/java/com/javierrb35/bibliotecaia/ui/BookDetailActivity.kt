@@ -513,11 +513,19 @@ class BookDetailActivity : AppCompatActivity() {
             .setPositiveButton(R.string.detail_remove_local_button) { _, _ ->
                 lifecycleScope.launch {
                     try {
-                        withContext(Dispatchers.IO) {
-                            BackupRoutine.evictBook(applicationContext, db, BuildConfig.VERSION_NAME, current.id)
+                        val app = applicationContext
+                        if (com.javierrb35.bibliotecaia.sync.SharedLibrary.namedFolderMode(app)) {
+                            val uri = requireNotNull(com.javierrb35.bibliotecaia.sync.SharedLibrary.uri(app))
+                            LibraryBatchQueue.enqueue(app, LibraryBatchAction.REMOVE, uri, listOf(current))
+                            Toast.makeText(this@BookDetailActivity,
+                                "Retirada solicitada. Copia protegida hasta confirmar Drive.", Toast.LENGTH_LONG).show()
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                BackupRoutine.evictBook(app, db, BuildConfig.VERSION_NAME, current.id)
+                            }
+                            Toast.makeText(this@BookDetailActivity,
+                                R.string.detail_remove_local_done, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(this@BookDetailActivity,
-                            R.string.detail_remove_local_done, Toast.LENGTH_LONG).show()
                         setResult(RESULT_LOCAL_REMOVED)
                         finish()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {

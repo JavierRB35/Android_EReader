@@ -1291,6 +1291,7 @@ object SharedLibrary {
     internal suspend fun evictSelection(context: Context, db: AppDatabase, expectedUri: Uri,
                                         books: List<BookEntity>,
                                         onProgress: suspend (Int, Int) -> Unit = { _, _ -> },
+                                        onVerification: suspend (Int, Int) -> Unit = { _, _ -> },
                                         cancelled: () -> Boolean = { false }): Int {
         require(books.isNotEmpty() && namedFolderMode(context))
         if (cancelled()) return 0
@@ -1300,7 +1301,7 @@ object SharedLibrary {
                 val removed = store(context).use {
                     evictVerifiedBatch(it, db, context.filesDir, books,
                         repairOwner = ReadingPositionSafSync.deviceId(context),
-                        onProgress = onProgress, cancelled = cancelled)
+                        onProgress = onProgress, onVerification = onVerification, cancelled = cancelled)
                 }
                 changes.value += 1
                 removed
@@ -1328,9 +1329,11 @@ object SharedLibrary {
                                             books: List<BookEntity>,
                                             repairOwner: String? = null,
                                             onProgress: suspend (Int, Int) -> Unit = { _, _ -> },
+                                            onVerification: suspend (Int, Int) -> Unit = { _, _ -> },
                                             cancelled: () -> Boolean = { false }): Int {
         if (cancelled()) return 0
         require(repairOwner == null || store.namedOriginals)
+        onVerification(0, books.size)
         var inv = inventory(store)
         // Import staging and legacy callers keep their strict preconditions.
         // For explicit local removal, an unrelated inventory warning is not
@@ -1352,9 +1355,11 @@ object SharedLibrary {
             current(imported)
         }
         val missing = mutableListOf<BookEntity>()
-        for (book in latest) {
+        for ((index, book) in latest.withIndex()) {
             if (cancelled()) return 0
             if (!verified(book)) missing.add(book)
+            if ((index + 1) % 8 == 0 || index == latest.lastIndex)
+                onVerification(index + 1, latest.size)
         }
         if (missing.isNotEmpty() && repairOwner != null) {
             // An incomplete inventory cannot establish safe deduplication for a
@@ -1371,9 +1376,12 @@ object SharedLibrary {
                 if (cancelled()) return 0
                 current(imported)
             }
-            for (book in latest) {
+            onVerification(0, latest.size)
+            for ((index, book) in latest.withIndex()) {
                 if (cancelled()) return 0
                 require(verified(book)) { "No se pudo comprobar el original central de " + book.title }
+                if ((index + 1) % 8 == 0 || index == latest.lastIndex)
+                    onVerification(index + 1, latest.size)
             }
         } else {
             require(missing.isEmpty()) { "No se pudo comprobar el original central de " + missing.first().title }
