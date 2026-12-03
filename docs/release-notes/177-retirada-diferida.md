@@ -1,0 +1,2 @@
+- Los libros solicitados para retirada desaparecen de la vista del dispositivo mientras se conserva su copia local protegida hasta verificar el original en Drive.
+- Guardado pendiente con reintentos, progreso de comprobación y retirada desde la ficha o por selección múltiple.

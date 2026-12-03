@@ -1234,9 +1234,15 @@ class SharedLibraryJourneyTest {
             assertTrue(books.all { File(it.localPath).isFile })
             assertTrue(SharedLibrary.syncStore(store, db, "a".repeat(32), root).errors.isEmpty())
             val progress = mutableListOf<Int>()
+            val verifiedProgress = mutableListOf<Int>()
             assertEquals(1, SharedLibrary.evictVerifiedBatch(store, db, root, books,
                 onProgress = { done, total -> assertEquals(2, total); progress.add(done) },
-                cancelled = { progress.isNotEmpty() }))
+                onVerification = { checked, total ->
+                    assertEquals(2, total)
+                    assertTrue(books.all { File(it.localPath).isFile })
+                    verifiedProgress.add(checked)
+                }, cancelled = { progress.isNotEmpty() }))
+            assertEquals(listOf(0, 2), verifiedProgress)
             assertEquals(listOf(1), progress)
             assertFalse(File(books.first().localPath).exists())
             assertTrue(File(books.last().localPath).isFile)
@@ -1268,6 +1274,10 @@ class SharedLibraryJourneyTest {
             assertEquals(537, snapshot.books.size)
             assertEquals(books.map { it.id }, snapshot.books.map { it.id })
             assertEquals(wrongFolder.toString(), snapshot.uri)
+            val info = manager.getWorkInfoById(first).get(5, TimeUnit.SECONDS)
+            if (!info.state.isFinished) {
+                assertEquals(537, queue.pendingRemovals(context, listOf(info)).size)
+            }
             suspend fun awaitResult(id: UUID): androidx.work.WorkInfo {
                 repeat(150) {
                     val info = manager.getWorkInfoById(id).get(5, TimeUnit.SECONDS)
