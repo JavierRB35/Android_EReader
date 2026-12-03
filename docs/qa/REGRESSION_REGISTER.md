@@ -121,6 +121,23 @@ ReaderRouter consultaba el catálogo remoto bajo el mutex de biblioteca antes de
 ## #179 — Estados de lectura
 Conservar PENDING/FINISHED históricos y nuevo WANT_TO_READ, estado explícito independiente de progreso/localización/favorito; escrituras parciales de descarga, revinculación y edición impiden sobrescrituras de fichas obsoletas; reconciliación por SHA-256 y fecha por estado (desempate determinista; datos legacy sin fecha no sobrescriben). Pruebas BackupCodecTest, LibrarySearchTest, BackupRestoreInstrumentedTest (migración v7→v8 y estado), SharedLibraryJourneyTest (A/B y cambios offline), LibraryHomeUxDeviceTest (filtros y recreación), BookDetailLaunchTest (selector de ficha y persistencia). Pendiente CI, APK y aceptación física con dos dispositivos actualizados.
 
+## #182 — Importación interoperable Windows/Android
+Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de metadatos temporal; Android verifica y publica recibos. Reintento sin duplicados, colisión sin pérdida, paquete antes de original no crea ficha fantasma, hash y tamaño obligatorios, protección de bajas y datos de lectura. Pruebas permanentes: test_pc_importer, EXE --self-test, SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges. Implementado WIP, CI y prueba cruzada/real pendientes. No certificar concurrencia distribuida ni aceptación física.
+
+- #182 (cierre): SharedLibraryJourneyTest.windowsHandoffKeepsRequestUntilClassificationIsDurablyQueued y windowsProducerFixtureIsAcceptedByAndroidWithoutConversion protegen pérdida de encolado y contrato cruzado real. Los gates emulador generan fixture con productor Python. Validación del nuevo HEAD pendiente. No certificar exactly-once distribuido en SAF.
+
+- #182 (concurrencia/repetición): descriptor tardío no puede añadir etiquetas a una ficha existente, reemplazar argumento, posición o marca de clasificación ni resucitar bajas. SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges amplía regresión. Windows PcImporterTest.test_android_original_appearing_between_scan_and_reservation_is_reused. CI del incremento pendiente.
+
+- #182 (destinatario IA): el productor fija pcCatalogOwner y el consumidor no encola ni retira desde otro dispositivo; prueba cruzada verifica publicación B con A offline y posterior aceptación A, productor verifica identidad inmutable y reintento. CI del incremento pendiente. No prometer exclusión global de IA ajena a un envío.
+
+- #182 (v0.1.264, físico): originales en Drive no visibles; causa física no confirmada. Reapertura de Biblioteca completa encola SharedPcImportWorker, y lectura de handoff con COLUMN_SIZE ausente verifica bytes acotados, tamaño real y hash. SharedLibraryJourneyTest.windowsProducerFixtureIsAcceptedByAndroidWithoutConversion comprueba -1, tamaño conocido discordante y corrupción. CI y prueba real pendientes.
+
+## #155 — regresión física de carpeta plana (02/12/2026)
+- Caso sintético exacto: título `epubBiblio`, autor `Desktop` o ya correcto; recuperar desde EPUB verificado por SHA-256 sin afectar ediciones, posición, originales o ID. No admitir un placeholder entrante como evidencia. `MetadataReconciliationTest.flatFolderPlaceholderWithAlreadyCorrectAuthorRepairsOnlyTitle`, `MetadataMigrationJourneyTest.repairCatalogBatchFixesExistingPlaceholdersFromOriginalsAndConverges` (ampliada), incluye listado de portada obsoleto y reutilización del derivado.
+- Estado: implementado, CI pendiente. Comprobar publicación progresiva, reinicio, Drive real A/B y biblioteca de cientos de libros; no se acredita exclusión distribuida ni limpieza de duplicados históricos.
+
+- Recuperación histórica excepcional: `MetadataMigrationJourneyTest.historicalRecoveryPacketCompletesOnlyExistingHashesThenPublishesAndRetires`: paquete de metadatos por hash, IDs históricos distintos, campos válidos/posición/etiqueta manual intactos, originales intactos, publicación y retirada del paquete, convergencia del peer. No equivale a aceptación de la biblioteca física real. Pendiente CI del HEAD final.
+
 
 ## #172 — Persistencia de actividad lectora
 Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento estable y original por SHA-256 independiente del UUID local. Reintento idéntico no duplica, colisión revierte lote; intervalos semiabiertos. Pruebas permanentes: ReadingTimeAnalyticsTest (núcleo, primer HEAD e6ae0bb5 validado por CI) y ReadingActivityStorageDeviceTest (fixture v7 versionado, catálogo/posición preservados, reapertura, idempotencia y rollback, incluida en startup smoke). Nuevo HEAD pendiente de CI; captura, sincronización/backup, APK y aceptación física pendientes. No declarar historial disponible todavía.
@@ -282,3 +299,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 
 - C06 cerrado 66a8fdaa: 7/7 y 167/167, reintento HTTP 429 verde.
 - C07: ReadingDashboardDeviceTest.bookShortcutDoesNotOverrideSelectionAfterRecreation, ReadingDashboardViewTest.filterColumnsAdaptToAvailableWidth, ReadingActivityStorageDeviceTest.filteredExportUsesRoomSnapshotAndPreservesOriginalBoundaries. Pendiente CI; no afirmar aceptación visual tableta sin evidencia.
+
+- #172/#182 integración: conservar guardia de importación Windows solo metadatos cuando el formato incorpora historial lector. Regresión SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges añade rechazo de eventos inyectados. CI pendiente, no acreditar hasta ejecución.

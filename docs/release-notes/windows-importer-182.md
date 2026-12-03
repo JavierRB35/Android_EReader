@@ -1,0 +1,1 @@
+- Añadida compatibilidad con el importador de libros desde Windows: incorporación automática al catálogo compartido de los originales EPUB/MOBI verificados, sin importar ZIP manualmente.

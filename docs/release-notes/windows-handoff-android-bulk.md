@@ -1,0 +1,2 @@
+- BibliotecaAI Android: incorpora los envíos pendientes de Windows al abrir o refrescar la biblioteca; los lotes correctos continúan sin esperas crecientes.
+- En Ajustes se puede incorporar un envío de Windows directamente y consultar el motivo de un bloqueo, sin repetir la copia de EPUB. Se mantiene la comprobación de cada original por SHA-256.
