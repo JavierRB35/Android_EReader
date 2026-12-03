@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.data.*
 import com.javierrb35.bibliotecaia.importer.BatchImport
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitAll
@@ -1274,11 +1275,7 @@ class SharedLibraryJourneyTest {
             assertEquals(537, snapshot.books.size)
             assertEquals(books.map { it.id }, snapshot.books.map { it.id })
             assertEquals(wrongFolder.toString(), snapshot.uri)
-            val info = manager.getWorkInfoById(first).get(5, TimeUnit.SECONDS)
-            if (!info.state.isFinished) {
-                assertEquals(537, queue.pendingRemovals(context, listOf(info)).size)
-            }
-            suspend fun awaitResult(id: UUID): androidx.work.WorkInfo {
+             suspend fun awaitResult(id: UUID): androidx.work.WorkInfo {
                 repeat(150) {
                     val info = manager.getWorkInfoById(id).get(5, TimeUnit.SECONDS)
                     if (info != null && info.state.isFinished) return info
@@ -1296,6 +1293,63 @@ class SharedLibraryJourneyTest {
         } finally {
             queue.clean(context, first)
             queue.clean(context, second)
+        }
+    }
+
+    @Test fun pendingLocalRemovalHidesOnlyExactCopyAcrossQueueReloadAndPreservesOriginal() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val queue = com.javierrb35.bibliotecaia.ui.LibraryBatchQueue
+        val search = com.javierrb35.bibliotecaia.ui.LibrarySearch
+        val manager = androidx.work.WorkManager.getInstance(context)
+        val root = File(context.cacheDir, "pending-removal-" + UUID.randomUUID()).apply { mkdirs() }
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val file = File(root, "first.epub").apply { writeText("protected original") }
+        val book = BookEntity("pending-first", "Protected", null, BookFormat.EPUB,
+            file.name, file.absolutePath, SharedDocumentStore.hash(file.readBytes()), file.length(), 1L)
+        val otherFile = File(root, "second.epub").apply { writeText("unselected original") }
+        val other = book.copy(id = "pending-second", title = "Other", fileName = otherFile.name,
+            localPath = otherFile.absolutePath, contentHash = SharedDocumentStore.hash(otherFile.readBytes()),
+            sizeBytes = otherFile.length())
+        val folder = Uri.parse("content://invalid.test/tree/" + UUID.randomUUID())
+        var requestId: UUID? = null
+        try {
+            db.bookDao().insert(book)
+            db.bookDao().insert(other)
+            val note = AnnotationEntity("pending-note", book.id, "chapter:2", "quote", "retained", "NOTE", 0, 1L, 101L)
+            db.readingDao().insertAnnotation(note)
+            val entries = db.bookDao().searchDocuments().first().map {
+                search.index(it, true)
+            }
+            val id = queue.enqueue(context, com.javierrb35.bibliotecaia.ui.LibraryBatchAction.REMOVE,
+                folder, listOf(book), initialDelayMillis = 3_600_000L)
+            requestId = id
+            val info = requireNotNull(manager.getWorkInfoById(id).get(5, TimeUnit.SECONDS))
+            assertFalse(info.state.isFinished)
+            repeat(2) { // Rebuild projection from persisted WorkManager request (no in-memory selection).
+                val pending = queue.pendingRemovals(context, listOf(info))
+                assertEquals(setOf(com.javierrb35.bibliotecaia.ui.LibraryBatchQueue.PendingCopy.of(book)), pending)
+                val visible = queue.visibleEntries(entries, false, pending)
+                assertEquals(listOf(other.id), visible.map { it.book.id })
+                assertEquals(entries, queue.visibleEntries(entries, true, pending))
+                assertEquals(2, queue.visibleEntries(entries.map {
+                    if (it.book.id == book.id) it.copy(book = book.copy(localPath = book.localPath + ".new")) else it
+                }, false, pending).size)
+                assertTrue(file.isFile)
+                assertEquals(book.localPath, db.bookDao().findById(book.id)!!.localPath)
+                assertEquals("retained", db.readingDao().annotation(note.id)!!.body)
+            }
+            manager.cancelWorkById(id).result.get(5, TimeUnit.SECONDS)
+            val cancelled = requireNotNull(manager.getWorkInfoById(id).get(5, TimeUnit.SECONDS))
+            assertTrue(cancelled.state.isFinished)
+            assertEquals(entries, queue.visibleEntries(entries, false, queue.pendingRemovals(context, listOf(cancelled))))
+            assertTrue(file.isFile)
+        } finally {
+            requestId?.let {
+                manager.cancelWorkById(it).result.get(5, TimeUnit.SECONDS)
+                queue.clean(context, it)
+            }
+            db.close()
+            root.deleteRecursively()
         }
     }
 

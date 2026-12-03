@@ -535,9 +535,7 @@ class MainActivity : AppCompatActivity() {
                 combine(documents, request, advancedFilters, pendingRemovalCopies) { docs, req, filters, pending ->
                     Triple(docs, req.copy(filters = filters), pending)
                 }.mapLatest { (allDocs, req, pending) ->
-                    val docs = if (req.mode.first) allDocs else allDocs.filterNot {
-                        LibraryBatchQueue.PendingCopy.of(it.book) in pending.orEmpty()
-                    }
+                    val docs = LibraryBatchQueue.visibleEntries(allDocs, req.mode.first, pending.orEmpty())
                     val found = withContext(Dispatchers.Default) {
                         LibrarySearch.search(docs, req.query, req.status, req.favorite, req.collection,
                             req.mode.first, req.mode.second, req.filters)

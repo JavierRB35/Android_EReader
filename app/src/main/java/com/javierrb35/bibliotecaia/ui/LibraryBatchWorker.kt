@@ -46,6 +46,11 @@ internal object LibraryBatchQueue {
                 else emptySequence()
             }.toSet()
 
+    /** UI-only projection. Central catalogue and underlying database are unchanged. */
+    fun visibleEntries(entries: List<LibrarySearch.Entry>, central: Boolean,
+                       pending: Set<PendingCopy>): List<LibrarySearch.Entry> =
+        if (central) entries else entries.filterNot { PendingCopy.of(it.book) in pending }
+
     data class Request(val action: LibraryBatchAction, val uri: String, val books: List<Entry>) {
         fun encode(): String = JSONObject().put("action", action.name).put("uri", uri)
             .put("books", JSONArray(books.map {
@@ -98,7 +103,7 @@ internal object LibraryBatchQueue {
     }
 
     suspend fun enqueue(context: Context, action: LibraryBatchAction, uri: Uri,
-                        books: List<BookEntity>): UUID = withContext(Dispatchers.IO + NonCancellable) {
+                        books: List<BookEntity>, initialDelayMillis: Long = 0): UUID = withContext(Dispatchers.IO + NonCancellable) {
         val app = context.applicationContext
         require(books.isNotEmpty())
         val snapshot = Request(action, uri.toString(),
@@ -108,6 +113,7 @@ internal object LibraryBatchQueue {
             .addTag(TAG).addTag(ACTION + action.name)
             .addTag(TOTAL + snapshot.books.size)
             .addTag(ORDER + System.currentTimeMillis())
+            .setInitialDelay(initialDelayMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 30, java.util.concurrent.TimeUnit.SECONDS)
             .keepResultsForAtLeast(1, java.util.concurrent.TimeUnit.DAYS)
             .build()
