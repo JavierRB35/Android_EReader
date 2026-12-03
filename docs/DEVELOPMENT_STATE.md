@@ -4,6 +4,11 @@
 
 > **Regla de continuidad:** todo agente debe (1) leer este documento al iniciar, (2) actualizarlo y hacer push al terminar cada sesión o unidad funcional verificable. La continuidad se reconstruye desde este documento + Git, nunca desde conversaciones previas. El «último commit» de una rama es, por definición, el commit que porta este documento.
 
+## Catalogación y año de publicación — 03/12/2026
+- Rama fix/catalog-progress-publication-year-20261203. Causas estáticas: los reintentos del Worker vuelven al principio y los PENDING consumen los 24 huecos; el motor marcaba CLASSIFIED incluso con solo etiquetas. Checkpoint por solicitud, recuento final desde Room y reparación de marcadores incompletos; preserva categorías, etiquetas y argumento manual.
+- Año original explícito en metadatos, si falta fecha editorial EPUB; no usar fecha de modificación ni inventar años. Room v9 aditiva, codec compatible, reconciliación por hash, extracción en importación y backfill acotado por el worker existente; no abrir originales al dibujar listados. Coordinar esquema con #173 y requisito más reciente con #189. CI, esquema generado, APK y aceptación física pendientes.
+- Pruebas de motor, checkpoint y parser añadidas; no afirmar aceptación física de IA ni Drive. Integración y publicación solo después de controles verdes.
+
 ## #177 — Retirada visual inmediata y guardado diferido (03/12/2026)
 - Mandato nuevo: aceptar retirada aunque falte copia en Drive; ocultar de Dispositivo tras persistir solicitud, preservar archivo local y Room hasta verificar remoto; reintentar en segundo plano. Rama fix/177-long-running-local-removal, base 5b072ba1. Reutiliza cola; ficha y multiselección comparten flujo. Mantiene guardia SHA/tamaño y cancelación, añade progreso de comprobación y foreground para lotes. Causa exacta física no confirmada. CI y prueba física pendientes. No tocar datos reales ni ramas ajenas.
 

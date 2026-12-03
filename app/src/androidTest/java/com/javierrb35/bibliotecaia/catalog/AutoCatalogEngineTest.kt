@@ -343,4 +343,105 @@ class AutoCatalogEngineTest {
         assertTrue(info!!.tags.contains(AutoCatalogQueue.explicitTag(bookId)))
     }
 
+
+    @Test fun mixedBatchResumesAfterFailureWithoutRepeatingPersistedSuccess() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = db(context)
+        try {
+            val complete = book(UUID.randomUUID().toString())
+            val pending = book(UUID.randomUUID().toString())
+            val failing = book(UUID.randomUUID().toString())
+            val books = listOf(complete, pending, failing)
+            for (b in books) {
+                db.bookDao().insert(b)
+                db.synopsisDao().save(BookSynopsisEntity(
+                    b.id, "Argumento manual de " + b.id, "manual", 500, false))
+            }
+            val category = com.javierrb35.bibliotecaia.data.CategoryEntity(
+                UUID.randomUUID().toString(), "Categoría manual", null, 0)
+            db.categoryDao().insert(category)
+            db.refsDao().addBookCategory(
+                com.javierrb35.bibliotecaia.data.BookCategoryCrossRef(complete.id, category.id))
+            val tag = TagEntity(UUID.randomUUID().toString(), "Etiqueta manual")
+            db.tagDao().insert(tag)
+            db.refsDao().addBookTag(
+                com.javierrb35.bibliotecaia.data.BookTagCrossRef(complete.id, tag.id))
+            val engine = AutoCatalogEngine(db)
+            engine.process(complete, null, null)
+            val originalMarker = db.classificationDao().byBook(complete.id)
+            assertEquals(BookClassificationEntity.STATUS_CLASSIFIED, originalMarker?.status)
+            val calls = mutableListOf<String>()
+            for (b in books) {
+                try {
+                    engine.process(b, null, { _, _ ->
+                        calls.add(b.id)
+                        if (b.id == failing.id) throw IllegalStateException("Fallo simulado")
+                        aiAnswer("Novela", "narrativa")
+                    })
+                    assertNotEquals(failing.id, b.id)
+                } catch (e: IllegalStateException) {
+                    assertEquals(failing.id, b.id)
+                    assertEquals("Fallo simulado", e.message)
+                }
+            }
+            assertEquals(listOf(pending.id, failing.id), calls)
+            assertEquals(BookClassificationEntity.STATUS_CLASSIFIED,
+                db.classificationDao().byBook(pending.id)?.status)
+            assertNull(db.classificationDao().byBook(failing.id))
+            calls.clear()
+            val resumed = AutoCatalogEngine(db)
+            for (b in books) resumed.process(b, null, { _, _ ->
+                calls.add(b.id)
+                aiAnswer("Novela", "narrativa")
+            })
+            assertEquals(listOf(failing.id), calls)
+            assertEquals(BookClassificationEntity.STATUS_CLASSIFIED,
+                db.classificationDao().byBook(failing.id)?.status)
+            for (b in books) assertEquals(AutoCatalogEngine.Outcome.SKIPPED,
+                resumed.process(b, null, { _, _ -> error("Llamada IA duplicada") }))
+            assertEquals(originalMarker, db.classificationDao().byBook(complete.id))
+            assertEquals(listOf("Categoría manual"), db.refsDao().categoryNamesForBook(complete.id))
+            assertEquals(listOf("Etiqueta manual"), db.refsDao().tagNamesForBook(complete.id))
+            for (b in books) assertEquals("Argumento manual de " + b.id,
+                db.synopsisDao().byBook(b.id)?.text)
+        } finally { db.close() }
+    }
+
+    @Test fun classificationWithTagsOnlyStaysPendingAndRepairsOldMarker() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = db(context)
+        try {
+            val b = book(UUID.randomUUID().toString())
+            db.bookDao().insert(b)
+            db.synopsisDao().save(BookSynopsisEntity(b.id, "Argumento de prueba.", "manual", 500, false))
+            val engine = AutoCatalogEngine(db)
+            engine.process(b, null, { _, _ -> aiAnswer("", "tema") })
+            assertEquals(BookClassificationEntity.STATUS_PENDING, db.classificationDao().byBook(b.id)?.status)
+            db.classificationDao().save(BookClassificationEntity(b.id, BookClassificationEntity.STATUS_CLASSIFIED,
+                BookClassificationEntity.BASIS_AI, "gemini", 500))
+            assertFalse(engine.alreadyClassified(b.id))
+            engine.process(b, null, { _, _ -> aiAnswer("Historia", "tema") })
+            assertEquals(listOf("Historia"), db.refsDao().categoryNamesForBook(b.id))
+            assertEquals(BookClassificationEntity.STATUS_CLASSIFIED, db.classificationDao().byBook(b.id)?.status)
+            assertTrue(engine.alreadyClassified(b.id))
+        } finally { db.close() }
+    }
+
+    @Test fun requestCheckpointAdvancesBeyondFirst24PendingBooksAndIsRequestScoped() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+        try {
+            val ids = (1..50).map { "book-$it" }
+            ids.take(24).forEach { AutoCatalogQueue.markVisited(context, first, it) }
+            val resumed = ids.filterNot { it in AutoCatalogQueue.visited(context, first) }
+            assertEquals(ids.drop(24), resumed)
+            assertTrue(AutoCatalogQueue.visited(context, second).isEmpty())
+            AutoCatalogQueue.clearVisited(context, first)
+            assertTrue(AutoCatalogQueue.visited(context, first).isEmpty())
+        } finally {
+            AutoCatalogQueue.clearVisited(context, first)
+            AutoCatalogQueue.clearVisited(context, second)
+        }
+    }
 }

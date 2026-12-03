@@ -301,7 +301,10 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
         }
 
         val review = rowsIn(db, books, BookClassificationEntity.STATUS_REVIEW)
-        val classified = rowsIn(db, books, BookClassificationEntity.STATUS_CLASSIFIED)
+        val classified = books.count { book ->
+            db.classificationDao().byBook(book.id)?.status == BookClassificationEntity.STATUS_CLASSIFIED &&
+                AutoCatalogEngine(db).alreadyClassified(book.id)
+        }
         val pending = (total - classified - review).coerceAtLeast(0)
         val summary = buildString {
             append(classified).append(" de ").append(total).append(" libros clasificados")
