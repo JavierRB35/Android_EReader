@@ -137,7 +137,10 @@ class BookImporter(
                 localPath = target.absolutePath,
                 contentHash = copy.hash,
                 sizeBytes = copy.sizeBytes,
-                addedAt = System.currentTimeMillis()
+                addedAt = System.currentTimeMillis(),
+                originalPublicationYear = metadata?.originalPublicationYear,
+                publicationYear = metadata?.publicationYear,
+                publicationYearChecked = format == BookFormat.EPUB
             )
             bookDao.insert(entity)
             entity

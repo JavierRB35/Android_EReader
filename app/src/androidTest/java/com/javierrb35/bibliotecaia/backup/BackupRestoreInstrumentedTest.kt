@@ -267,17 +267,44 @@ class BackupRestoreInstrumentedTest {
                 sql.version = 7
             }
             val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_7_8).build()
+                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
             try {
                 val rows = migrated.backupDao().booksAll().sortedBy { it.id }
                 assertEquals(listOf("PENDING","READING","FINISHED","ABANDONED"),
                     rows.map { it.readingStatus.name })
                 assertTrue(rows.all { it.readingStatusUpdatedAt == 0L && it.favorite && it.progress == .25f })
+                assertTrue(rows.all { it.originalPublicationYear == null && it.publicationYear == null && !it.publicationYearChecked })
                 assertEquals(listOf("/offline/0","/offline/1","/offline/2","/offline/3"), rows.map { it.localPath })
                 migrated.readingDao().setReadingStatus("b0", "WANT_TO_READ", 200L)
                 assertEquals("WANT_TO_READ", migrated.bookDao().findById("b0")!!.readingStatus.name)
             } finally { migrated.close() }
         } finally { ctx.deleteDatabase(name) }
+    }
+
+    @Test fun publicationYearsSurviveMetadataSyncAndOldSnapshots() = withDb { db ->
+        runBlocking {
+            val original = book("local-book", "/offline/book.epub").copy(
+                favorite = true, readingStatus = ReadingStatus.FINISHED)
+            db.bookDao().insert(original)
+            val manager = BackupManager(db, "0.1.0")
+            val base = snapshot()
+            val dated = base.books.single().copy(originalPublicationYear = 1605,
+                publicationYear = 2024, publicationYearChecked = true)
+            manager.restoreJson(BackupCodec.toJson(base.copy(books = listOf(dated)), "0.1.0", 1), synchronize = true)
+            val updated = db.bookDao().findById(original.id)!!
+            assertEquals(1605, updated.originalPublicationYear)
+            assertEquals(2024, updated.publicationYear)
+            assertTrue(updated.publicationYearChecked)
+            manager.restoreJson(BackupCodec.toJson(base, "0.1.0", 2), synchronize = true)
+            val restored = db.bookDao().findById(original.id)!!
+            assertEquals(1605, restored.originalPublicationYear)
+            assertEquals(2024, restored.publicationYear)
+            assertEquals(original.localPath, restored.localPath)
+            assertEquals(original.readingStatus, restored.readingStatus)
+            assertTrue(restored.favorite)
+            assertEquals(.75f, restored.progress, 0f)
+            assertEquals(1, db.backupDao().annotationsAll().size)
+        }
     }
 
     @Test fun brokenReferenceRollsBackEntireRestore() = withDb { db ->

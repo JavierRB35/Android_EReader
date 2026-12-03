@@ -1553,6 +1553,14 @@ object SharedLibrary {
         }
     }
 
+    private suspend fun catalogRepairBooks(db: AppDatabase): List<BookEntity> {
+        val placeholders = placeholderBooks(db)
+        val deleted = db.backupDao().deletedBooksAll().map { it.contentHash }.toSet()
+        return (placeholders + db.backupDao().booksAll().filter {
+            it.format == BookFormat.EPUB && !it.publicationYearChecked && it.contentHash !in deleted
+        }).distinctBy { it.id }
+    }
+
     internal fun scheduleCatalogRepair(context: Context) {
         if (!namedFolderMode(context)) return
         val work = WorkManager.getInstance(context.applicationContext)
@@ -1577,18 +1585,18 @@ object SharedLibrary {
         if (!namedFolderMode(context)) return@withContext CatalogRepairOutcome.DONE
         val tree = uri(context) ?: return@withContext CatalogRepairOutcome.DONE
         try {
-            val before = placeholderBooks(db).size
+            val before = catalogRepairBooks(db).size
             if (before == 0) return@withContext CatalogRepairOutcome.DONE
             folderStore(context, tree, named = true).use { source ->
                 val repairPrefs = context.getSharedPreferences("catalog_repair_v2", Context.MODE_PRIVATE)
                 val pending = repairCatalogBatchStore(source, db, repairPrefs, context.cacheDir)
                 if (uri(context) != tree) return@use CatalogRepairOutcome.DONE
-                val after = placeholderBooks(db).size
+                val after = catalogRepairBooks(db).size
                 if (after < before) schedule(context, immediate = true)
                 prefs(context).edit().putString("status", when {
                     pending == null -> "Reparación de catálogo pendiente: Drive no está disponible."
-                    after > 0 -> "Reparación de catálogo: restan $after fichas con metadatos genéricos."
-                    else -> "Metadatos genéricos reparados."
+                    after > 0 -> "Reparación de catálogo: restan $after fichas por comprobar."
+                    else -> "Metadatos del catálogo comprobados."
                 }).apply()
                 changes.value += 1
                 when {
@@ -1697,7 +1705,7 @@ object SharedLibrary {
                 (item.size < 0 || item.size == book.sizeBytes)
         }
         val editor = repairPrefs.edit()
-        val books = placeholderBooks(db).filter { book ->
+        val books = catalogRepairBooks(db).filter { book ->
             System.currentTimeMillis() >= repairPrefs.getLong("retry:" + book.contentHash, 0L) &&
                 repairable(book)
         }.sortedByDescending(CentralCatalogue::local)
@@ -1733,6 +1741,25 @@ object SharedLibrary {
                     continue
                 }
                 val rich = BookRichMetadataParser.parse(book.format, original)
+                val bibliographicRepair = BookMetadataPlaceholders.isPlaceholderTitle(current.title, current.fileName) ||
+                    BookMetadataPlaceholders.isPlaceholderAuthors(current.authors)
+                if (!bibliographicRepair) {
+                    // Date-only pass: do not touch title, author, tags, synopsis or covers.
+                    db.withTransaction {
+                        val latest = db.bookDao().findById(current.id)
+                        if (latest != null && latest.contentHash == current.contentHash &&
+                            db.backupDao().deletedBooksAll().none { it.contentHash == latest.contentHash }) {
+                            val dated = latest.copy(
+                                originalPublicationYear = rich?.originalPublicationYear ?: latest.originalPublicationYear,
+                                publicationYear = rich?.publicationYear ?: latest.publicationYear,
+                                publicationYearChecked = true)
+                            val plan = MetadataReconciler.plan(latest, dated)
+                            if (plan.hasChanges) db.bookDao().update(MetadataReconciler.apply(latest, plan))
+                        }
+                    }
+                    editor.putBoolean("done:" + book.contentHash, true)
+                    continue
+                }
                 // The verified OPF is authoritative. A structured filename is
                 // only a fallback when a bibliographic field is absent/generic.
                 val stem = current.fileName.substringBeforeLast('.', current.fileName).trim()
@@ -1744,6 +1771,9 @@ object SharedLibrary {
                         ?: fallbackTitle,
                     authors = rich?.authorsJoined?.trim()?.takeUnless(BookMetadataPlaceholders::isPlaceholderAuthors)
                         ?: fallbackAuthors,
+                    originalPublicationYear = rich?.originalPublicationYear ?: current.originalPublicationYear,
+                    publicationYear = rich?.publicationYear ?: current.publicationYear,
+                    publicationYearChecked = current.publicationYearChecked || book.format == BookFormat.EPUB,
                 )
                 db.withTransaction {
                     val latest = db.bookDao().findById(current.id)
@@ -1802,7 +1832,7 @@ object SharedLibrary {
                 temp?.delete()
             }
         }
-        return placeholderBooks(db).count { book ->
+        return catalogRepairBooks(db).count { book ->
             System.currentTimeMillis() >= repairPrefs.getLong("retry:" + book.contentHash, 0L) &&
                 repairable(book)
         }

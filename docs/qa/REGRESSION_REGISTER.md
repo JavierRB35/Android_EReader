@@ -140,3 +140,8 @@ Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de 
 
 ## #177 — retirada solicitada y guardado diferido (03/12/2026)
 - La vista Dispositivo oculta las copias exactas de solicitudes REMOVE persistidas y activas; nunca borra Room ni originales Drive por ocultación. Ficha y multiselección comparten cola. Ante error de Drive, reintento durable; cancelación o selección obsoleta devuelve copias todavía existentes a la vista. La verificación SHA/tamaño de todo el lote precede al borrado físico. Progreso de comprobación y soporte foreground para lotes prolongados. Gates y aceptación física pendientes.
+
+## Catalogación incremental y año en tarjetas (03/12/2026)
+- AutoCatalogEngineTest: lote mixto, reintento sin repetir éxitos, categoría obligatoria, checkpoint por petición y avance tras 24 libros; preservación de datos manuales. EPUB: preferencia original explícito y fecha editorial, ignorar fecha de creación/modificación. Room/codec aditivos; CI y físico pendientes.
+
+- Cobertura adicional en BackupRestoreInstrumentedTest (migración encadenada v7→v9, sync y snapshot anterior), LibraryHomeUxDeviceTest (tres layouts, año original/edición/ausente y refresco), MetadataMigrationJourneyTest (original remoto verificado, metadatos manuales, archivo ausente de fecha marcado y reintento idempotente). Pendiente evidencia CI.
