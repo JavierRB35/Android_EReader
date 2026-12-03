@@ -26,4 +26,140 @@ class ReadingReportDeviceTest {
             }
         } finally { file.delete() }
     }
+
+    @Test fun periodicWorkerPathProducesRealClosedPeriodReportsAndRejectsStalePublication() = kotlinx.coroutines.runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = app.getSharedPreferences("reading_periodic_report", android.content.Context.MODE_PRIVATE)
+        val before = prefs.all.toMap()
+        // QA app only: preserve any prior report files, and use an isolated Room database.
+        val existing = app.filesDir.listFiles().orEmpty().filter { it.name.startsWith("reading-periodic-latest-") }
+        val backup = File(app.cacheDir, "periodic-fixture-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(app,
+            com.javierrb35.bibliotecaia.data.AppDatabase::class.java).build()
+        val zone = java.time.ZoneId.of("UTC")
+        val today = java.time.LocalDate.of(2026, 12, 3)
+        val from = java.time.LocalDate.of(2026, 11, 23)
+        val until = from.plusDays(7)
+        val hash = "a".repeat(64)
+        val otherHash = "b".repeat(64)
+        val author = "Autor de prueba C11"
+        fun stamp(day: java.time.LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val fixture = com.javierrb35.bibliotecaia.data.BookEntity("periodic-fixture", "Título de prueba C11", author,
+            com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "fixture.epub", "", hash, 1, stamp(from))
+        fun row(id: String, book: String, day: java.time.LocalDate, minutes: Long) =
+            com.javierrb35.bibliotecaia.data.ReadingActivityEntity(id, id, book, "synthetic-device",
+                stamp(day), stamp(day) + minutes * 60_000L, zone.id, "MANUAL")
+        val rows = listOf(row("included", hash, from, 17), row("current-week", hash, until, 90),
+            row("outside-catalogue", otherHash, from, 80))
+        fun setFormat(format: ReadingPeriodicReports.Format): ReadingPeriodicReports.Settings {
+            val token = java.util.UUID.randomUUID().toString()
+            assertTrue(prefs.edit().clear().putBoolean("enabled", true).putString("cadence", "WEEKLY")
+                .putString("format", format.name).putString("mode", "MANUAL").putString("zone", zone.id)
+                .putString("token", token).putString("dimensions", ReadingDimensions(author = author).encode()).commit())
+            return requireNotNull(ReadingPeriodicReports.settings(app))
+        }
+        fun copy(settings: ReadingPeriodicReports.Settings): ByteArray = java.io.ByteArrayOutputStream().use {
+            ReadingPeriodicReports.copyLatest(app, settings.token, until.toString(), settings.format, it)
+            it.toByteArray()
+        }
+        try {
+            existing.forEach { it.copyTo(File(backup, it.name), overwrite = true) }
+            prefs.edit().clear().commit()
+            assertEquals(androidx.work.ListenableWorker.Result.success(), ReadingPeriodicReports.runReport(app,
+                database = { error("Disabled report must not open Room") }, today = { today }))
+            assertNull(ReadingPeriodicReports.latest(app))
+            db.bookDao().insert(fixture)
+            db.readingActivityDao().record(rows)
+            val note = com.javierrb35.bibliotecaia.data.AnnotationEntity("private-note", fixture.id,
+                null, "", "PRIVATE_NOTE_SENTINEL", "NOTE", 0, stamp(from), stamp(from))
+            db.readingDao().insertAnnotation(note)
+            var previous: ReadingPeriodicReports.Settings? = null
+            for (format in ReadingPeriodicReports.Format.entries) {
+                val settings = setFormat(format)
+                assertNull(ReadingPeriodicReports.latest(app))
+                assertEquals(androidx.work.ListenableWorker.Result.success(),
+                    ReadingPeriodicReports.runReport(app, { db }, { today }))
+                val latest = requireNotNull(ReadingPeriodicReports.latest(app))
+                assertEquals(until, latest.until)
+                assertEquals(settings.token, latest.token)
+                assertEquals(format, latest.format)
+                val bytes = copy(settings)
+                assertTrue(bytes.size > 100)
+                when (format) {
+                    ReadingPeriodicReports.Format.MARKDOWN -> {
+                        val md = bytes.toString(Charsets.UTF_8)
+                        assertTrue(md.contains("| Indicadores | Tiempo registrado | 1020000 | ms |"))
+                        assertTrue(md.contains("Título de prueba C11"))
+                        assertFalse(md.contains("PRIVATE_NOTE_SENTINEL"))
+                        assertFalse(md.contains("synthetic-device"))
+                        assertFalse(md.contains(hash))
+                    }
+                    ReadingPeriodicReports.Format.EXCEL -> {
+                        val zip = java.util.zip.ZipInputStream(bytes.inputStream())
+                        zip.use {
+                            var sheet: String? = null
+                            while (true) {
+                                val entry = it.nextEntry ?: break
+                                if (entry.name == "xl/worksheets/sheet1.xml") sheet = it.readBytes().toString(Charsets.UTF_8)
+                                it.closeEntry()
+                            }
+                            val xml = requireNotNull(sheet)
+                            assertTrue(xml.contains("<v>1020000</v>"))
+                            assertTrue(xml.contains("Título de prueba C11"))
+                            assertFalse(xml.contains("PRIVATE_NOTE_SENTINEL"))
+                        }
+                    }
+                    ReadingPeriodicReports.Format.PDF -> {
+                        val pdf = File.createTempFile("worker-report-", ".pdf", app.cacheDir)
+                        try {
+                            pdf.writeBytes(bytes)
+                            PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use {
+                                assertTrue(it.pageCount >= 1)
+                                it.openPage(0).use { page ->
+                                    val bitmap = android.graphics.Bitmap.createBitmap(page.width, page.height,
+                                        android.graphics.Bitmap.Config.ARGB_8888)
+                                    try { page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                                    finally { bitmap.recycle() }
+                                }
+                            }
+                        } finally { pdf.delete() }
+                    }
+                }
+                // A repeated invocation for the same closed period is idempotent.
+                assertEquals(androidx.work.ListenableWorker.Result.success(), ReadingPeriodicReports.runReport(app,
+                    { error("Already generated must not reopen Room") }, { today }))
+                assertArrayEquals(bytes, copy(settings))
+                previous?.let { stale ->
+                    val temp = File.createTempFile("stale-report-", ".tmp", app.cacheDir)
+                    try {
+                        temp.writeText("STALE_REPORT")
+                        ReadingPeriodicReports.publish(app, stale, until, temp)
+                        assertArrayEquals(bytes, copy(settings))
+                    } finally { temp.delete() }
+                    assertTrue(runCatching { copy(stale) }.isFailure)
+                }
+                previous = settings
+            }
+            assertEquals(rows.toSet(), db.readingActivityDao().all().toSet())
+            prefs.edit().clear().commit()
+            assertNull(ReadingPeriodicReports.latest(app))
+        } finally {
+            db.close()
+            app.filesDir.listFiles().orEmpty().filter { it.name.startsWith("reading-periodic-latest-") }.forEach { it.delete() }
+            backup.listFiles().orEmpty().forEach { it.copyTo(File(app.filesDir, it.name), overwrite = true) }
+            backup.deleteRecursively()
+            val editor = prefs.edit().clear()
+            before.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            editor.commit()
+        }
+    }
 }

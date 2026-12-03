@@ -61,6 +61,7 @@ internal object ReadingPeriodicReports {
         check(prefs(context).edit().clear().putBoolean("enabled", true).putString("cadence", cadence.name)
             .putString("format", format.name).putString("book", scope.book).putString("mode", scope.mode.name)
             .putString("zone", zone.id).putString("token", token).putString("dimensions", scope.dimensions.encode()).commit())
+        clearObsolete(context)
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.REPLACE,
             PeriodicWorkRequestBuilder<ReadingPeriodicReportWorker>(24, TimeUnit.HOURS).build())
     }
@@ -132,28 +133,33 @@ internal object ReadingPeriodicReports {
                 ReadingReport.Row("Histórico no medido", "Recuerdos sin fecha", undatedHistory, "registros",
                     "Fecha desconocida; no asignados al período ni al tiempo registrado"))) }
     }
-}
-
-class ReadingPeriodicReportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val settings = ReadingPeriodicReports.settings(applicationContext) ?: return@withContext Result.success()
-        val window = ReadingPeriodicReports.completedWindow(settings.cadence, LocalDate.now(settings.zone))
-        if (ReadingPeriodicReports.latest(applicationContext)?.until == window.until) return@withContext Result.success()
-        val temp = File.createTempFile("reading-report-", ".tmp", applicationContext.cacheDir)
+    /** Shared execution path: scheduled worker and isolated device regression. */
+    internal suspend fun runReport(context: Context,
+        database: () -> AppDatabase = { AppDatabase.get(context) },
+        today: (ZoneId) -> LocalDate = { LocalDate.now(it) }
+    ): ListenableWorker.Result = withContext(Dispatchers.IO) {
+        val settings = settings(context) ?: return@withContext ListenableWorker.Result.success()
+        val window = completedWindow(settings.cadence, today(settings.zone))
+        if (latest(context)?.until == window.until) return@withContext ListenableWorker.Result.success()
+        val temp = File.createTempFile("reading-report-", ".tmp", context.cacheDir)
         try {
-            val report = ReadingPeriodicReports.generate(applicationContext, AppDatabase.get(applicationContext),
+            val report = generate(context, database(),
                 ReadingDashboardView.Scope(window, settings.book, settings.mode, settings.dimensions), settings.zone, true)
             temp.outputStream().use { output ->
                 when (settings.format) {
-                    ReadingPeriodicReports.Format.MARKDOWN -> output.bufferedWriter(Charsets.UTF_8).use { ReadingReport.markdown(report, it) }
-                    ReadingPeriodicReports.Format.EXCEL -> ReadingReport.xlsx(report, output)
-                    ReadingPeriodicReports.Format.PDF -> ReadingReportPdf.write(report, output)
+                    Format.MARKDOWN -> output.bufferedWriter(Charsets.UTF_8).use { ReadingReport.markdown(report, it) }
+                    Format.EXCEL -> ReadingReport.xlsx(report, output)
+                    Format.PDF -> ReadingReportPdf.write(report, output)
                 }
             }
-            ReadingPeriodicReports.publish(applicationContext, settings, window.until, temp)
-            Result.success()
+            publish(context, settings, window.until, temp)
+            ListenableWorker.Result.success()
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { Result.retry() }
+        catch (_: Exception) { ListenableWorker.Result.retry() }
         finally { temp.delete() }
     }
+}
+
+class ReadingPeriodicReportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = ReadingPeriodicReports.runReport(applicationContext)
 }
