@@ -146,7 +146,7 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
     private fun removalForeground(total: Int): ForegroundInfo {
         val app = applicationContext
         val channel = "library-removal"
-        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        val manager = requireNotNull(app.getSystemService(android.app.NotificationManager::class.java))
         manager.createNotificationChannel(android.app.NotificationChannel(channel,
             "Retirada de libros", android.app.NotificationManager.IMPORTANCE_LOW))
         val notification = androidx.core.app.NotificationCompat.Builder(app, channel)
@@ -155,9 +155,9 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
             .setContentText("Verificando $total copias; los originales se conservan hasta confirmar Drive.")
             .setOngoing(true).setOnlyAlertOnce(true).build()
         return if (android.os.Build.VERSION.SDK_INT >= 29)
-            ForegroundInfo(id.hashCode() and Int.MAX_VALUE, notification,
+            ForegroundInfo((id.hashCode() and Int.MAX_VALUE).coerceAtLeast(1), notification,
                 android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else ForegroundInfo(id.hashCode() and Int.MAX_VALUE, notification)
+        else ForegroundInfo((id.hashCode() and Int.MAX_VALUE).coerceAtLeast(1), notification)
     }
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext
