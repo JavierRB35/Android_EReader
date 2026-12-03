@@ -138,6 +138,9 @@ Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de 
 
 - Recuperación histórica excepcional: `MetadataMigrationJourneyTest.historicalRecoveryPacketCompletesOnlyExistingHashesThenPublishesAndRetires`: paquete de metadatos por hash, IDs históricos distintos, campos válidos/posición/etiqueta manual intactos, originales intactos, publicación y retirada del paquete, convergencia del peer. No equivale a aceptación de la biblioteca física real. Pendiente CI del HEAD final.
 
+## #177 — retirada solicitada y guardado diferido (03/12/2026)
+- La vista Dispositivo oculta las copias exactas de solicitudes REMOVE persistidas y activas; nunca borra Room ni originales Drive por ocultación. Ficha y multiselección comparten cola. Ante error de Drive, reintento durable; cancelación o selección obsoleta devuelve copias todavía existentes a la vista. La verificación SHA/tamaño de todo el lote precede al borrado físico. Progreso de comprobación y soporte foreground para lotes prolongados. Gates y aceptación física pendientes.
+
 
 ## #172 — Persistencia de actividad lectora
 Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento estable y original por SHA-256 independiente del UUID local. Reintento idéntico no duplica, colisión revierte lote; intervalos semiabiertos. Pruebas permanentes: ReadingTimeAnalyticsTest (núcleo, primer HEAD e6ae0bb5 validado por CI) y ReadingActivityStorageDeviceTest (fixture v7 versionado, catálogo/posición preservados, reapertura, idempotencia y rollback, incluida en startup smoke). Nuevo HEAD pendiente de CI; captura, sincronización/backup, APK y aceptación física pendientes. No declarar historial disponible todavía.
@@ -307,3 +310,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C07: 176/176 regresión, incluidos ambos arrastres SelectionEdgeScrollDeviceTest, y 110/110 startup en ce2d1f80; tablet 1/1, captura gráfica duplicada detectada por SHA. Aserciones nuevas de visibilidad completa, frames y PNG distintos, controles secundarios compactos en tablet. CI del ajuste pendiente.
 
 - #172 C08: regresiones voluntarias UI e histórico editado/sincronizado con tombstone y sesión manual sin duplicado preparadas en candidato dependiente C07. No acreditadas todavía.
+
+- #172 C07 CERRADO en 7ac7ce59: 176/176, 110/110, tablet 1/1, 7/7 workflows; tres capturas distintas revisadas y gráfico/tabla visibles. C08 pruebas UI e histórico A/B incorporadas, CI pendiente. #177 conservado íntegramente en integración.

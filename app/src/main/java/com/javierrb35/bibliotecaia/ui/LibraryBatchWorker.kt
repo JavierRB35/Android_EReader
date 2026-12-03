@@ -31,6 +31,26 @@ internal object LibraryBatchQueue {
             com.javierrb35.bibliotecaia.data.BookFormat.valueOf(format),
             fileName, path, hash, size, addedAt)
     }
+    /** Exact local-copy identity: never hide an unrelated edition or a changed path. */
+    data class PendingCopy(val id: String, val hash: String, val path: String) {
+        companion object {
+            fun of(book: BookEntity) = PendingCopy(book.id, book.contentHash, book.localPath)
+        }
+    }
+    fun pendingRemovals(context: Context, jobs: List<WorkInfo>): Set<PendingCopy> =
+        jobs.asSequence().filter { !it.state.isFinished && it.tags.contains(ACTION + LibraryBatchAction.REMOVE.name) }
+            .flatMap { info ->
+                val request = try { read(context, info.id) } catch (_: Exception) { null }
+                if (request?.action == LibraryBatchAction.REMOVE)
+                    request.books.asSequence().map { PendingCopy(it.id, it.hash, it.path) }
+                else emptySequence()
+            }.toSet()
+
+    /** UI-only projection. Central catalogue and underlying database are unchanged. */
+    fun visibleEntries(entries: List<LibrarySearch.Entry>, central: Boolean,
+                       pending: Set<PendingCopy>): List<LibrarySearch.Entry> =
+        if (central) entries else entries.filterNot { PendingCopy.of(it.book) in pending }
+
     data class Request(val action: LibraryBatchAction, val uri: String, val books: List<Entry>) {
         fun encode(): String = JSONObject().put("action", action.name).put("uri", uri)
             .put("books", JSONArray(books.map {
@@ -83,7 +103,7 @@ internal object LibraryBatchQueue {
     }
 
     suspend fun enqueue(context: Context, action: LibraryBatchAction, uri: Uri,
-                        books: List<BookEntity>): UUID = withContext(Dispatchers.IO + NonCancellable) {
+                        books: List<BookEntity>, initialDelayMillis: Long = 0): UUID = withContext(Dispatchers.IO + NonCancellable) {
         val app = context.applicationContext
         require(books.isNotEmpty())
         val snapshot = Request(action, uri.toString(),
@@ -93,6 +113,8 @@ internal object LibraryBatchQueue {
             .addTag(TAG).addTag(ACTION + action.name)
             .addTag(TOTAL + snapshot.books.size)
             .addTag(ORDER + System.currentTimeMillis())
+            .setInitialDelay(initialDelayMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, java.util.concurrent.TimeUnit.SECONDS)
             .keepResultsForAtLeast(1, java.util.concurrent.TimeUnit.DAYS)
             .build()
         val file = AtomicFile(requestFile(app, work.id))
@@ -121,6 +143,22 @@ internal object LibraryBatchQueue {
 }
 
 class LibraryBatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private fun removalForeground(total: Int): ForegroundInfo {
+        val app = applicationContext
+        val channel = "library-removal"
+        val manager = requireNotNull(app.getSystemService(android.app.NotificationManager::class.java))
+        manager.createNotificationChannel(android.app.NotificationChannel(channel,
+            "Retirada de libros", android.app.NotificationManager.IMPORTANCE_LOW))
+        val notification = androidx.core.app.NotificationCompat.Builder(app, channel)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setContentTitle("Guardando y retirando libros")
+            .setContentText("Verificando $total copias; los originales se conservan hasta confirmar Drive.")
+            .setOngoing(true).setOnlyAlertOnce(true).build()
+        return if (android.os.Build.VERSION.SDK_INT >= 29)
+            ForegroundInfo((id.hashCode() and Int.MAX_VALUE).coerceAtLeast(1), notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else ForegroundInfo((id.hashCode() and Int.MAX_VALUE).coerceAtLeast(1), notification)
+    }
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext
         var total = 0
@@ -189,10 +227,27 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
                 progress(previous, "Comprobando la selección…")
                 if (books.isNotEmpty() && !stopped()) when (request.action) {
                     LibraryBatchAction.REMOVE -> {
-                        // Preserve all-selected verification before the first deletion.
-                        SharedLibrary.evictSelection(app, db, expected, books,
-                            onProgress = { done, _ -> progress(previous + done, "Retirando copias verificadas…") },
-                            cancelled = ::stopped)
+                        // Hide the queued copies in the device view, but retain bytes until
+                        // the complete selection has independently verified remote originals.
+                        if (books.size > 1) {
+                            try { setForeground(removalForeground(total)) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { /* Android may restrict foreground starts; retry remains durable. */ }
+                        }
+                        try {
+                            SharedLibrary.evictSelection(app, db, expected, books,
+                                onProgress = { done, _ -> progress(previous + done, "Retirando copias verificadas…") },
+                                onVerification = { checked, count ->
+                                    progress(previous, "Comprobando originales: $checked/$count")
+                                }, cancelled = ::stopped)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            if (!stopped() && SharedLibrary.namedFolderMode(app) && SharedLibrary.uri(app) == expected) {
+                                progress(completed, "Guardado pendiente; se reintentará: " + (e.message ?: "Drive no disponible"))
+                                return@withContext Result.retry()
+                            }
+                            throw e
+                        }
                     }
                     LibraryBatchAction.SAVE -> {
                         val result = SharedLibrary.publishImports(app, db, expected, books.map { it.contentHash }.toSet())
