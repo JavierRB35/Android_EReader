@@ -318,3 +318,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C08: histórico voluntario UI, sesión manual y reconciliación A/B acreditados en 675962ab (178/178, 112/112, 7/7). Nueva regresión instrumental de cinco estados y diario con nota sin minutos, y corrección de recuerdo anterior a primer evento medido, pendientes de CI.
 
 - #172 C08 CERRADO cb0a84df: 179/179, 113/113 y 7/7, histórico 1965 y cinco estados/diario acreditados. C09 nuevas pruebas UI de edición bibliográfica y relaciones de obras/anotaciones con entradas compartidas Conocimiento-dashboard, pendiente CI.
+
+- #172 C09 cerrado en dc981cc2 (181/181, 114/114, tablet 1/1, 7/7); nuevo recorrido C10 con objetivo opcional, semanas confirmadas, escenarios y persistencia/borrado A/B pendiente de CI.
