@@ -465,4 +465,116 @@ class ReadingDashboardDeviceTest {
             }
         } finally { db.close() }
     }
+
+    @Test fun portfolioAndDiaryDistinguishCatalogueStateFromObservedActivity() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("reading_dashboard", android.content.Context.MODE_PRIVATE)
+        val before = prefs.all.toMap()
+        val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(context)
+        val token = java.util.UUID.randomUUID().toString()
+        val author = "C08 fixture $token"
+        val zone = java.time.ZoneId.systemDefault()
+        val day = java.time.LocalDate.now(zone).minusDays(2)
+        val noteDay = day.plusDays(1)
+        val stamp = day.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val noteStamp = noteDay.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val books = com.javierrb35.bibliotecaia.data.ReadingStatus.displayOrder.map { status ->
+            val hash = java.util.UUID.randomUUID().toString().replace("-", "") +
+                java.util.UUID.randomUUID().toString().replace("-", "")
+            com.javierrb35.bibliotecaia.data.BookEntity("$token-${status.name}", "C08 ${status.name}", author,
+                com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "fixture.epub", "", hash, 1, stamp,
+                readingStatus = status)
+        }
+        val events = books.filter { it.readingStatus == com.javierrb35.bibliotecaia.data.ReadingStatus.READING ||
+            it.readingStatus == com.javierrb35.bibliotecaia.data.ReadingStatus.FINISHED }.mapIndexed { i, book ->
+            com.javierrb35.bibliotecaia.data.ReadingActivityEntity("$token-event-$i", "$token-session-$i",
+                book.contentHash, "portfolio-test", stamp + i * 120_000L,
+                stamp + i * 120_000L + 60_000L, zone.id, "MANUAL")
+        }
+        val note = com.javierrb35.bibliotecaia.data.AnnotationEntity("$token-note", books.first().id,
+            null, "", "Referencia consultada", "NOTE", 0, noteStamp, noteStamp)
+        fun awaitText(scenario: ActivityScenario<ReadingDashboardActivity>, expected: String) {
+            fun contains(view: android.view.View): Boolean {
+                if (view is android.widget.TextView && view.text.toString() == expected) return true
+                return view is android.view.ViewGroup &&
+                    (0 until view.childCount).any { contains(view.getChildAt(it)) }
+            }
+            repeat(100) {
+                var found = false
+                scenario.onActivity { found = contains(it.window.decorView) }
+                if (found) return
+                android.os.SystemClock.sleep(100)
+            }
+            org.junit.Assert.fail("Dashboard did not render: $expected")
+        }
+        fun tap(value: String) = onView(withText(value)).perform(
+            androidx.test.espresso.action.ViewActions.scrollTo(), click())
+        fun dialogText(value: String) = onView(withText(value))
+            .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+        try {
+            prefs.edit().clear().putString("period", "WEEK").putString("mode", "MANUAL")
+                .putString("dimensions", ReadingDimensions(author = author).encode()).commit()
+            kotlinx.coroutines.runBlocking {
+                books.forEach { db.bookDao().insert(it) }
+                db.readingActivityDao().record(events)
+                db.readingDao().insertAnnotation(note)
+            }
+            ActivityScenario.launch(ReadingDashboardActivity::class.java).use { scenario ->
+                awaitText(scenario, "2 min 0 s")
+                tap("Cartera bibliográfica")
+                val portfolio = onView(org.hamcrest.Matchers.allOf(
+                    isAssignableFrom(android.widget.TextView::class.java),
+                    withText(org.hamcrest.Matchers.containsString("Obras en catálogo: 5"))))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                portfolio.check(matches(withText(org.hamcrest.Matchers.allOf(
+                    org.hamcrest.Matchers.containsString("En Biblioteca: 1"),
+                    org.hamcrest.Matchers.containsString("Quiero leer: 1"),
+                    org.hamcrest.Matchers.containsString("En lectura: 1"),
+                    org.hamcrest.Matchers.containsString("Leído: 1"),
+                    org.hamcrest.Matchers.containsString("Abandonado: 1"),
+                    org.hamcrest.Matchers.containsString("Con actividad registrada en el filtro: 2"),
+                    org.hamcrest.Matchers.containsString("Sin registro en el filtro: 3"),
+                    org.hamcrest.Matchers.containsString("Historial de obras sin ficha: 0")))))
+                dialogText("Cerrar").perform(click())
+                tap("Diario de actividad")
+                val fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+                dialogText("${day.format(fmt)} · 2 min 0 s · 2 obras · 0 anotaciones")
+                    .check(matches(isDisplayed()))
+                val noteLabel = "${noteDay.format(fmt)} · Sin tiempo registrado · 0 obras · 1 anotaciones"
+                dialogText(noteLabel).perform(click())
+                awaitText(scenario, "Sin actividad registrada para estos filtros. No equivale a no haber leído.")
+                org.junit.Assert.assertEquals("CUSTOM", prefs.getString("period", null))
+                org.junit.Assert.assertEquals(noteDay.toString(), prefs.getString("from", null))
+                org.junit.Assert.assertEquals(noteDay.plusDays(1).toString(), prefs.getString("until", null))
+                org.junit.Assert.assertEquals(author, ReadingDimensions.decode(
+                    prefs.getString("dimensions", "").orEmpty()).author)
+                tap("Diario de actividad")
+                dialogText(noteLabel).check(matches(isDisplayed()))
+                dialogText("Cerrar").perform(click())
+            }
+            kotlinx.coroutines.runBlocking {
+                for (book in books) org.junit.Assert.assertEquals(book.readingStatus,
+                    db.bookDao().findById(book.id)?.readingStatus)
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                val sql = db.openHelper.writableDatabase
+                events.forEach { sql.execSQL("DELETE FROM reading_activity WHERE id = ?", arrayOf<Any>(it.id)) }
+                sql.execSQL("DELETE FROM annotations WHERE id = ?", arrayOf<Any>(note.id))
+                books.forEach { sql.execSQL("DELETE FROM books WHERE id = ?", arrayOf<Any>(it.id)) }
+            }
+            val editor = prefs.edit().clear()
+            before.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            editor.commit()
+        }
+    }
 }

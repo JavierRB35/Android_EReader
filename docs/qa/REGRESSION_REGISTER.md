@@ -314,3 +314,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C07 CERRADO en 7ac7ce59: 176/176, 110/110, tablet 1/1, 7/7 workflows; tres capturas distintas revisadas y gráfico/tabla visibles. C08 pruebas UI e histórico A/B incorporadas, CI pendiente. #177 conservado íntegramente en integración.
 
 - #172 C08: `HistoricalReadingTest.recalledDatesOutsideMeasuredHorizonRemainAccessibleWithoutInventingTime` y recorrido UI de fecha 1965, cambio de filtro temporal y ausencia de minutos inventados; preparados, no ejecutados.
+
+- #172 C08: histórico voluntario UI, sesión manual y reconciliación A/B acreditados en 675962ab (178/178, 112/112, 7/7). Nueva regresión instrumental de cinco estados y diario con nota sin minutos, y corrección de recuerdo anterior a primer evento medido, pendientes de CI.
