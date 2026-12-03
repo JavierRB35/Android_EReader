@@ -350,4 +350,113 @@ class ReadingDashboardDeviceTest {
             editor.commit()
         }
     }
+
+    @Test fun voluntaryHistoryDialogPreservesUnknownDatesAndManualTime() {
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context,
+            com.javierrb35.bibliotecaia.data.AppDatabase::class.java).build()
+        val hash = java.util.UUID.randomUUID().toString().replace("-", "") +
+            java.util.UUID.randomUUID().toString().replace("-", "")
+        val title = "Obra C08"
+        val choices = listOf(hash to title)
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val day = today.minusDays(2)
+        val scope = ReadingDashboardView.Scope(
+            ReadingDashboardFacts.Window(today.minusDays(6), today.plusDays(1)),
+            null, ReadingDashboardView.Mode.READING)
+        fun dialogText(value: String) = onView(withText(value))
+            .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+        fun awaitDialog(value: String) {
+            repeat(100) {
+                if (runCatching { dialogText(value).check(matches(isDisplayed())) }.isSuccess) return
+                android.os.SystemClock.sleep(50)
+            }
+            dialogText(value).check(matches(isDisplayed()))
+        }
+        fun tap(value: String) { awaitDialog(value); dialogText(value).perform(click()) }
+        fun memory() = kotlinx.coroutines.runBlocking {
+            db.readingAnalyticsEditDao().all().single().let {
+                com.javierrb35.bibliotecaia.data.HistoricalReading.decode(it.payload)
+            }
+        }
+        fun activityRows() = kotlinx.coroutines.runBlocking { db.readingActivityDao().all() }
+        fun enterNote(value: String) {
+            onView(withHint("Recuerdo, procedencia o contexto"))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                .perform(androidx.test.espresso.action.ViewActions.replaceText(value),
+                    androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { HistoricalReadingDialog.show(it, db, choices, scope) }
+                tap("Añadir recuerdo de lectura")
+                tap(title)
+                enterNote("Recuerdo sin fecha")
+                tap("Guardar")
+                val unknown = "$title · Fecha desconocida\nRecuerdo sin fecha"
+                awaitDialog(unknown)
+                org.junit.Assert.assertNull(memory().date)
+                org.junit.Assert.assertEquals("Recuerdo sin fecha", memory().note)
+                org.junit.Assert.assertTrue(activityRows().isEmpty())
+                tap(unknown)
+                tap("Editar")
+                onView(org.hamcrest.Matchers.allOf(
+                    isAssignableFrom(android.widget.EditText::class.java),
+                    org.hamcrest.Matchers.not(withHint("Recuerdo, procedencia o contexto"))))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                    .perform(androidx.test.espresso.action.ViewActions.replaceText(day.toString()),
+                        androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+                enterNote("Fecha confirmada")
+                tap("Guardar")
+                val dated = "$title · $day\nFecha confirmada"
+                awaitDialog(dated)
+                org.junit.Assert.assertEquals(day, memory().date)
+                org.junit.Assert.assertEquals("Fecha confirmada", memory().note)
+                org.junit.Assert.assertTrue(activityRows().isEmpty())
+                tap(dated)
+                tap("Eliminar")
+                tap("Eliminar")
+                awaitDialog("Añadir recuerdo de lectura")
+                dialogText(dated).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+                org.junit.Assert.assertTrue(memory().deleted)
+                org.junit.Assert.assertTrue(activityRows().isEmpty())
+                tap("Cerrar")
+                // A manual session is independent of historical testimony. It
+                // contributes only its explicitly known interval; retries do not duplicate it.
+                val start = day.atTime(12, 0)
+                val expectedStart = start.atZone(zone).toInstant().toEpochMilli()
+                fun recordManual() {
+                    val done = java.util.concurrent.CountDownLatch(1)
+                    scenario.onActivity {
+                        ManualReadingDialog.show(it, db, choices) { done.countDown() }
+                    }
+                    tap(title)
+                    onView(org.hamcrest.Matchers.allOf(isAssignableFrom(android.widget.EditText::class.java),
+                        withInputType(android.text.InputType.TYPE_CLASS_TEXT)))
+                        .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                        .perform(androidx.test.espresso.action.ViewActions.replaceText(start.toString()),
+                            androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+                    onView(org.hamcrest.Matchers.allOf(isAssignableFrom(android.widget.EditText::class.java),
+                        withInputType(android.text.InputType.TYPE_CLASS_NUMBER)))
+                        .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                        .perform(androidx.test.espresso.action.ViewActions.replaceText("17"),
+                            androidx.test.espresso.action.ViewActions.closeSoftKeyboard())
+                    tap("Guardar")
+                    org.junit.Assert.assertTrue("Manual registration did not finish",
+                        done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                recordManual()
+                val event = activityRows().single()
+                org.junit.Assert.assertEquals(hash, event.bookHash)
+                org.junit.Assert.assertEquals("MANUAL", event.modality)
+                org.junit.Assert.assertEquals(expectedStart, event.startMs)
+                org.junit.Assert.assertEquals(17 * 60_000L, event.endMs - event.startMs)
+                recordManual()
+                org.junit.Assert.assertEquals(listOf(event), activityRows())
+                org.junit.Assert.assertTrue(memory().deleted)
+            }
+        } finally { db.close() }
+    }
 }

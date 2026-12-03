@@ -305,3 +305,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C07: recorrido chartTableDrillDownAndSavedViewSurviveNewLaunch acreditado en 47053813517 (XML 110/110); modo tablet añadido al mismo recorrido con aserciones reales de layout y PNG archivadas en startup. Pendiente ejecución tablet; no reemplaza físico.
 
 - #172 C07: 176/176 regresión, incluidos ambos arrastres SelectionEdgeScrollDeviceTest, y 110/110 startup en ce2d1f80; tablet 1/1, captura gráfica duplicada detectada por SHA. Aserciones nuevas de visibilidad completa, frames y PNG distintos, controles secundarios compactos en tablet. CI del ajuste pendiente.
+
+- #172 C08: regresiones voluntarias UI e histórico editado/sincronizado con tombstone y sesión manual sin duplicado preparadas en candidato dependiente C07. No acreditadas todavía.

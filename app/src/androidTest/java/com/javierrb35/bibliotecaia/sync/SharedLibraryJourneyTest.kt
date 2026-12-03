@@ -560,6 +560,17 @@ class SharedLibraryJourneyTest {
             assertEquals(edit, b.readingAnalyticsEditDao().find("goal"))
             assertEquals(event, b.readingActivityDao().find(event.id))
             assertEquals(memoryEdit, b.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(null, HistoricalReading.decode(memoryEdit.payload).date)
+            assertEquals(listOf(event), b.readingActivityDao().all())
+            val datedMemory = memory.copy(date = day, note = "Fecha confirmada")
+            val datedEdit = b.readingAnalyticsEditDao().change(memory.id, "HISTORICAL",
+                datedMemory.encode(), ownerB, memoryEdit)
+            val manualStart = java.time.LocalDateTime.of(2026, 11, 29, 12, 0)
+            val manualZone = java.time.ZoneId.of("UTC")
+            val manual = com.javierrb35.bibliotecaia.analytics.ManualReading.event("manual-fixture", event.bookHash,
+                ownerB, manualStart, 17, manualZone,
+                manualStart.toInstant(java.time.ZoneOffset.UTC).toEpochMilli() + 18 * 60_000L)
+            b.readingActivityDao().record(listOf(manual))
             assertEquals(profileEdit, b.readingAnalyticsEditDao().find(profile.id))
             val profileDeleted = b.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE",
                 profile.copy(deleted = true).encode(), ownerB, profileEdit)
@@ -576,6 +587,10 @@ class SharedLibraryJourneyTest {
             assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
             assertEquals(deleted, a.readingAnalyticsEditDao().find("goal"))
             assertEquals(profileDeleted, a.readingAnalyticsEditDao().find(profile.id))
+            assertEquals(datedEdit, a.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(datedMemory, HistoricalReading.decode(datedEdit.payload))
+            assertEquals(manual, a.readingActivityDao().find(manual.id))
+            assertEquals(17 * 60_000L, manual.endMs - manual.startMs)
             assertEquals(a.readingAnalyticsEditDao().all(), b.readingAnalyticsEditDao().all())
             assertEquals(event, a.readingActivityDao().find(event.id))
             assertTrue(com.javierrb35.bibliotecaia.analytics.EffectiveReadingHistory.between(a, 0, 3000).isEmpty())
@@ -585,6 +600,21 @@ class SharedLibraryJourneyTest {
                 fail("Stale goal must not overwrite tombstone")
             } catch (_: IllegalStateException) {}
             assertEquals(deleted, a.readingAnalyticsEditDao().find("goal"))
+            val memoryDeleted = a.readingAnalyticsEditDao().change(memory.id, "HISTORICAL",
+                datedMemory.copy(deleted = true).encode(), ownerA, datedEdit)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(memoryDeleted, b.readingAnalyticsEditDao().find(memory.id))
+            assertTrue(HistoricalReading.decode(memoryDeleted.payload).deleted)
+            try {
+                b.readingAnalyticsEditDao().change(memory.id, "HISTORICAL", memory.encode(), ownerB, memoryEdit)
+                fail("A stale recollection must not resurrect its tombstone")
+            } catch (_: IllegalStateException) {}
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertEquals(memoryDeleted, a.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(setOf(event, manual), a.readingActivityDao().all().toSet())
+            assertEquals(setOf(event, manual), b.readingActivityDao().all().toSet())
         } finally { a.close(); b.close(); root.deleteRecursively() }
     }
 
