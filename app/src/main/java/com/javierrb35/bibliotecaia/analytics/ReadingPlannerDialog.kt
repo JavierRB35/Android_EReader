@@ -50,8 +50,14 @@ internal object ReadingPlannerDialog {
             setPadding(pad, pad / 2, pad, pad)
         }
         fun field(label: String, value: String, numeric: Boolean = false): EditText {
-            root.addView(TextView(activity).apply { text = label })
+            val fieldId = android.view.View.generateViewId()
+            root.addView(TextView(activity).apply {
+                text = label
+                labelFor = fieldId
+            })
             return EditText(activity).apply {
+                id = fieldId
+                tag = "reading-planner:" + label
                 inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
                 setSingleLine(true)
                 setText(value)

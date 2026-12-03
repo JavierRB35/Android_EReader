@@ -52,9 +52,13 @@ class ReadingPlannerDeviceTest {
             }
             onView(withText(label)).inRoot(isDialog()).check(matches(isDisplayed()))
         }
-        fun field(old: String, next: String) {
-            onView(allOf(isAssignableFrom(android.widget.EditText::class.java), withText(old)))
-                .inRoot(isDialog()).perform(scrollTo(), replaceText(next), closeSoftKeyboard())
+        fun field(label: String, old: String, next: String) {
+            val input = onView(allOf(isAssignableFrom(android.widget.EditText::class.java),
+                withTagValue(equalTo<Any>("reading-planner:" + label))))
+                .inRoot(isDialog())
+            input.perform(scrollTo()).check(matches(withText(old)))
+            input.perform(replaceText(next), closeSoftKeyboard())
+            input.check(matches(withText(next)))
         }
         fun record() = runBlocking { requireNotNull(db.readingAnalyticsEditDao().find("goal")) }
         fun settings() = ReadingGoalSettings.decode(record().payload)
@@ -78,9 +82,9 @@ class ReadingPlannerDeviceTest {
                 tap("Cancelar")
                 assertNull(runBlocking { db.readingAnalyticsEditDao().find("goal") })
                 open()
-                field("300", "180")
-                field(today.plusDays(6).toString(), today.plusDays(4).toString())
-                field("150", "75")
+                field("Objetivo total (minutos)", "300", "180")
+                field("Fecha límite (AAAA-MM-DD)", today.plusDays(6).toString(), today.plusDays(4).toString())
+                field("Simulación: minutos por semana", "150", "75")
                 tap("Calcular")
                 checkPlan("Minutos registrados: 30 / 180", "Restantes según registros: 150",
                     "Días disponibles: 5", "Ritmo necesario: 30 min/día",
@@ -104,6 +108,8 @@ class ReadingPlannerDeviceTest {
                 val saved = record()
                 tap("Cerrar")
                 open()
+                onView(withTagValue(equalTo<Any>("reading-planner:Objetivo total (minutos)")))
+                    .inRoot(isDialog()).perform(scrollTo()).check(matches(withText("180")))
                 for (day in confirmed) {
                     onView(withText(weekLabel(day))).inRoot(isDialog()).perform(scrollTo()).check(matches(isChecked()))
                 }
