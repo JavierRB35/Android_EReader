@@ -59,7 +59,7 @@ class MetadataMigrationJourneyTest {
     }
 
     private fun originalWithOpf(folder: File, name: String, title: String, creator: String,
-                                subject: String, description: String): File {
+                                subject: String, description: String, dateMarkup: String = ""): File {
         val file = File(folder, name)
         val cover = jpegBytes()
         ZipOutputStream(file.outputStream()).use { zip ->
@@ -73,7 +73,7 @@ class MetadataMigrationJourneyTest {
                 """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>""".toByteArray())
             entry("book.opf", ("""<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>""" +
                 "<dc:title>$title</dc:title><dc:creator>$creator</dc:creator>" +
-                "<dc:subject>$subject</dc:subject><dc:description>$description</dc:description>" +
+                "<dc:subject>$subject</dc:subject><dc:description>$description</dc:description>" + dateMarkup +
                 "</metadata><manifest>" +
                 "<item id=\"cover\" properties=\"cover-image\" href=\"cover.jpg\" media-type=\"image/jpeg\"/>" +
                 "</manifest></package>").toByteArray())
@@ -251,6 +251,44 @@ class MetadataMigrationJourneyTest {
             assertEquals("Nudo (edición del usuario)", peerAfter.getValue(books[2].contentHash).title)
         } finally { db.close(); peer.close(); root.deleteRecursively() }
     }
+    @Test fun dateBackfillReadsVerifiedOriginalWithoutChangingValidMetadataOrDownloading() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "year-backfill-" + UUID.randomUUID()).apply { mkdirs() }
+        val folder = File(root, "cloud").apply { mkdirs() }
+        val cache = File(root, "cache").apply { mkdirs() }
+        val store = FlatStore(folder)
+        val file = originalWithOpf(folder, "dated.epub", "Título OPF", "Autor OPF", "Historia", "Resumen",
+            """<dc:date>2024-01-03</dc:date><meta name="calibre:original_pubdate" content="1605"/>""")
+        val noDate = originalWithOpf(folder, "unknown.epub", "Sin fecha", "Autor", "Historia", "Resumen")
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val prefs = context.getSharedPreferences("year-backfill-" + UUID.randomUUID(), android.content.Context.MODE_PRIVATE)
+        try {
+            val books = listOf(file, noDate).mapIndexed { i, original ->
+                BookEntity("date-$i", "Título manual $i", "Autor manual", BookFormat.EPUB,
+                    original.name, "", SharedDocumentStore.hash(original.readBytes()), original.length(), 1L)
+            }
+            books.forEach { db.bookDao().insert(it) }
+            db.synopsisDao().save(BookSynopsisEntity(books[0].id, "Argumento manual", "manual", 5L, false))
+            assertEquals(0, SharedLibrary.repairCatalogBatchStore(store, db, prefs, cache))
+            val dated = db.bookDao().findById(books[0].id)!!
+            assertEquals(1605, dated.originalPublicationYear)
+            assertEquals(2024, dated.publicationYear)
+            assertTrue(dated.publicationYearChecked)
+            assertEquals(books[0].title, dated.title)
+            assertEquals(books[0].authors, dated.authors)
+            assertEquals("", dated.localPath)
+            assertEquals("Argumento manual", db.synopsisDao().byBook(dated.id)!!.text)
+            assertTrue(db.refsDao().tagIdsForBook(dated.id).isEmpty())
+            val unknown = db.bookDao().findById(books[1].id)!!
+            assertTrue(unknown.publicationYearChecked)
+            assertEquals(null, unknown.originalPublicationYear)
+            assertEquals(null, unknown.publicationYear)
+            assertEquals(0, SharedLibrary.repairCatalogBatchStore(store, db, prefs, cache))
+            assertEquals(2, folder.listFiles().orEmpty().count { it.extension == "epub" })
+            assertTrue(cache.listFiles().orEmpty().isEmpty())
+        } finally { db.close(); prefs.edit().clear().commit(); root.deleteRecursively() }
+    }
+
     @Test fun historicalRecoveryPacketCompletesOnlyExistingHashesThenPublishesAndRetires() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "recover-155-" + UUID.randomUUID()).apply { mkdirs() }

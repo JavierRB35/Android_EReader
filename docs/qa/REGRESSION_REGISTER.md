@@ -143,3 +143,5 @@ Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de 
 
 ## Catalogación incremental y año en tarjetas (03/12/2026)
 - AutoCatalogEngineTest: lote mixto, reintento sin repetir éxitos, categoría obligatoria, checkpoint por petición y avance tras 24 libros; preservación de datos manuales. EPUB: preferencia original explícito y fecha editorial, ignorar fecha de creación/modificación. Room/codec aditivos; CI y físico pendientes.
+
+- Cobertura adicional en BackupRestoreInstrumentedTest (migración encadenada v7→v9, sync y snapshot anterior), LibraryHomeUxDeviceTest (tres layouts, año original/edición/ausente y refresco), MetadataMigrationJourneyTest (original remoto verificado, metadatos manuales, archivo ausente de fecha marcado y reintento idempotente). Pendiente evidencia CI.

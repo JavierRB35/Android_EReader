@@ -85,6 +85,7 @@ internal object AutoCatalogQueue {
     fun clean(context: Context, id: UUID) {
         AtomicFile(requestFile(context, id)).delete()
         stopFile(context, id).delete()
+        clearVisited(context, id)
     }
 
     suspend fun enqueue(context: Context, all: Boolean, ids: List<String>, explicit: Boolean = false): UUID =
