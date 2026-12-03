@@ -77,10 +77,22 @@ internal object ReadingPlannerDialog {
                 setOnCheckedChangeListener { _, selected -> checked[i] = selected }
             })
         }
+        val delete = com.google.android.material.button.MaterialButton(activity).apply {
+            text = "Borrar objetivo"
+            isAllCaps = false
+            isEnabled = settings != null
+        }
+        root.addView(delete)
         val dialog = MaterialAlertDialogBuilder(activity).setTitle("Objetivos y simulador")
             .setView(ScrollView(activity).apply { addView(root) })
             .setNegativeButton("Cancelar", null).setPositiveButton("Calcular", null)
-            .setNeutralButton("Borrar objetivo") { _, _ ->
+            .create()
+        delete.setOnClickListener {
+            MaterialAlertDialogBuilder(activity).setTitle("Borrar objetivo")
+                .setMessage("Se eliminará el objetivo, no tu historial de lectura.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Borrar") { _, _ ->
+                    dialog.dismiss()
                 activity.lifecycleScope.launch {
                     try {
                         withContext(Dispatchers.IO) {
@@ -94,7 +106,9 @@ internal object ReadingPlannerDialog {
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { Toast.makeText(activity, "El objetivo cambió; vuelve a abrirlo.", Toast.LENGTH_LONG).show() }
                 }
-            }.create()
+
+                }.show()
+        }
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val goal = runCatching {

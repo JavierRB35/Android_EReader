@@ -36,7 +36,10 @@ data class BookEntity(
     val favorite: Boolean = false,         // v2: estante "Favoritos", ortogonal al estado de lectura
     val progress: Float = 0f,              // 0..1; refinado con localizadores estables en el Incremento 2
     // Zero denotes a legacy/unversioned state, never a newer explicit decision.
-    @ColumnInfo(defaultValue = "0") val readingStatusUpdatedAt: Long = 0L
+    @ColumnInfo(defaultValue = "0") val readingStatusUpdatedAt: Long = 0L,
+    val originalPublicationYear: Int? = null,
+    val publicationYear: Int? = null,
+    @ColumnInfo(defaultValue = "0") val publicationYearChecked: Boolean = false
 )
 
 @Entity(tableName = "categories")

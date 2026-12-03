@@ -129,8 +129,13 @@ class BookAdapter(
         holder.title.text = book.title
         holder.authors.text = book.authors ?: ""
         val variants = variants(book)
-        val formats = variants.joinToString(" / ") { it.format.name }
-        holder.format.text = (if (book.favorite) "$formats  ★" else formats) +
+        // Prefer a sourced original publication year, never a file/creation date.
+        val year = book.originalPublicationYear
+            ?: variants.firstNotNullOfOrNull { it.originalPublicationYear }
+            ?: book.publicationYear
+            ?: variants.firstNotNullOfOrNull { it.publicationYear }
+        val yearLabel = year?.toString() ?: context.getString(R.string.library_card_unknown_year)
+        holder.format.text = (if (book.favorite) "$yearLabel  ★" else yearLabel) +
             if (variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) })
                 " · " + context.getString(R.string.central_not_downloaded) else ""
         val percent = (book.progress.coerceIn(0f, 1f) * 100).roundToInt()

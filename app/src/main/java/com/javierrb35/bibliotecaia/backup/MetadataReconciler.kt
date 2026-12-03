@@ -43,8 +43,13 @@ internal object BookMetadataPlaceholders {
 }
 
 /** Campos concretos que una copia o sincronización puede reparar de una ficha existente. */
-internal data class MetadataRepairPlan(val title: String? = null, val authors: String? = null) {
-    val hasChanges: Boolean get() = title != null || authors != null
+internal data class MetadataRepairPlan(
+    val title: String? = null, val authors: String? = null,
+    val originalPublicationYear: Int? = null, val publicationYear: Int? = null,
+    val publicationYearChecked: Boolean = false,
+) {
+    val hasChanges: Boolean get() = title != null || authors != null ||
+        originalPublicationYear != null || publicationYear != null || publicationYearChecked
 }
 
 internal object MetadataReconciler {
@@ -67,12 +72,18 @@ internal object MetadataReconciler {
             !BookMetadataPlaceholders.isPlaceholderAuthors(it) && it != existing.authors &&
                 BookMetadataPlaceholders.isPlaceholderAuthors(existing.authors)
         }
-        return MetadataRepairPlan(title, authors)
+        return MetadataRepairPlan(title, authors,
+            incoming.originalPublicationYear?.takeIf { existing.originalPublicationYear == null },
+            incoming.publicationYear?.takeIf { existing.publicationYear == null },
+            incoming.publicationYearChecked && !existing.publicationYearChecked)
     }
 
     fun apply(existing: BookEntity, plan: MetadataRepairPlan): BookEntity = existing.copy(
         title = plan.title ?: existing.title,
         authors = plan.authors ?: existing.authors,
+        originalPublicationYear = plan.originalPublicationYear ?: existing.originalPublicationYear,
+        publicationYear = plan.publicationYear ?: existing.publicationYear,
+        publicationYearChecked = plan.publicationYearChecked || existing.publicationYearChecked,
     )
 
     /**

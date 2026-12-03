@@ -11,7 +11,9 @@ import org.w3c.dom.Element
 /** Metadatos mínimos extraídos en la importación inicial. */
 data class ExtractedMetadata(
     val title: String?,
-    val authors: String?
+    val authors: String?,
+    val originalPublicationYear: Int? = null,
+    val publicationYear: Int? = null
 )
 
 /**
@@ -24,6 +26,8 @@ data class RichMetadata(
     val authors: List<String>,
     val tags: List<String>,
     val description: String?,
+    val originalPublicationYear: Int? = null,
+    val publicationYear: Int? = null,
 ) {
     val authorsJoined: String? get() = authors.takeIf { it.isNotEmpty() }?.joinToString(", ")
 }
@@ -50,7 +54,7 @@ object EpubMetadataParser {
 
     fun parse(openStream: () -> InputStream): ExtractedMetadata? =
         parseRich(openStream)?.let {
-            ExtractedMetadata(it.title, it.authorsJoined)
+            ExtractedMetadata(it.title, it.authorsJoined, it.originalPublicationYear, it.publicationYear)
         }
 
     /** Misma traversal segura que parse(), ampliado con etiquetas y argumento (#155). */
@@ -91,6 +95,7 @@ object EpubMetadataParser {
                                 val nodes = doc.getElementsByTagName("*")
                                 var title: String? = null
                                 var description: String? = null
+                                val years = EpubPublicationYears.read(doc)
                                 for (i in 0 until nodes.length) {
                                     val el = nodes.item(i) as Element
                                     if (!isDublinCore(el)) continue
@@ -102,7 +107,7 @@ object EpubMetadataParser {
                                         "description" -> if (description == null) description = text
                                     }
                                 }
-                                return RichMetadata(title, authors, tags, description)
+                                return RichMetadata(title, authors, tags, description, years.original, years.edition)
                             }
                             e = zip2.nextEntry
                         }

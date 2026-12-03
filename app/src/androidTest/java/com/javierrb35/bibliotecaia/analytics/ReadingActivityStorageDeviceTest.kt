@@ -56,7 +56,7 @@ class ReadingActivityStorageDeviceTest {
                 sql.version = 7
             }
             fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
+                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
             open().withClosed { db ->
                 assertEquals("Libro de prueba", db.bookDao().findById("book-local-id")?.title)
                 db.openHelper.readableDatabase.query("SELECT locator FROM reading_positions WHERE bookId='book-local-id'").use {
@@ -73,7 +73,7 @@ class ReadingActivityStorageDeviceTest {
             }
             open().withClosed { db ->
                 assertEquals(listOf(event()), db.readingActivityDao().forBook(hash))
-                assertEquals(9, db.openHelper.readableDatabase.version)
+                assertEquals(10, db.openHelper.readableDatabase.version)
                 assertTrue(db.readingAnalyticsEditDao().all().isEmpty())
             }
         } finally {
@@ -81,7 +81,7 @@ class ReadingActivityStorageDeviceTest {
         }
     }
 
-    @Test fun v8ToV9PreservesPublishedReadingStatusAndNewEvidenceAcrossReopen() = runBlocking {
+    @Test fun v8ToV10PreservesPublishedReadingStatusAndNewEvidenceAcrossReopen() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
         val name = "analytics-v9-${UUID.randomUUID()}.db"
@@ -110,7 +110,7 @@ class ReadingActivityStorageDeviceTest {
                 sql.version = 8
             }
             fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_8_9).build()
+                .addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
             val observed = event("observed", 2000, 3000).copy(advance =
                 com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 100, 200).encode())
             open().withClosed { db ->
@@ -126,13 +126,87 @@ class ReadingActivityStorageDeviceTest {
                 db.readingActivityDao().record(listOf(event("legacy"), observed))
             }
             open().withClosed { db ->
-                assertEquals(9, db.openHelper.readableDatabase.version)
+                assertEquals(10, db.openHelper.readableDatabase.version)
                 assertEquals(event("legacy"), db.readingActivityDao().find("legacy"))
                 assertNull(db.readingActivityDao().find("legacy")?.advance)
                 assertEquals(1234L, db.bookDao().findById("published-book")?.readingStatusUpdatedAt)
                 assertEquals(observed, db.readingActivityDao().find("observed"))
             }
         } finally { app.deleteDatabase(name) }
+    }
+
+
+    @Test fun bothV9SchemasUpgradeToV10WithoutLosingYearsOrAnalytics() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        for (preview in listOf(false, true)) {
+            val name = "analytics-v9-union-${UUID.randomUUID()}.db"
+            val file = app.getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            val asset = if (preview) "analytics-preview-v9.json"
+                else "com.javierrb35.bibliotecaia.data.AppDatabase/9.json"
+            val schema = instrumentation.context.assets.open(asset).bufferedReader()
+                .use { JSONObject(it.readText()).getJSONObject("database") }
+            try {
+                SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+                    val entities = schema.getJSONArray("entities")
+                    for (i in 0 until entities.length()) {
+                        val entity = entities.getJSONObject(i)
+                        val table = entity.getString("tableName")
+                        sql.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                        val indices = entity.getJSONArray("indices")
+                        for (j in 0 until indices.length())
+                            sql.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+                    }
+                    val setup = schema.getJSONArray("setupQueries")
+                    for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
+                    sql.execSQL("INSERT INTO books (id,title,format,fileName,localPath,contentHash,sizeBytes,addedAt,readingStatus,favorite,progress,readingStatusUpdatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        arrayOf<Any>("fixture", "Libro", "EPUB", "book.epub", "", hash, 1, 1, "FINISHED", 1, 0.75, 1234L))
+                    sql.execSQL("INSERT INTO reading_positions (bookId,locator,progress,updatedAt) VALUES (?,?,?,?)",
+                        arrayOf<Any>("fixture", "locator-v9", 0.75, 123L))
+                    if (preview) {
+                        sql.execSQL("INSERT INTO reading_activity (id,sessionId,bookHash,deviceKey,startMs,endMs,zoneId,modality) VALUES (?,?,?,?,?,?,?,?)",
+                            arrayOf<Any>("event-1", "session-1", hash, "device-1", 1000L, 2000L, "Europe/Madrid", "VISUAL_ESTIMATED"))
+                        val goal = com.javierrb35.bibliotecaia.data.ReadingGoalSettings(180, java.time.LocalDate.of(2026, 12, 1),
+                            java.time.LocalDate.of(2026, 12, 31), 75, emptySet())
+                        sql.execSQL("INSERT INTO reading_analytics_edits (id,kind,payload,revision,writer) VALUES (?,?,?,?,?)",
+                            arrayOf<Any>("goal", "GOAL", goal.encode(), 1L, "preview"))
+                    } else {
+                        sql.execSQL("UPDATE books SET originalPublicationYear=1813, publicationYear=2020, publicationYearChecked=1 WHERE id='fixture'")
+                    }
+                    sql.version = 9
+                }
+                fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
+                    .addMigrations(AppDatabase.MIGRATION_9_10).build()
+                repeat(2) {
+                    open().withClosed { db ->
+                        assertEquals(10, db.openHelper.readableDatabase.version)
+                        val book = requireNotNull(db.bookDao().findById("fixture"))
+                        assertEquals("FINISHED", book.readingStatus.name)
+                        assertTrue(book.favorite)
+                        assertEquals(1234L, book.readingStatusUpdatedAt)
+                        assertEquals(0.75f, book.progress, 0.001f)
+                        db.openHelper.readableDatabase.query("SELECT locator FROM reading_positions WHERE bookId='fixture'").use {
+                            assertTrue(it.moveToFirst())
+                            assertEquals("locator-v9", it.getString(0))
+                        }
+                        if (preview) {
+                            assertNull(book.originalPublicationYear)
+                            assertNull(book.publicationYear)
+                            assertFalse(book.publicationYearChecked)
+                            assertEquals(event(), db.readingActivityDao().find("event-1"))
+                            assertEquals("preview", db.readingAnalyticsEditDao().find("goal")?.writer)
+                        } else {
+                            assertEquals(1813, book.originalPublicationYear)
+                            assertEquals(2020, book.publicationYear)
+                            assertTrue(book.publicationYearChecked)
+                            assertTrue(db.readingActivityDao().all().isEmpty())
+                            assertTrue(db.readingAnalyticsEditDao().all().isEmpty())
+                        }
+                    }
+                }
+            } finally { app.deleteDatabase(name) }
+        }
     }
 
     @Test fun traversalCoverageUnionsConcurrentDevicesAndOnlyCountsDisjointRepetition() = runBlocking {
@@ -382,7 +456,7 @@ class ReadingActivityStorageDeviceTest {
             db.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE", profile.copy(deleted = true).encode(), "writer", edit)
             assertFalse(ReadingDimensions(language = "Español").matches(db.bookDao().searchDocuments().first().single()))
             assertEquals(book, db.bookDao().findById(book.id))
-            assertEquals(9, db.openHelper.readableDatabase.version)
+            assertEquals(10, db.openHelper.readableDatabase.version)
         }
     }
 
@@ -428,7 +502,7 @@ class ReadingActivityStorageDeviceTest {
                 .take(250).map { it.id }, candidates.map { it.first.id })
             assertEquals(beforeFiles, app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("reading-query-") }.map { it.name }.toSet())
             assertEquals(rows.first(), db.readingActivityDao().find(rows.first().id))
-            assertEquals(9, db.openHelper.readableDatabase.version)
+            assertEquals(10, db.openHelper.readableDatabase.version)
         }
     }
 

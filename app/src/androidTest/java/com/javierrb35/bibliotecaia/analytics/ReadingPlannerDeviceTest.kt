@@ -43,7 +43,8 @@ class ReadingPlannerDeviceTest {
         // earlier activity must not influence the scenario or backtest.
         val events = confirmed.mapIndexed { i, day -> event("week-$i", day, (100 - i * 20).toLong()) } +
             listOf(event("unconfirmed", monday.minusWeeks(6), 500), event("today", today, 30))
-        fun tap(label: String) = onView(withText(label)).inRoot(isDialog()).perform(click())
+        fun tap(label: String) = onView(withText(label)).inRoot(isDialog())
+            .check(matches(isCompletelyDisplayed())).perform(click())
         fun await(label: String) {
             for (attempt in 0 until 100) {
                 if (runCatching { onView(withText(label)).inRoot(isDialog()).check(matches(isDisplayed())) }.isSuccess) return
@@ -109,7 +110,9 @@ class ReadingPlannerDeviceTest {
                 tap("Cancelar")
                 assertEquals(saved, record())
                 open()
-                tap("Borrar objetivo")
+                onView(withText("Borrar objetivo")).inRoot(isDialog()).perform(scrollTo())
+                    .check(matches(isCompletelyDisplayed())).perform(click())
+                tap("Borrar")
                 repeat(100) {
                     if (settings().deleted) return@repeat
                     android.os.SystemClock.sleep(50)

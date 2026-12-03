@@ -38,12 +38,16 @@ python3 - "$out" <<'PY'
 import hashlib, pathlib, struct, sys
 root = pathlib.Path(sys.argv[1])
 digests = {}
+sizes = set()
 for name in ("filters", "chart", "table"):
     data = (root / (name + ".png")).read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n", name
     width, height = struct.unpack(">II", data[16:24])
-    assert width >= 1200 and height >= 1920, (name, width, height)
+    # PixelCopy captures the real Activity window, excluding system bars if inset.
+    assert width == 1200 and 1680 <= height <= 1920, (name, width, height)
+    sizes.add((width, height))
     digests[name] = hashlib.sha256(data).hexdigest()
     print(f"{name}: {width}x{height}, {len(data)} bytes, SHA256 {digests[name]}")
+assert len(sizes) == 1, "Inconsistent Activity window sizes"
 assert len(set(digests.values())) == 3, "Duplicate tablet screenshots are not visual evidence"
 PY

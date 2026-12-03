@@ -1,0 +1,2 @@
+- La catalogación automática continúa con los siguientes libros aunque alguno quede pendiente y no confunde etiquetas con una clasificación completa.
+- Las tarjetas muestran el año de publicación original si consta en los metadatos; en su defecto, el año de la edición EPUB. Si no consta, se muestra «Año desconocido».

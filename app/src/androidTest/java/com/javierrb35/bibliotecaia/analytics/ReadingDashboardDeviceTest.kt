@@ -196,7 +196,7 @@ class ReadingDashboardDeviceTest {
                     val childLocation = IntArray(2); val scrollLocation = IntArray(2)
                     view.getLocationOnScreen(childLocation); scroll.getLocationOnScreen(scrollLocation)
                     scroll.scrollTo(0, (scroll.scrollY + childLocation[1] - scrollLocation[1] -
-                        scroll.height / 2 + view.height / 2).coerceAtLeast(0))
+                        (scroll.height / 4) + view.height / 2).coerceAtLeast(0))
                 }
                 onView(target).check(matches(isCompletelyDisplayed()))
             }
@@ -209,12 +209,27 @@ class ReadingDashboardDeviceTest {
             org.junit.Assert.assertTrue("Timed out waiting for tablet frame", frame.await(5, java.util.concurrent.TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
             if (target != null) onView(target).check(matches(isCompletelyDisplayed()))
-            val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+            var image: android.graphics.Bitmap? = null
+            val copied = java.util.concurrent.CountDownLatch(1)
+            var copyResult = -1
+            scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                val bitmap = android.graphics.Bitmap.createBitmap(decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888)
+                image = bitmap
+                android.view.PixelCopy.request(activity.window, bitmap, { result ->
+                    copyResult = result
+                    copied.countDown()
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }
+            org.junit.Assert.assertTrue("Window capture timeout", copied.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            org.junit.Assert.assertEquals(android.view.PixelCopy.SUCCESS, copyResult)
+            val captured = requireNotNull(image)
+            android.util.Log.i("ReadingDashboardQA", "Window capture $label: ${captured.width}x${captured.height}")
             try {
                 java.io.File(context.filesDir, "qa-dashboard-$label.png").outputStream().use { out ->
-                    org.junit.Assert.assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+                    org.junit.Assert.assertTrue(captured.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
                 }
-            } finally { image.recycle() }
+            } finally { captured.recycle() }
         }
         fun verifyTabletControls(scenario: ActivityScenario<ReadingDashboardActivity>) {
             if (!tablet) return

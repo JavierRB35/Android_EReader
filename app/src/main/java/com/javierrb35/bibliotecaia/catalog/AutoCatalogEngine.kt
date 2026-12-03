@@ -30,6 +30,16 @@ import java.util.UUID
  */
 internal class AutoCatalogEngine(private val db: AppDatabase) {
 
+    /** Old versions could mark a book classified on tags alone. Repair those
+     * incomplete markers, without reopening manually reviewed books. */
+    suspend fun alreadyClassified(bookId: String): Boolean {
+        val row = db.classificationDao().byBook(bookId) ?: return false
+        if (row.status == BookClassificationEntity.STATUS_REVIEW) return true
+        return row.status == BookClassificationEntity.STATUS_CLASSIFIED &&
+            db.refsDao().categoryIdsForBook(bookId).isNotEmpty() &&
+            db.refsDao().tagIdsForBook(bookId).isNotEmpty()
+    }
+
     /** Resultado del procesamiento de una ficha individual. */
     enum class Outcome { PROCESSED, SKIPPED, FAILED }
 
@@ -46,10 +56,7 @@ internal class AutoCatalogEngine(private val db: AppDatabase) {
         explicit: Boolean = false,
     ): Outcome {
         val current = db.bookDao().findByHash(book.contentHash) ?: return Outcome.SKIPPED
-        val classification = db.classificationDao().byBook(current.id)
-        if (!explicit && classification != null &&
-            classification.status != BookClassificationEntity.STATUS_PENDING
-        ) return Outcome.SKIPPED
+        if (!explicit && alreadyClassified(current.id)) return Outcome.SKIPPED
 
         val synopsis = db.synopsisDao().byBook(current.id)?.takeIf { it.text.isNotBlank() }
         val hasCategories = db.refsDao().categoryIdsForBook(current.id).isNotEmpty()
@@ -163,8 +170,6 @@ internal class AutoCatalogEngine(private val db: AppDatabase) {
         db.withTransaction {
             requireNotNull(db.bookDao().findById(current.id)) { "El libro ya no existe." }
             var explicitCategoryAssigned = false
-            var assigned = db.refsDao().categoryIdsForBook(current.id).isNotEmpty() ||
-                db.refsDao().tagIdsForBook(current.id).isNotEmpty()
             // El argumento IA solo se guarda si sigue sin existir (contrato #142).
             if (generateSynopsis && parsed.synopsis != null &&
                 db.synopsisDao().byBook(current.id) == null) {
@@ -178,14 +183,15 @@ internal class AutoCatalogEngine(private val db: AppDatabase) {
             if ((explicit && !parsed.review) || (!explicit && db.refsDao().categoryIdsForBook(current.id).isEmpty())) {
                 val categoriesAssigned = assignCategories(current.id, parsed.categories, allowNew = !parsed.review)
                 explicitCategoryAssigned = categoriesAssigned
-                assigned = categoriesAssigned || assigned
             }
             if ((!explicit || !parsed.review) && db.refsDao().tagIdsForBook(current.id).isEmpty()) {
-                assigned = assignTags(current.id, parsed.tags) || assigned
+                assignTags(current.id, parsed.tags)
             }
             val status = when {
                 parsed.review -> BookClassificationEntity.STATUS_REVIEW
-                (if (explicit) explicitCategoryAssigned else assigned) -> BookClassificationEntity.STATUS_CLASSIFIED
+                (if (explicit) explicitCategoryAssigned else
+                    db.refsDao().categoryIdsForBook(current.id).isNotEmpty() &&
+                    db.refsDao().tagIdsForBook(current.id).isNotEmpty()) -> BookClassificationEntity.STATUS_CLASSIFIED
                 else -> BookClassificationEntity.STATUS_PENDING
             }
             db.classificationDao().save(BookClassificationEntity(
