@@ -320,3 +320,6 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - #172 C08 CERRADO cb0a84df: 179/179, 113/113 y 7/7, histórico 1965 y cinco estados/diario acreditados. C09 nuevas pruebas UI de edición bibliográfica y relaciones de obras/anotaciones con entradas compartidas Conocimiento-dashboard, pendiente CI.
 
 - #172 C09 cerrado en dc981cc2 (181/181, 114/114, tablet 1/1, 7/7); nuevo recorrido C10 con objetivo opcional, semanas confirmadas, escenarios y persistencia/borrado A/B pendiente de CI.
+
+## #172 — C10 corrección de diálogo (03/12/2026)
+- HEAD 5efd1ba7: 6/7 workflows correctos; regresión 47128667934, XML 15734484119, ReadingPlannerDeviceTest línea 77: Espresso PerformException, botón Cancelar visible pero menos del 90% de su área. Corrección de producción: foco inicial en contenedor, teclado inicialmente oculto y ajuste resize; no se relajan aserciones. Hipótesis de recorte por teclado pendiente de confirmar en CI. C10 abierto, 9/12 (75%). INICIO #7385845831. Sin publicación parcial.

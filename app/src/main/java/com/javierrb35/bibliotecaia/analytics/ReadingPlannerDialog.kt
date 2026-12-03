@@ -44,6 +44,8 @@ internal object ReadingPlannerDialog {
         val today = LocalDate.now(zone)
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+            descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
             val pad = (20 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad / 2, pad, pad)
         }
@@ -159,6 +161,9 @@ internal object ReadingPlannerDialog {
                 }
             }
         }
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.show()
+        root.requestFocus()
     }
 }
