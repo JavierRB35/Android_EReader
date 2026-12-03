@@ -122,6 +122,26 @@ internal object AutoCatalogQueue {
             }
         }
 
+    // Persist the IDs visited by this specific request, including pending and failed
+    // attempts. A later explicit request may retry them; a WorkManager continuation
+    // must advance past them even if the engine did not mark them CLASSIFIED.
+    private fun checkpoint(context: Context) =
+        context.getSharedPreferences("auto_catalog_checkpoints", Context.MODE_PRIVATE)
+
+    internal fun visited(context: Context, id: UUID): Set<String> =
+        checkpoint(context).getStringSet(id.toString(), emptySet()).orEmpty().toSet()
+
+    internal fun markVisited(context: Context, id: UUID, bookId: String) {
+        val next = visited(context, id) + bookId
+        check(checkpoint(context).edit().putStringSet(id.toString(), next).commit()) {
+            "No se pudo guardar el avance de catalogación."
+        }
+    }
+
+    internal fun clearVisited(context: Context, id: UUID) {
+        checkpoint(context).edit().remove(id.toString()).apply()
+    }
+
     fun order(info: androidx.work.WorkInfo): Long =
         info.tags.firstOrNull { it.startsWith(ORDER) }?.removePrefix(ORDER)?.toLongOrNull() ?: 0L
 
@@ -168,6 +188,7 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
                 "summary" to "El libro ya no está disponible.", "classification_result" to "FAILED"))
         }
         val total = books.size
+        val visited = AutoCatalogQueue.visited(app, id).toMutableSet()
         var processed = 0
         var skipped = 0
         var failures = emptyList<String>()
@@ -188,18 +209,19 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
         suspend fun runBatch(originalFor: suspend (BookEntity, File) -> File?): Batch {
             val engine = AutoCatalogEngine(db)
             var done = 0
+            var attempted = 0
             var skip = 0
             val failed = mutableListOf<String>()
             val deadline = android.os.SystemClock.elapsedRealtime() + DEADLINE_MS
             for (book in books) {
                 coroutineContext.ensureActive()
                 if (stoppedNow()) return Batch(done, skip, failed, true, true)
-                if (android.os.SystemClock.elapsedRealtime() >= deadline || done >= BATCH_LIMIT) {
+                if (book.id in visited) continue
+                if (android.os.SystemClock.elapsedRealtime() >= deadline || attempted >= BATCH_LIMIT) {
                     return Batch(done, skip, failed, false, true)
                 }
                 // Las fichas ya clasificadas no se reprocesan (idempotencia).
-                val row = db.classificationDao().byBook(book.id)
-                if (!request.explicit && row != null && row.status != BookClassificationEntity.STATUS_PENDING) {
+                if (!request.explicit && engine.alreadyClassified(book.id)) {
                     skip++
                     continue
                 }
@@ -208,8 +230,9 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
                     continue
                 }
                 setProgress(workDataOf(
-                    "done" to done, "total" to books.size,
+                    "done" to visited.size, "total" to books.size,
                     "phase" to book.title.take(180).ifBlank { book.fileName }))
+                attempted++
                 var temp: File? = null
                 try {
                     val hasSynopsis = request.explicit && db.synopsisDao().byBook(book.id)?.text?.isNotBlank() == true
@@ -245,6 +268,8 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
                 } finally {
                     temp?.delete()
                 }
+                AutoCatalogQueue.markVisited(app, id, book.id)
+                visited.add(book.id)
             }
             return Batch(done, skip, failed, false, false)
         }
@@ -271,20 +296,21 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
         // un proveedor o el almacén quedaran bloqueados indefinidamente.
         if (remaining && !stopped && runAttemptCount < 60) {
             // Reanudación automática del resto del lote.
-            setProgress(workDataOf("done" to processed, "phase" to "reanudando…"))
+            setProgress(workDataOf("done" to visited.size, "total" to total, "phase" to "reanudando…"))
             return@withContext Result.retry()
         }
 
         val review = rowsIn(db, books, BookClassificationEntity.STATUS_REVIEW)
-        val pending = rowsIn(db, books, BookClassificationEntity.STATUS_PENDING)
+        val classified = rowsIn(db, books, BookClassificationEntity.STATUS_CLASSIFIED)
+        val pending = (total - classified - review).coerceAtLeast(0)
         val summary = buildString {
-            append(processed).append(" de ").append(total).append(" libros catalogados")
-            append(skipped.takeIf { it > 0 }?.let { "; $it ya lo estaban" } ?: "")
+            append(classified).append(" de ").append(total).append(" libros clasificados")
+            if (remaining && !stopped) append("; límite de ejecución alcanzado")
             append('.')
             if (stopped) append(" Detenida: vuelve a lanzar la catalogación para reanudar.")
             if (review > 0) append(" ").append(review).append(" pendientes de revisión.")
             if (pending > 0) append(" ").append(pending)
-                .append(" sin información suficiente (sin argumento ni materias).")
+                .append(" pendientes de catalogar (datos insuficientes, IA no disponible o fallo recuperable).")
             if (aiDisabled) append(" IA no disponible; comprueba las claves en Ajustes.")
             failures.take(5).forEach { append("\n").append(it.take(180)) }
         }
@@ -292,7 +318,8 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
             if (stopped || failures.isNotEmpty() || aiDisabled || processed == 0) "FAILED"
             else books.singleOrNull()?.let { db.classificationDao().byBook(it.id)?.status } ?: "FAILED"
         } else ""
-        Result.success(workDataOf("summary" to summary.take(1800), "done" to processed,
+        AutoCatalogQueue.clearVisited(app, id)
+        Result.success(workDataOf("summary" to summary.take(1800), "done" to classified,
             "classification_result" to explicitResult))
     }
 
