@@ -86,8 +86,11 @@ class SelectionEdgeScrollDeviceTest {
             send(MotionEvent.ACTION_DOWN, point.first, point.second)
             phase("edge-move")
             send(MotionEvent.ACTION_MOVE, point.first, edge)
+            phase("edge-injected")
             SystemClock.sleep(900)
-            scenario.onActivity {
+            // ActivityScenario.onActivity waits for global idle; edge scrolling deliberately
+            // posts recurring frames. Sample on the main thread without waiting for idle.
+            instrumentation.runOnMainSync {
                 assertTrue("Viewport must scroll on a stationary finger",
                     if (leading) scroll.scrollY < initialScroll else scroll.scrollY > initialScroll)
                 if (leading) {
@@ -98,6 +101,7 @@ class SelectionEdgeScrollDeviceTest {
                     assertTrue(text.selectionEnd > end)
                 }
             }
+            phase("edge-asserted")
             phase("center-move")
             send(MotionEvent.ACTION_MOVE, point.first, center)
             SystemClock.sleep(200)
