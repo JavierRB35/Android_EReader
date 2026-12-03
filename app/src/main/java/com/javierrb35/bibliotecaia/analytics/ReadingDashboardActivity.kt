@@ -378,9 +378,10 @@ class ReadingDashboardActivity : AppCompatActivity() {
         results.addView(text("${date(w.from)} – ${date(w.until.minusDays(1))}", 16, true))
         if (dimensions.active) results.addView(text(dimensions.labels().joinToString(" · "), 14))
         val f = result.current
-        results.addView(button("Objetivos y simulador") { ReadingPlannerDialog.show(this, db) })
-        results.addView(button("Patrones y continuidad") { showPatterns(result) })
-        results.addView(button("Diagnóstico de indicadores") {
+        val tools = mutableListOf<MaterialButton>()
+        tools.add(button("Objetivos y simulador") { ReadingPlannerDialog.show(this, db) })
+        tools.add(button("Patrones y continuidad") { showPatterns(result) })
+        tools.add(button("Diagnóstico de indicadores") {
             val metrics = ReadingDiagnostics.metrics(result.current, result.insights)
             showTextDialog("Diagnóstico de indicadores", metrics.joinToString("\n\n") { metric ->
                 val value = metric.value?.let {
@@ -389,25 +390,40 @@ class ReadingDashboardActivity : AppCompatActivity() {
                 "${metric.label}: $value\n${metric.note}"
             })
         })
-        results.addView(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
-        results.addView(button("Cartografía intelectual") { showMap(result.insights) })
-        results.addView(button("Diario de actividad") { showDiary(result.insights.diary) })
-        results.addView(button("Corregir actividad") { ReadingCorrectionDialog.show(this, db, result.scope, books) { reload() } })
-        results.addView(button("Histórico no medido") { HistoricalReadingDialog.show(this, db, books, result.scope) })
-        results.addView(button("Registrar lectura voluntaria") { ManualReadingDialog.show(this, db, books) { reload() } })
-        results.addView(button("Escribir reflexión") {
+        tools.add(button("Cartera bibliográfica") { showPortfolio(result.insights.portfolio) })
+        tools.add(button("Cartografía intelectual") { showMap(result.insights) })
+        tools.add(button("Diario de actividad") { showDiary(result.insights.diary) })
+        tools.add(button("Corregir actividad") { ReadingCorrectionDialog.show(this, db, result.scope, books) { reload() } })
+        tools.add(button("Histórico no medido") { HistoricalReadingDialog.show(this, db, books, result.scope) })
+        tools.add(button("Registrar lectura voluntaria") { ManualReadingDialog.show(this, db, books) { reload() } })
+        tools.add(button("Escribir reflexión") {
             lifecycleScope.launch {
                 val selected = book?.let { hash -> withContext(Dispatchers.IO) { db.bookDao().findByHash(hash) } }
                 // A reflection is dated at creation; it never asserts historical reading time.
                 com.javierrb35.bibliotecaia.ui.AnnotationEditor.show(this@ReadingDashboardActivity, selected?.id, null, "", "NOTE")
             }
         })
-        results.addView(button("Analista IA") { askAnalyst(result) })
-        results.addView(button("Informes") { chooseReport(result) })
-        results.addView(button("Informes periódicos") { choosePeriodicReport(result.scope) })
-        results.addView(button("Actualizar datos") { reload() })
+        tools.add(button("Analista IA") { askAnalyst(result) })
+        tools.add(button("Informes") { chooseReport(result) })
+        tools.add(button("Informes periódicos") { choosePeriodicReport(result.scope) })
+        tools.add(button("Actualizar datos") { reload() })
+        fun addTools() {
+            results.addView(text("Herramientas de análisis", 18, true))
+            val columns = ReadingDashboardView.controlColumns(resources.configuration.screenWidthDp)
+            if (columns == 1) tools.forEach { results.addView(it) }
+            else tools.chunked(columns).forEach { group ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                group.forEachIndexed { index, control ->
+                    row.addView(control, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        if (index > 0) marginStart = dp(8)
+                    })
+                }
+                results.addView(row)
+            }
+        }
         if (!f.observed) {
             results.addView(text("Sin actividad registrada para estos filtros. No equivale a no haber leído.", 16))
+            addTools()
             return
         }
         results.addView(text(duration(f.totalMs), 30, true))
@@ -419,6 +435,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
             results.addView(text(if (!prior.observed) "Período anterior equivalente: sin datos registrados."
                 else "Período anterior equivalente: ${duration(prior.totalMs)}. Comparación solo de registros disponibles.", 14))
         }
+        addTools()
         results.addView(text("Actividad por período", 20, true))
         results.addView(button(if (chartMode) "Ver como tabla" else "Ver como gráfico") {
             chartMode = !chartMode; prefs.edit().putString("chart", chartMode.toString()).apply(); show(result)

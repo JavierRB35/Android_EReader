@@ -177,9 +177,38 @@ class ReadingDashboardDeviceTest {
         val savedName = "C07-" + token.take(8)
         val tablet = androidx.test.platform.app.InstrumentationRegistry.getArguments()
             .getString("dashboardTablet") == "true"
-        fun captureTablet(label: String) {
+        fun captureTablet(label: String, scenario: ActivityScenario<ReadingDashboardActivity>, target: org.hamcrest.Matcher<android.view.View>? = null) {
             if (!tablet) return
+            if (target != null) {
+                scenario.onActivity { activity ->
+                    fun find(view: android.view.View): android.view.View? {
+                        if (target.matches(view)) return view
+                        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) {
+                            find(view.getChildAt(i))?.let { return it }
+                        }
+                        return null
+                    }
+                    val view = requireNotNull(find(activity.window.decorView))
+                    var parent = view.parent
+                    while (parent != null && parent !is android.widget.ScrollView) parent = parent.parent
+                    val scroll = requireNotNull(parent as? android.widget.ScrollView)
+                    org.junit.Assert.assertTrue("Capture target must be measured", view.width > 0 && view.height > 0)
+                    val childLocation = IntArray(2); val scrollLocation = IntArray(2)
+                    view.getLocationOnScreen(childLocation); scroll.getLocationOnScreen(scrollLocation)
+                    scroll.scrollTo(0, (scroll.scrollY + childLocation[1] - scrollLocation[1] -
+                        scroll.height / 2 + view.height / 2).coerceAtLeast(0))
+                }
+                onView(target).check(matches(isCompletelyDisplayed()))
+            }
+            // Wait for two frame callbacks so a screenshot cannot reuse the previous scroll frame.
+            val frame = java.util.concurrent.CountDownLatch(1)
+            scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                decor.postOnAnimation { decor.postOnAnimation { frame.countDown() } }
+            }
+            org.junit.Assert.assertTrue("Timed out waiting for tablet frame", frame.await(5, java.util.concurrent.TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
+            if (target != null) onView(target).check(matches(isCompletelyDisplayed()))
             val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
             try {
                 java.io.File(context.filesDir, "qa-dashboard-$label.png").outputStream().use { out ->
@@ -252,20 +281,18 @@ class ReadingDashboardDeviceTest {
                 awaitText(scenario, "3 min 0 s")
                 awaitText(scenario, label)
                 verifyTabletControls(scenario)
-                captureTablet("filters")
+                captureTablet("filters", scenario)
                 onView(withContentDescription(chartDescription)).check(matches(
                     isAssignableFrom(com.google.android.material.progressindicator.LinearProgressIndicator::class.java)))
                 if (tablet) {
-                    onView(withContentDescription(chartDescription)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
-                    captureTablet("chart")
+                    captureTablet("chart", scenario, withContentDescription(chartDescription))
                 }
                 tapText("Ver como tabla")
                 onView(withContentDescription(chartDescription)).check(
                     androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
                 awaitText(scenario, label)
                 if (tablet) {
-                    onView(withText(label)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
-                    captureTablet("table")
+                    captureTablet("table", scenario, withText(label))
                 }
                 // Drill into the precise date while keeping the book and modality filters.
                 onView(org.hamcrest.Matchers.allOf(withText("Ver período"),
