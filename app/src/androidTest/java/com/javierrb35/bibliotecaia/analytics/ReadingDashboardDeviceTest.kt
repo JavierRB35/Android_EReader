@@ -175,6 +175,57 @@ class ReadingDashboardDeviceTest {
         val chartDescription = "$dateLabel: 1 min 0 s"
         val bookLabel = "Obra sin ficha · " + hash.take(12) + " · 1 min 0 s"
         val savedName = "C07-" + token.take(8)
+        val tablet = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+            .getString("dashboardTablet") == "true"
+        fun captureTablet(label: String) {
+            if (!tablet) return
+            instrumentation.waitForIdleSync()
+            val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+            try {
+                java.io.File(context.filesDir, "qa-dashboard-$label.png").outputStream().use { out ->
+                    org.junit.Assert.assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+                }
+            } finally { image.recycle() }
+        }
+        fun verifyTabletControls(scenario: ActivityScenario<ReadingDashboardActivity>) {
+            if (!tablet) return
+            scenario.onActivity { activity ->
+                val width = activity.resources.configuration.screenWidthDp
+                org.junit.Assert.assertTrue("Expected tablet viewport >= 600dp, got $width", width >= 600)
+                fun find(view: android.view.View, description: String): android.view.View? {
+                    if (view.contentDescription?.toString() == description) return view
+                    if (view is android.view.ViewGroup) for (i in 0 until view.childCount) {
+                        find(view.getChildAt(i), description)?.let { return it }
+                    }
+                    return null
+                }
+                val controls = listOf("Período", "Libro", "Modalidad", "Filtros avanzados", "Horas del día", "Vistas guardadas")
+                    .map { requireNotNull(find(activity.window.decorView, it)) as android.widget.TextView }
+                val parents = controls.chunked(2).map { pair ->
+                    val left = pair[0]; val right = pair[1]
+                    org.junit.Assert.assertSame("Filter controls should share a row", left.parent, right.parent)
+                    org.junit.Assert.assertTrue(left.parent is android.widget.LinearLayout)
+                    val row = left.parent as android.widget.LinearLayout
+                    org.junit.Assert.assertEquals(android.widget.LinearLayout.HORIZONTAL, row.orientation)
+                    org.junit.Assert.assertTrue(left.width > 0 && right.width > 0)
+                    org.junit.Assert.assertTrue("Unequal filter columns", kotlin.math.abs(left.width - right.width) <= 1)
+                    val a = android.graphics.Rect(); val b = android.graphics.Rect()
+                    org.junit.Assert.assertTrue("Left control clipped or invisible", left.getGlobalVisibleRect(a))
+                    org.junit.Assert.assertTrue("Right control clipped or invisible", right.getGlobalVisibleRect(b))
+                    org.junit.Assert.assertEquals(left.width, a.width())
+                    org.junit.Assert.assertEquals(right.width, b.width())
+                    org.junit.Assert.assertTrue("Overlapping filter columns", a.right <= b.left || b.right <= a.left)
+                    pair.forEach { control ->
+                        val layout = requireNotNull(control.layout)
+                        for (line in 0 until layout.lineCount)
+                            org.junit.Assert.assertEquals("Truncated filter label", 0, layout.getEllipsisCount(line))
+                    }
+                    row
+                }
+                org.junit.Assert.assertEquals("Three distinct filter rows", 3, parents.distinct().size)
+                android.util.Log.i("ReadingDashboardQA", "Tablet widthDp=$width; three equal filter rows verified")
+            }
+        }
         fun awaitText(scenario: ActivityScenario<ReadingDashboardActivity>, expected: String) {
             fun contains(view: android.view.View): Boolean {
                 if (view is android.widget.TextView && view.text.toString() == expected) return true
@@ -200,12 +251,22 @@ class ReadingDashboardDeviceTest {
             ActivityScenario.launch<ReadingDashboardActivity>(intent).use { scenario ->
                 awaitText(scenario, "3 min 0 s")
                 awaitText(scenario, label)
+                verifyTabletControls(scenario)
+                captureTablet("filters")
                 onView(withContentDescription(chartDescription)).check(matches(
                     isAssignableFrom(com.google.android.material.progressindicator.LinearProgressIndicator::class.java)))
+                if (tablet) {
+                    onView(withContentDescription(chartDescription)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
+                    captureTablet("chart")
+                }
                 tapText("Ver como tabla")
                 onView(withContentDescription(chartDescription)).check(
                     androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
                 awaitText(scenario, label)
+                if (tablet) {
+                    onView(withText(label)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
+                    captureTablet("table")
+                }
                 // Drill into the precise date while keeping the book and modality filters.
                 onView(org.hamcrest.Matchers.allOf(withText("Ver período"),
                     withParent(hasDescendant(withText(label)))))

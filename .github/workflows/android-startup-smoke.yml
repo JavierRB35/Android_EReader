@@ -53,7 +53,7 @@ jobs:
         run: python3 tools/calibre-migrator/generate_pc_fixture.py app/src/androidTest/assets/pc-import-fixture
 
       - name: Validate startup smoke shell syntax
-        run: sh -n scripts/android-startup-smoke.sh
+        run: sh -n scripts/android-startup-smoke.sh && sh -n scripts/android-dashboard-tablet.sh
 
       - name: Run real app launch instrumentation on Android 34
         uses: reactivecircus/android-emulator-runner@v2
@@ -78,5 +78,6 @@ jobs:
           path: |
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/
+            app/build/qa-dashboard-tablet/
           if-no-files-found: warn
           retention-days: 7

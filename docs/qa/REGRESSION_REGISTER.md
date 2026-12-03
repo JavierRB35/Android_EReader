@@ -301,3 +301,5 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - C07: ReadingDashboardDeviceTest.bookShortcutDoesNotOverrideSelectionAfterRecreation, ReadingDashboardViewTest.filterColumnsAdaptToAvailableWidth, ReadingActivityStorageDeviceTest.filteredExportUsesRoomSnapshotAndPreservesOriginalBoundaries. Pendiente CI; no afirmar aceptación visual tableta sin evidencia.
 
 - #172/#182 integración: conservar guardia de importación Windows solo metadatos cuando el formato incorpora historial lector. Regresión SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges añade rechazo de eventos inyectados. CI pendiente, no acreditar hasta ejecución.
+
+- #172 C07: recorrido chartTableDrillDownAndSavedViewSurviveNewLaunch acreditado en 47053813517 (XML 110/110); modo tablet añadido al mismo recorrido con aserciones reales de layout y PNG archivadas en startup. Pendiente ejecución tablet; no reemplaza físico.
