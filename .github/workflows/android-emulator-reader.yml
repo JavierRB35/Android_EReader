@@ -7,6 +7,7 @@ on:
       - 'app/src/**'
       - 'app/build.gradle'
       - '.github/workflows/android-emulator-reader.yml'
+      - 'scripts/android-emulator-reader.sh'
   workflow_dispatch:
 
 permissions:
@@ -50,6 +51,9 @@ jobs:
       - name: Generate actual Windows importer fixture for Android
         run: python3 tools/calibre-migrator/generate_pc_fixture.py app/src/androidTest/assets/pc-import-fixture
 
+      - name: Validate regression runner syntax
+        run: sh -n scripts/android-emulator-reader.sh
+
       - name: Run instrumented Android tests in an x86_64 emulator
         # Emulator 37+ refuses -accel off unless this is explicitly enabled.
         # KVM is still preferred when the hosted runner exposes /dev/kvm.
@@ -67,7 +71,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           # The runner executes each script line separately; do not use shell continuations.
-          script: sh ./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false
+          script: sh scripts/android-emulator-reader.sh
 
       - name: Archive emulator test results
         if: always()
