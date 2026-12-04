@@ -267,7 +267,7 @@ class BackupRestoreInstrumentedTest {
                 sql.version = 7
             }
             val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
+                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
             try {
                 val rows = migrated.backupDao().booksAll().sortedBy { it.id }
                 assertEquals(listOf("PENDING","READING","FINISHED","ABANDONED"),

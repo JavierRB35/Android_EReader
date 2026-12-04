@@ -52,7 +52,8 @@ import org.json.JSONObject
 import java.io.File
 
 /** Native, network-free text view for the supported MOBI 6 subset. */
-class MobiReaderActivity : AppCompatActivity() {
+class MobiReaderActivity : AppCompatActivity(),
+    com.javierrb35.bibliotecaia.analytics.ReadingAnnotationCaptureOwner {
     companion object {
         fun start(context: Context, bookId: String, locatorJson: String? = null) {
             context.startActivity(Intent(context, MobiReaderActivity::class.java)
@@ -79,10 +80,50 @@ class MobiReaderActivity : AppCompatActivity() {
     private var loaded = false
     private val speech = ReaderSpeech()
     private lateinit var speechButton: com.google.android.material.button.MaterialButton
+    private var audioReading = false
+    private val activityCapture by lazy {
+        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this, visibleContent = {
+            if (loaded && ::content.isInitialized && fontReflowAnchor == null)
+                com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(
+                    content, "mobi", offset) else null
+        }) { activityModality() }
+    }
+
+    override fun observeReadingAnnotationEditor(dialog: androidx.appcompat.app.AlertDialog, input: android.widget.EditText) {
+        activityCapture.observeAnnotationEditor(dialog, input)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityCapture.resume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        activityCapture.stateChanged()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        activityCapture.interaction()
+    }
+
+    private fun activityModality(): String? {
+        if (!loaded || !::content.isInitialized || !content.isShown ||
+            content.layout == null || fontReflowAnchor != null || selectionActive) return null
+        if (audioReading) return "LISTENING"
+        return if (!speech.active()) "VISUAL_ESTIMATED" else null
+    }
+
     private var automaticSpeechAdvance = false
     private val speechListener = object : ReaderSpeech.Listener {
         override fun onSpeaking(active: Boolean) {
             if (::speechButton.isInitialized) speechButton.text = if (active) "Detener" else "Escuchar"
+            activityCapture.stateChanged()
+        }
+        override fun onAudioActivity(active: Boolean) {
+            audioReading = active
+            activityCapture.stateChanged()
         }
         override fun onError(message: String) {
             Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
@@ -176,9 +217,10 @@ class MobiReaderActivity : AppCompatActivity() {
         }, object : DefinitionUi.SelectionLifecycle {
             override fun onSelectionChanged(start: Int, end: Int) {
                 selectionActive = start >= 0 && end > start
+                activityCapture.stateChanged()
                 if (selectionActive) selectedAbsoluteOffset = offset + start
             }
-            override fun onSelectionFinished() { selectionActive = false }
+            override fun onSelectionFinished() { selectionActive = false; activityCapture.stateChanged() }
         }, object : DefinitionUi.SavedMarkHandler {
             override fun hasSavedMark(start: Int, end: Int) =
                 savedMarksWithin(start, end).isNotEmpty()
@@ -211,9 +253,10 @@ class MobiReaderActivity : AppCompatActivity() {
                 if (direction < 0 && offset > 0) showChunk((offset - CHUNK).coerceAtLeast(0))
                 if (direction > 0 && endOffset < text.length) showChunk(endOffset)
             }
-        }, maySwipe = { !selectionActive })
+        }, maySwipe = { !selectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (loaded && fontReflowAnchor == null) {
+                activityCapture.movement()
                 pendingPosition?.cancel()
                 pendingPosition = lifecycleScope.launch {
                     delay(850)
@@ -244,6 +287,7 @@ class MobiReaderActivity : AppCompatActivity() {
                 }
                 if (text.isBlank()) error("No se encontró texto legible en este MOBI.")
                 title = book.title
+                activityCapture.bind(book.contentHash)
                 loaded = true
                 repository.markOpened(bookId)
                 // Opening alone must not publish a synthetic offset while a
@@ -295,6 +339,7 @@ class MobiReaderActivity : AppCompatActivity() {
 
     private fun showChunk(at: Int, recordPosition: Boolean = true) {
         if (!loaded) return
+        activityCapture.navigationBoundary()
         fontReflowAnchor = null
         if (speech.active() && !automaticSpeechAdvance) speech.stop()
         offset = at.coerceIn(0, text.lastIndex)
@@ -307,6 +352,7 @@ class MobiReaderActivity : AppCompatActivity() {
         paintMarks()
         status.text = "${title} · MOBI texto · ${(offset * 100L / text.length)} %"
         if (recordPosition) savePosition(offset)
+        content.post { activityCapture.stateChanged() }
     }
 
     private fun aiConfigured() = AiKeyStore.providers().any { AiKeyStore.getKey(this, it) != null }
@@ -396,12 +442,14 @@ class MobiReaderActivity : AppCompatActivity() {
         }
     }
     override fun onPause() {
+        activityCapture.pause()
         speech.stop()
         pendingPosition?.cancel()
         if (loaded) savePosition(visibleOffset(), publishExit = true)
         super.onPause()
     }
     override fun onDestroy() {
+        activityCapture.pause()
         speech.shutdown()
         pendingPosition?.cancel()
         super.onDestroy()
@@ -448,7 +496,9 @@ class MobiReaderActivity : AppCompatActivity() {
     /** Resize the current chunk in place: annotations, speech and absolute text offsets survive. */
     private fun applyFontSizeAt(anchor: Int) {
         if (loaded && fontReflowAnchor == null) {
+            activityCapture.navigationBoundary()
             fontReflowAnchor = anchor
+            activityCapture.stateChanged()
             pendingPosition?.cancel()
             val chunkStart = offset
             scroll.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -463,6 +513,7 @@ class MobiReaderActivity : AppCompatActivity() {
                     val local = (anchor - chunkStart).coerceIn(0, content.length())
                     scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(local)) + content.totalPaddingTop)
                     fontReflowAnchor = null
+                    activityCapture.stateChanged()
                     return true
                 }
             })

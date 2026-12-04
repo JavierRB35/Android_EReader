@@ -28,7 +28,7 @@ class SharedLibraryJourneyTest {
         private val metadata get() = File(dir, "_Sincronizacion")
         override fun list() = (dir.listFiles().orEmpty().toList() +
             if (namedOriginals) metadata.listFiles().orEmpty().toList() else emptyList()).filter { it.isFile }.map {
-            SharedDocumentStore.Item(it.name, Uri.fromFile(it), it.length())
+            SharedDocumentStore.Item(it.name, Uri.fromFile(it), it.length(), modifiedAt = it.lastModified().takeIf { t -> t > 0 })
         }
         override fun open(item: SharedDocumentStore.Item): InputStream = File(item.uri.path!!).inputStream()
         override fun canDeleteOriginal(item: SharedDocumentStore.Item): Boolean =
@@ -44,13 +44,14 @@ class SharedLibraryJourneyTest {
                 file.name == item.name && SharedDocumentStore.hash(file.readBytes()) == state.hash && file.delete()
         }
         override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): SharedDocumentStore.Item {
-            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name))) metadata.apply {
+            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name))) metadata.apply {
                 check(isDirectory || mkdirs())
             } else dir
             val file = File(target, name)
             check(file.createNewFile())
             source.use { input -> file.outputStream().use { input.copyTo(it) } }
-            val item = SharedDocumentStore.Item(name, Uri.fromFile(file), file.length())
+            val item = SharedDocumentStore.Item(name, Uri.fromFile(file), file.length(),
+                modifiedAt = file.lastModified().takeIf { it > 0 })
             check(verify(item, hash, size))
             return item
         }
@@ -263,6 +264,19 @@ class SharedLibraryJourneyTest {
             val item = SharedDocumentStore.Item(handoff.name, Uri.fromFile(handoff), handoff.length())
             val content = SharedPcImports.read(store, item, stage)
             assertEquals(setOf(hash), content.missingHashes)
+            // A PC handoff must not import history through the expanded archive schema.
+            val injected = com.javierrb35.bibliotecaia.data.ReadingActivityEntity(
+                "pc-injected", "pc-session", hash, "pc", 1L, 2L, "UTC", "MANUAL")
+            val invalidHandoffs = listOf(content.copy(readingActivity = listOf(injected)),
+                content.copy(json = com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(
+                    snapshot.copy(readingActivity = listOf(injected)), "WindowsImporter-1", 2L)))
+            for (invalid in invalidHandoffs) {
+                try {
+                    SharedLibrary.migrateZipStore(store, a, "a".repeat(32), invalid, strictExternal = true)
+                    fail("A PC handoff must never inject reading activity")
+                } catch (_: IllegalArgumentException) { }
+            }
+            assertTrue(a.readingActivityDao().all().isEmpty())
             // Metadata can arrive before Drive's original: no phantom catalogue entry.
             try {
                 SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
@@ -371,6 +385,245 @@ class SharedLibraryJourneyTest {
             assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
             assertEquals(1, a.backupDao().booksAll().size)
             assertEquals(1, b.backupDao().booksAll().size)
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "history-sync-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val hash = "c".repeat(64)
+        val first = ReadingActivityEntity("event-a", "session-a", hash, "a", 1000, 3000,
+            "Europe/Madrid", "VISUAL_ESTIMATED", com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 100, 200).encode())
+        val second = ReadingActivityEntity("event-b", "session-b", hash, "b", 2000, 4000,
+            "Europe/Madrid", "VISUAL_ESTIMATED")
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            // Both devices have offline activity before either publishes.
+            // No catalogue row: history must survive even a removed book.
+            a.readingActivityDao().record(listOf(first))
+            b.readingActivityDao().record(listOf(second))
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            val expected = setOf(first, second)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals(expected, b.readingActivityDao().all().toSet())
+            assertEquals(3000L, com.javierrb35.bibliotecaia.analytics.ReadingTimeAnalytics.totalMs(
+                a.readingActivityDao().all().map { it.interval() }, 0, 5000))
+            val previous = store.list().map { it.name }.toSet()
+            repeat(3) {
+                assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+                assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            }
+            assertEquals(previous, store.list().map { it.name }.toSet())
+            var historyReads = 0
+            val counted = object : SharedStore by store {
+                override fun open(item: SharedDocumentStore.Item): java.io.InputStream {
+                    if (item.name.startsWith("bia-history-")) historyReads++
+                    return store.open(item)
+                }
+            }
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertEquals("Unchanged verified history must not be downloaded again", 0, historyReads)
+            // Simulate a restore that removes a local row while retaining the
+            // same Room instance. Verified cached bytes must replay it, not
+            // merely mark its ID as already synchronized.
+            a.openHelper.writableDatabase.execSQL("DELETE FROM reading_activity WHERE id = ?", arrayOf(first.id))
+            assertNull(a.readingActivityDao().find(first.id))
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals("Verified cached rows must replay without remote reads", 0, historyReads)
+            val damaged = File(root, "_Sincronizacion").listFiles()!!.first { it.name.startsWith("bia-history-") }
+            val original = damaged.readBytes()
+            damaged.appendText("damaged")
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isNotEmpty())
+            assertTrue(historyReads > 0)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            damaged.writeBytes(original)
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertTrue(previous.all { it.startsWith("bia-state-") || it.startsWith("bia-history-") })
+            assertEquals(2, previous.count { it.startsWith("bia-history-") })
+            assertTrue(previous.size <= 6)
+            // An installation using the old catalogue format sees no history in the
+            // state itself. A fresh new installation recovers it from technical blocks.
+            val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+            try {
+                assertTrue(SharedLibrary.syncStore(store, fresh, "c".repeat(32)).errors.isEmpty())
+                assertEquals(expected, fresh.readingActivityDao().all().toSet())
+                assertTrue(File(root, "_Sincronizacion").listFiles()!!.any { it.name.startsWith("bia-history-") })
+            } finally { fresh.close() }
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "history-volume-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val hash = "d".repeat(64)
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        val ownerC = "c".repeat(32)
+        val count = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.MAX_ROWS + 1
+        fun event(owner: String, n: Int) = ReadingActivityEntity(
+            owner + "-" + n.toString().padStart(6, '0'), "session-" + owner, hash, owner,
+            1_000L + n * 2_000L, 2_000L + n * 2_000L, "UTC", "VISUAL_ESTIMATED")
+        val left = (0 until count).map { event(ownerA, it) }
+        val right = (0 until count).map { event(ownerB, it) }
+        val expected = (left + right).toSet()
+        fun blocks() = store.list().filter {
+            com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(it.name)
+        }.map { it.name }.toSet()
+        suspend fun sync(db: AppDatabase, owner: String) {
+            val result = SharedLibrary.syncStore(store, db, owner)
+            assertTrue(result.errors.toString(), result.errors.isEmpty())
+        }
+        try {
+            a.readingActivityDao().record(left)
+            b.readingActivityDao().record(right)
+            sync(a, ownerA)
+            sync(b, ownerB)
+            sync(a, ownerA)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals(expected, b.readingActivityDao().all().toSet())
+            assertEquals(count * 1_000L, com.javierrb35.bibliotecaia.analytics.ReadingTimeAnalytics.totalMs(
+                a.readingActivityDao().all().map { it.interval() }, 0, Long.MAX_VALUE))
+            val published = blocks()
+            assertTrue("History spans multiple bounded blocks, not one file per event", published.size in 3..6)
+            sync(a, ownerA)
+            sync(b, ownerB)
+            assertEquals(published, blocks())
+
+            // A valid content-addressed block can still conflict with a stable
+            // ID in Room. Keep its remote bytes and local original, and do not
+            // publish unrelated pending history until verification is complete.
+            val collision = left.first().copy(endMs = left.first().endMs + 1)
+            val bad = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.partition(listOf(collision)).single()
+            val badItem = store.create(bad.name, "application/json", bad.bytes.inputStream(),
+                SharedDocumentStore.hash(bad.bytes), bad.bytes.size.toLong())
+            val pending = event(ownerB, count)
+            b.readingActivityDao().record(listOf(pending))
+            val beforeConflict = blocks()
+            val failure = SharedLibrary.syncStore(store, b, ownerB)
+            assertTrue("Conflict must be reported", failure.errors.isNotEmpty())
+            assertEquals("No history publication with incomplete remote proof", beforeConflict, blocks())
+            assertEquals(expected + pending, b.readingActivityDao().all().toSet())
+            assertArrayEquals(bad.bytes, store.open(badItem).use { it.readBytes() })
+
+            // Test fixture only: remove the injected conflicting remote block.
+            // Production does not silently delete conflicting history.
+            assertTrue(File(badItem.uri.path!!).delete())
+            sync(b, ownerB)
+            sync(a, ownerA)
+            sync(fresh, ownerC)
+            assertEquals(expected + pending, a.readingActivityDao().all().toSet())
+            assertEquals(expected + pending, fresh.readingActivityDao().all().toSet())
+            val recovered = blocks()
+            sync(fresh, ownerC)
+            assertEquals(recovered, blocks())
+        } finally { a.close(); b.close(); fresh.close(); root.deleteRecursively() }
+    }
+
+    @Test fun analyticEditsConvergeAndPreserveRawHistory() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "analytic-edits-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val event = ReadingActivityEntity("event-a", "session-a", "a".repeat(64), ownerA,
+                1000, 2000, "UTC", "VISUAL_ESTIMATED")
+            a.readingActivityDao().record(listOf(event))
+            val day = java.time.LocalDate.of(2026, 11, 30)
+            val goal = ReadingGoalSettings(300, day, day.plusDays(7), 150, setOf(day.minusWeeks(1)))
+            val edit = a.readingAnalyticsEditDao().change("goal", "GOAL", goal.encode(), ownerA, null)
+            val relation = ReadingBookRelation.between("a".repeat(64), "b".repeat(64), "Historia")
+            a.readingAnalyticsEditDao().change(relation.id, "BOOK_RELATION", relation.encode(), ownerA, null)
+            val n1 = AnnotationEntity("note-a", null, null, "", "Reflexión A", "NOTE", 0, 1, 1)
+            val n2 = n1.copy(id = "note-b", body = "Reflexión B")
+            a.readingDao().insertAnnotation(n1); a.readingDao().insertAnnotation(n2)
+            val link = AnnotationRelation.between(n1.id, n2.id, "Tema común")
+            val linkEdit = a.readingAnalyticsEditDao().change(link.id, "ANNOTATION_RELATION", link.encode(), ownerA, null)
+            val profile = com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile(event.bookHash, "Español", "Siglo XIX")
+            val profileEdit = a.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE", profile.encode(), ownerA, null)
+            val memory = HistoricalReading("12345678-1234-1234-1234-123456789abc", event.bookHash, null, "Recuerdo sin fecha")
+            val memoryEdit = a.readingAnalyticsEditDao().change(memory.id, "HISTORICAL", memory.encode(), ownerA, null)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(edit, b.readingAnalyticsEditDao().find("goal"))
+            assertEquals(goal.confirmed, ReadingGoalSettings.decode(edit.payload).confirmed)
+            assertEquals(event, b.readingActivityDao().find(event.id))
+            assertEquals(memoryEdit, b.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(null, HistoricalReading.decode(memoryEdit.payload).date)
+            assertEquals(listOf(event), b.readingActivityDao().all())
+            val datedMemory = memory.copy(date = day, note = "Fecha confirmada")
+            val datedEdit = b.readingAnalyticsEditDao().change(memory.id, "HISTORICAL",
+                datedMemory.encode(), ownerB, memoryEdit)
+            val manualStart = java.time.LocalDateTime.of(2026, 11, 29, 12, 0)
+            val manualZone = java.time.ZoneId.of("UTC")
+            val manual = com.javierrb35.bibliotecaia.analytics.ManualReading.event("manual-fixture", event.bookHash,
+                ownerB, manualStart, 17, manualZone,
+                manualStart.toInstant(java.time.ZoneOffset.UTC).toEpochMilli() + 18 * 60_000L)
+            b.readingActivityDao().record(listOf(manual))
+            assertEquals(profileEdit, b.readingAnalyticsEditDao().find(profile.id))
+            val profileDeleted = b.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE",
+                profile.copy(deleted = true).encode(), ownerB, profileEdit)
+            assertEquals(linkEdit, b.readingAnalyticsEditDao().find(link.id))
+            assertTrue(link.visible(b.readingDao().allNotes().map { it.id }.toSet()))
+            b.readingDao().updateAnnotation(n1.copy(deletedAt = 2, updatedAt = 2))
+            assertFalse(link.visible(b.readingDao().allNotes().map { it.id }.toSet()))
+            b.readingDao().updateAnnotation(n1.copy(updatedAt = 3))
+            assertTrue(link.visible(b.readingDao().allNotes().map { it.id }.toSet()))
+            val correction = ReadingActivityCorrection(ReadingActivityCorrection.Action.REPLACE, 5000, 7000, "UTC")
+            b.readingAnalyticsEditDao().change("event:" + event.id, "CORRECTION", correction.encode(), ownerB, null)
+            val revisedGoal = goal.copy(target = 420, pace = 90, confirmed = goal.confirmed + day.minusWeeks(2))
+            val updatedGoal = b.readingAnalyticsEditDao().change("goal", "GOAL", revisedGoal.encode(), ownerB, edit)
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertEquals(updatedGoal, a.readingAnalyticsEditDao().find("goal"))
+            assertEquals(revisedGoal, ReadingGoalSettings.decode(updatedGoal.payload))
+            assertEquals(profileDeleted, a.readingAnalyticsEditDao().find(profile.id))
+            assertEquals(datedEdit, a.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(datedMemory, HistoricalReading.decode(datedEdit.payload))
+            assertEquals(manual, a.readingActivityDao().find(manual.id))
+            assertEquals(17 * 60_000L, manual.endMs - manual.startMs)
+            assertEquals(a.readingAnalyticsEditDao().all(), b.readingAnalyticsEditDao().all())
+            assertEquals(event, a.readingActivityDao().find(event.id))
+            assertTrue(com.javierrb35.bibliotecaia.analytics.EffectiveReadingHistory.between(a, 0, 3000).isEmpty())
+            assertEquals(5000L, com.javierrb35.bibliotecaia.analytics.EffectiveReadingHistory.between(a, 5000, 7000).single().startMs)
+            val deleted = a.readingAnalyticsEditDao().change("goal", "GOAL", revisedGoal.copy(deleted = true).encode(), ownerA, updatedGoal)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(deleted, b.readingAnalyticsEditDao().find("goal"))
+            assertTrue(ReadingGoalSettings.decode(deleted.payload).deleted)
+            try {
+                a.readingAnalyticsEditDao().change("goal", "GOAL", goal.encode(), ownerA, edit)
+                fail("Stale goal must not overwrite tombstone")
+            } catch (_: IllegalStateException) {}
+            assertEquals(deleted, a.readingAnalyticsEditDao().find("goal"))
+            val memoryDeleted = a.readingAnalyticsEditDao().change(memory.id, "HISTORICAL",
+                datedMemory.copy(deleted = true).encode(), ownerA, datedEdit)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(memoryDeleted, b.readingAnalyticsEditDao().find(memory.id))
+            assertTrue(HistoricalReading.decode(memoryDeleted.payload).deleted)
+            try {
+                b.readingAnalyticsEditDao().change(memory.id, "HISTORICAL", memory.encode(), ownerB, memoryEdit)
+                fail("A stale recollection must not resurrect its tombstone")
+            } catch (_: IllegalStateException) {}
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertEquals(memoryDeleted, a.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(setOf(event, manual), a.readingActivityDao().all().toSet())
+            assertEquals(setOf(event, manual), b.readingActivityDao().all().toSet())
         } finally { a.close(); b.close(); root.deleteRecursively() }
     }
 
@@ -579,10 +832,32 @@ class SharedLibraryJourneyTest {
             originals.forEach { source.bookDao().insert(it) }
             val first = originals.first()
             source.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 10L))
-            val json = com.javierrb35.bibliotecaia.backup.BackupManager(source, "test").exportJson()
-            val zip = java.io.ByteArrayOutputStream()
-            com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.write(zip, json, originals)
-            val content = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.read(zip.toByteArray().inputStream(), stage)
+            val count = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.MAX_ROWS + 3
+            val rows = (0 until count).map { n ->
+                ReadingActivityEntity("zip-event-" + n.toString().padStart(6, '0'), "s",
+                    first.contentHash, "device-a", 1000L + n * 1000L, 2000L + n * 1000L,
+                    "UTC", "VISUAL_ESTIMATED")
+            }
+            val localEvent = rows.first().copy(id = "local-before-zip", deviceKey = "device-b")
+            source.readingActivityDao().record(rows)
+            a.readingActivityDao().record(listOf(localEvent))
+            val expectedHistory = (rows + localEvent).toSet()
+            val json = com.javierrb35.bibliotecaia.backup.BackupManager(source, "test")
+                .exportJson(includeReadingActivity = false)
+            val zip = File(root, "migration.zip")
+            val blocks = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive
+                .stageHistory(File(root, "history-export")) { after, limit ->
+                    source.readingActivityDao().pageAfter(after, limit)
+                }
+            zip.outputStream().use {
+                com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.writeStaged(it, json, originals, blocks)
+            }
+            val content = zip.inputStream().use {
+                com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.readStaged(it, stage)
+            }
+            assertTrue(content.readingActivity.isEmpty())
+            assertTrue(content.stagedHistory.size >= 2)
+            assertEquals(count, content.stagedHistory.sumOf { it.count })
             val local = File(files, "books/${first.id}/${first.fileName}").apply {
                 parentFile!!.mkdirs()
                 writeBytes(File(first.localPath).readBytes())
@@ -590,6 +865,7 @@ class SharedLibraryJourneyTest {
             a.bookDao().insert(first.copy(localPath = local.absolutePath))
             val result = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, files)
             assertTrue(result.errors.toString(), result.errors.isEmpty())
+            assertEquals(expectedHistory, a.readingActivityDao().all().toSet())
             assertEquals(15, result.hashes.size)
             assertEquals(15, a.bookDao().count())
             assertEquals(1, a.backupDao().booksAll().count { it.localPath.isNotBlank() })
@@ -620,6 +896,10 @@ class SharedLibraryJourneyTest {
             assertEquals(result.hashes, remote.hashes)
             assertTrue(b.backupDao().booksAll().all { it.localPath.isBlank() })
             assertEquals("chapter:2", b.readingDao().position(first.id)?.locator)
+            val recovered = SharedLibrary.syncStore(store, b, "b".repeat(32))
+            assertTrue(recovered.errors.toString(), recovered.errors.isEmpty())
+            assertEquals(expectedHistory, b.readingActivityDao().all().toSet())
+            assertEquals(expectedHistory, a.readingActivityDao().all().toSet())
         } finally { source.close(); a.close(); b.close(); root.deleteRecursively() }
     }
 
@@ -1149,7 +1429,14 @@ class SharedLibraryJourneyTest {
             val second = original("second")
             val other = original("unselected")
             listOf(first, second, other).forEach { db.bookDao().insert(it) }
+            val savedHistory = ReadingActivityEntity("eviction-history-saved", "session-before-eviction",
+                first.contentHash, owner, 1000L, 2000L, "UTC", "VISUAL_ESTIMATED")
+            val pendingHistory = savedHistory.copy(id = "eviction-history-offline",
+                startMs = 3000L, endMs = 4000L)
+            db.readingActivityDao().record(listOf(savedHistory))
             assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            // This event is still offline when the selected original is removed.
+            db.readingActivityDao().record(listOf(pendingHistory))
             db.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 100L))
             val note = AnnotationEntity("selected-note", first.id, "chapter:2", "quote", "retained note", "NOTE", 0, 1L, 101L)
             db.readingDao().insertAnnotation(note)
@@ -1164,6 +1451,8 @@ class SharedLibraryJourneyTest {
             assertTrue(File(second.localPath).isFile)
             assertTrue(File(other.localPath).isFile)
             assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
+            assertEquals(setOf(savedHistory, pendingHistory),
+                db.readingActivityDao().forBook(first.contentHash).toSet())
             assertEquals(first.contentHash, SharedDocumentStore.hash(File(cloud, first.fileName).readBytes()))
 
             // Missing selected remote original, with no safe publication:
@@ -1208,6 +1497,16 @@ class SharedLibraryJourneyTest {
             assertEquals(first.contentHash, SharedDocumentStore.hash(recovered.readBytes()))
             assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
             assertEquals("retained note", db.readingDao().annotation(note.id)!!.body)
+            assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            assertEquals(setOf(savedHistory, pendingHistory),
+                db.readingActivityDao().forBook(first.contentHash).toSet())
+            val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+            try {
+                assertTrue(SharedLibrary.syncStore(base, fresh, "c".repeat(32)).errors.isEmpty())
+                assertEquals("Offline history must survive local eviction and reach another installation",
+                    setOf(savedHistory, pendingHistory),
+                    fresh.readingActivityDao().forBook(first.contentHash).toSet())
+            } finally { fresh.close() }
         } finally { db.close(); root.deleteRecursively() }
     }
 

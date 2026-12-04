@@ -1,0 +1,3 @@
+- La estimación de actividad en lectura nativa EPUB/MOBI se ajusta al texto visible y a desplazamientos de lectura observados, con límites conservadores y sin transmitir contenido.
+- Se conserva la exclusión de pausas, pantalla apagada, carga y selección; los cambios de diseño por sí solos no reactivan un lector inactivo.
+- Se refuerza el cierre del diccionario con Atrás, conservando las acciones nativas de selección.

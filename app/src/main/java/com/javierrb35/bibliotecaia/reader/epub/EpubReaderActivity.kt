@@ -71,7 +71,8 @@ import org.readium.r2.shared.util.getOrElse
 import java.io.File
 
 /** Offline EPUB reading using Readium; original files are never rewritten. */
-class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
+class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
+    com.javierrb35.bibliotecaia.analytics.ReadingAnnotationCaptureOwner {
     companion object {
         private const val BOOK = "book_id"
         private const val LOCATION = "locator"
@@ -110,11 +111,101 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
     private lateinit var nativeToggle: MaterialButton
     private lateinit var speechButton: MaterialButton
     private val speech = ReaderSpeech()
+    private var audioReading = false
+    private val activityCapture by lazy {
+        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this, visibleContent = {
+            if (nativeMode && ::nativeText.isInitialized && !nativeRestoring)
+                com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(
+                    nativeText, nativeChapter?.href.orEmpty()) else if (!nativeMode) observedReadiumViewport() else null
+        }) { activityModality() }
+    }
+
+    private var readiumViewport: com.javierrb35.bibliotecaia.analytics.ReadingViewport? = null
+    private var readiumViewportAt = 0L
+    private var readiumViewportHref: String? = null
+    private var readiumViewportRequestAt = -2_000L
+    private var readiumViewportJob: kotlinx.coroutines.Job? = null
+
+    private fun invalidateReadingViewport() {
+        activityCapture.navigationBoundary()
+        readiumViewportJob?.cancel()
+        readiumViewportJob = null
+        readiumViewport = null
+        readiumViewportHref = null
+    }
+
+    private fun observedReadiumViewport(): com.javierrb35.bibliotecaia.analytics.ReadingViewport? {
+        val fragment = navigator ?: return null
+        val locator = latest ?: return null
+        val href = locator.href.toString()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (readiumViewportJob?.isActive != true && now - readiumViewportRequestAt >= 2_000L) {
+            readiumViewportRequestAt = now
+            readiumViewportJob = lifecycleScope.launch {
+                val value = try {
+                    ReadiumReadingViewport.decode(fragment.evaluateJavascript(ReadiumReadingViewport.script()), href)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
+                if (!nativeMode && navigator === fragment && latest == locator && hasWindowFocus() &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    readiumViewport = value
+                    readiumViewportHref = href
+                    readiumViewportAt = android.os.SystemClock.elapsedRealtime()
+                    activityCapture.stateChanged()
+                }
+            }
+        }
+        return readiumViewport?.takeIf { readiumViewportHref == href && now - readiumViewportAt in 0L..15_000L }
+    }
+
+    override fun observeReadingAnnotationEditor(dialog: androidx.appcompat.app.AlertDialog, input: android.widget.EditText) {
+        activityCapture.observeAnnotationEditor(dialog, input)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityCapture.resume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        activityCapture.stateChanged()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        activityCapture.interaction()
+    }
+
+    private fun activityModality(): String? {
+        if (publication == null || !::loading.isInitialized || loading.visibility == View.VISIBLE ||
+            nativeRestoring || nativeSelectionActive || readiumSelectionActive) return null
+        if (audioReading) return "LISTENING"
+        if (speech.active()) return null
+        val ready = if (nativeMode) nativeChapter != null && nativeScroll.isShown && nativeText.layout != null
+            else latest != null && webFrame.isShown
+        return if (ready) "VISUAL_ESTIMATED" else null
+    }
+
+    override fun onPause() {
+        activityCapture.pause()
+        readiumViewportJob?.cancel()
+        readiumViewportJob = null
+        readiumViewport = null
+        readiumViewportHref = null
+        super.onPause()
+    }
+
     private var pendingSpeechStart = false
     private var advanceSpeech = false
     private val speechListener = object : ReaderSpeech.Listener {
         override fun onSpeaking(active: Boolean) {
             if (::speechButton.isInitialized) speechButton.text = if (active) "Detener" else "Escuchar"
+            activityCapture.stateChanged()
+        }
+        override fun onAudioActivity(active: Boolean) {
+            audioReading = active
+            activityCapture.stateChanged()
         }
         override fun onError(message: String) { toast(message) }
         override fun onFinished() {
@@ -179,6 +270,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 val opened = EpubOpener.open(applicationContext, File(book.localPath))
                 publication = opened
                 if (opened.isRestricted) error("Este EPUB está protegido y no se puede abrir.")
+                activityCapture.bind(book.contentHash)
                 val fragment = lifecycle.withResumed {
                     supportFragmentManager.fragmentFactory = EpubNavigatorFactory(opened).createFragmentFactory(
                         initialLocator = initial, initialPreferences = readerPreferences(), listener = this@EpubReaderActivity,
@@ -237,6 +329,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 } else {
                     showReadingSurface()
                     loading.visibility = View.GONE
+                    activityCapture.stateChanged()
                 }
                 // Neither side tap nor keyboard arrows turn a page. Readium
                 // handles horizontal swipes in paginated mode; ReadiumTouchFrame
@@ -261,6 +354,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                         // manually navigates to another chapter.
                         val previous = latest
                         latest = locator
+                        if (previous == null) activityCapture.stateChanged()
                         if (!nativeMode) {
                             refreshNativeReadiumMarks(fragment)
                             positionLabel.text = "${((locator.locations.totalProgression ?: 0.0) * 100).toInt()} %"
@@ -301,6 +395,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 throw cancelled
             } catch (failure: Exception) {
                 loading.visibility = View.VISIBLE
+                activityCapture.stateChanged()
                 loading.text = failure.message ?: "No se ha podido abrir este EPUB. El original se conserva."
             }
         }
@@ -482,9 +577,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         }, object : DefinitionUi.SelectionLifecycle {
             override fun onSelectionChanged(start: Int, end: Int) {
                 nativeSelectionActive = start >= 0 && end > start
+                activityCapture.stateChanged()
                 if (nativeSelectionActive) lastNativeSelectionStart = start
             }
-            override fun onSelectionFinished() { nativeSelectionActive = false }
+            override fun onSelectionFinished() { nativeSelectionActive = false; activityCapture.stateChanged() }
         }, object : DefinitionUi.SavedMarkHandler {
             override fun hasSavedMark(start: Int, end: Int) =
                 nativeSavedMarksWithin(start, end).isNotEmpty()
@@ -518,9 +614,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
             SavedAnnotationSheet.show(this, repository, marked)
         }, onHorizontalSwipe = { direction ->
             if (nativeMode && nativeChapter != null) showNativeChapter(nativeIndex + direction)
-        }, maySwipe = { !nativeSelectionActive })
+        }, maySwipe = { !nativeSelectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         nativeScroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (nativeMode && nativeChapter != null && !nativeRestoring) {
+                activityCapture.movement()
                 nativeMoved = true
                 updateNativeProgress()
                 scheduleNativeSave()
@@ -572,13 +669,14 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         } else {
             nativeLoading?.cancel()
             showReadingSurface()
+            activityCapture.stateChanged()
             navigator?.let { refreshNativeReadiumMarks(it) }
             val chapter = nativeChapter
             if (chapter != null) {
                 // Navigate to the same chapter, not a false CFI derived from
                 // TextView offsets (the DOM is different after sanitization).
                 val link = publication?.readingOrder?.getOrNull(nativeIndex)
-                if (link != null) navigator?.go(link)
+                if (link != null) { invalidateReadingViewport(); navigator?.go(link) }
             }
         }
     }
@@ -639,6 +737,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                                   restoreFraction: Double? = null, recordPosition: Boolean = true) {
         val pub = publication ?: return
         val link = pub.readingOrder.getOrNull(index) ?: return
+        invalidateReadingViewport()
         if (speech.active() && !advanceSpeech) speech.stop()
         nativeLoading?.cancel()
         nativeSave?.cancel()
@@ -652,6 +751,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         webFrame.visibility = View.INVISIBLE
         loading.visibility = View.VISIBLE
         loading.text = "Preparando capítulo para selección precisa…"
+        activityCapture.stateChanged()
         nativeLoading = lifecycleScope.launch {
             try {
                 val chapter = NativeEpubText.load(pub, link)
@@ -686,6 +786,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                         loading.visibility = View.GONE
                         nativeRestoring = false
                         nativeRestoreTarget = null
+                        activityCapture.stateChanged()
                         nativeMoved = recordPosition
                         updateNativeProgress()
                         if (recordPosition) scheduleNativeSave()
@@ -714,6 +815,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 preferences.edit().putBoolean("native_selection", false).apply()
                 showReadingSurface()
                 loading.visibility = View.GONE
+                activityCapture.stateChanged()
+                invalidateReadingViewport()
                 navigator?.go(link)
                 toast("Este capítulo requiere la maquetación original.")
             }
@@ -857,6 +960,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
             pub.readingOrder.map { it.url().toString() },
             latest?.href?.toString(), direction
         ) ?: return
+        invalidateReadingViewport()
         readiumNavigationArmed = true
         navigator?.go(pub.readingOrder[target])
     }
@@ -883,6 +987,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         private var firstDownY = 0f
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (nativeMode || readiumSelectionActive) {
+                activityCapture.navigationGesture(false)
                 horizontal.cancel()
                 return super.dispatchTouchEvent(event)
             }
@@ -890,9 +995,11 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                 (kotlin.math.abs(event.x - firstDownX) > ViewConfiguration.get(context).scaledTouchSlop ||
                     kotlin.math.abs(event.y - firstDownY) > ViewConfiguration.get(context).scaledTouchSlop)) {
                 readiumNavigationArmed = true
+                activityCapture.movement()
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    activityCapture.navigationGesture(false)
                     horizontal.down(event.x, event.y)
                     firstDownX = event.x
                     firstDownY = event.y
@@ -902,6 +1009,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                     (captured || horizontal.move(event.x, event.y, event.pointerCount))) {
                     if (!captured) {
                         captured = true
+                        activityCapture.navigationGesture(true)
                         val cancel = MotionEvent.obtain(event)
                         cancel.action = MotionEvent.ACTION_CANCEL
                         try {
@@ -912,10 +1020,14 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                     return true
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP,
-                MotionEvent.ACTION_CANCEL -> horizontal.cancel()
+                MotionEvent.ACTION_CANCEL -> {
+                    activityCapture.navigationGesture(false)
+                    horizontal.cancel()
+                }
                 MotionEvent.ACTION_UP -> if (scroll && captured) {
                     val turn = horizontal.up(event.x, event.y, event.pointerCount)
                     captured = false
+                    activityCapture.navigationGesture(false)
                     if (turn != 0) navigateByHorizontalSwipe(turn)
                     return true
                 }
@@ -1012,6 +1124,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         palette.applyChrome(controls)
         palette.applyChrome(footer)
         palette.applySystemBars(window)
+        invalidateReadingViewport()
         navigator?.submitPreferences(readerPreferences())
     }
 
@@ -1043,6 +1156,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                         // Reflow native text at the same logical character, not the old pixel offset.
                         if (anchor != null && nativeMode && !nativeRestoring) {
                             nativeRestoring = true
+                            activityCapture.stateChanged()
                             nativeFontReflowOffset = anchor
                             nativeRestoreTarget = nativeLocator(anchor, "")
                             nativeSave?.cancel()
@@ -1061,6 +1175,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                                     nativeRestoring = false
                                     nativeFontReflowOffset = null
                                     nativeRestoreTarget = null
+                                    activityCapture.stateChanged()
                                     updateNativeProgress()
                                     if (nativeMoved) scheduleNativeSave()
                                     return true
@@ -1105,6 +1220,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
             if (nativeMode && chapter >= 0) showNativeChapter(chapter)
             else {
                 readiumNavigationArmed = true
+                invalidateReadingViewport()
                 navigator?.go(selected)
             }
         }.setNegativeButton("Cerrar", null).show()
@@ -1155,6 +1271,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                                         recordPosition = false)
                                 } else parseLocator(note.locator)?.let {
                                     readiumVisitedLocator = it
+                                    invalidateReadingViewport()
                                     navigator?.go(it)
                                 }
                             }
@@ -1217,6 +1334,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
                                     showNativeChapter(chapter, findQuote = result.text.highlight)
                                 else {
                                     readiumNavigationArmed = true
+                                    invalidateReadingViewport()
                                     navigator?.go(result)
                                 }
                             }.setNegativeButton("Cerrar", null).show()
@@ -1259,6 +1377,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
     private val selectionCallback = object : ActionMode.Callback {
         override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
             readiumSelectionActive = true
+            activityCapture.stateChanged()
             DefinitionUi.populateSelectionMenu(menu)
             addSavedTextAction(menu)
             return true
@@ -1424,6 +1543,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
 
         override fun onDestroyActionMode(mode: ActionMode?) {
             readiumSelectionActive = false
+            activityCapture.stateChanged()
         }
     }
 
@@ -1494,6 +1614,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener {
         }
     }
     override fun onDestroy() {
+        activityCapture.pause()
         speech.shutdown()
         nativeLoading?.cancel()
         nativeSave?.cancel()

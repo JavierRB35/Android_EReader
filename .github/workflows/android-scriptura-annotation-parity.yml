@@ -10,6 +10,7 @@ on:
       - 'app/src/androidTest/java/com/javierrb35/bibliotecaia/reader/**'
       - '.github/workflows/android-scriptura-annotation-parity.yml'
       - 'scripts/android-reader-parity.sh'
+      - 'scripts/android-emulator-ready.sh'
   workflow_dispatch:
 
 permissions:

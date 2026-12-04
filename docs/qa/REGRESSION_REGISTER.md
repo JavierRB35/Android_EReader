@@ -145,3 +145,207 @@ Contrato: Windows solo escribe originales legibles sin sobrescribir y envío de 
 - AutoCatalogEngineTest: lote mixto, reintento sin repetir éxitos, categoría obligatoria, checkpoint por petición y avance tras 24 libros; preservación de datos manuales. EPUB: preferencia original explícito y fecha editorial, ignorar fecha de creación/modificación. Room/codec aditivos; CI y físico pendientes.
 
 - Cobertura adicional en BackupRestoreInstrumentedTest (migración encadenada v7→v9, sync y snapshot anterior), LibraryHomeUxDeviceTest (tres layouts, año original/edición/ausente y refresco), MetadataMigrationJourneyTest (original remoto verificado, metadatos manuales, archivo ausente de fecha marcado y reintento idempotente). Pendiente evidencia CI.
+
+
+## #172 — Persistencia de actividad lectora
+Contrato: migración Room v7→v8 aditiva; identidad de actividad por evento estable y original por SHA-256 independiente del UUID local. Reintento idéntico no duplica, colisión revierte lote; intervalos semiabiertos. Pruebas permanentes: ReadingTimeAnalyticsTest (núcleo, primer HEAD e6ae0bb5 validado por CI) y ReadingActivityStorageDeviceTest (fixture v7 versionado, catálogo/posición preservados, reapertura, idempotencia y rollback, incluida en startup smoke). Nuevo HEAD pendiente de CI; captura, sincronización/backup, APK y aceptación física pendientes. No declarar historial disponible todavía.
+
+
+## #172 — Captura de actividad EPUB/MOBI
+Room v8 generado por KSP en artefacto 15316375494; CI 6d1e6b25 4/4. Contrato de captura: pantalla lectora activa y enfocada, carga/selección/diálogos excluidos, escucha solo durante callbacks TTS, reloj monotónico, límite de inactividad y hueco máximo, pausa/cierre sin cambiar posición. ReadingCaptureSessionTest (JVM); EpubReaderLaunchTest.automaticHistoryPersistsOnClosingVisibleEpubWithoutPositionChange; MobiReadingJourneyDeviceTest.automaticHistoryPersistsOnClosingVisibleMobi. Nuevo HEAD pendiente. No certificar exactitud de atención, sincronización ni prueba física.
+
+
+## #172 — Reconciliación y copia del historial
+HEAD anterior 3641860c 7/7 verde. Sección comprimida opcional de snapshot v2; recuento/estructura/integridad validados, unión inmutable y transaccional por evento, historial sin libro conservado. Pruebas ReadingHistoryCodecTest, SharedLibraryJourneyTest.readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent, CompleteBackupRestoreInstrumentedTest.fullZipPreservesActivityWithoutCatalogueAndRestoresAdditively en CI. Nuevo HEAD pendiente. Límites de instantánea y coexistencia con clientes antiguos requieren validación/particionado antes de publicación; SAF físico A/B no acreditado.
+
+- #172 dashboard: ReadingDashboardViewTest verifica períodos equivalentes, filtros cruzados, agregación temporal DST y ausencia de cobertura; ReadingDashboardDeviceTest comprueba acceso desde Inicio, rango y restauración al recrear. Startup smoke ampliado; CI nuevo pendiente. Exportación SAF física pendiente.
+
+- #172 incremento independiente: ReadingHistoryBlocksTest (partición acotada, hash, deduplicación, corrupción y preservación total), ReadingPlanningTest (objetivo, plazo, escenario sin ritmo y cobertura explícita). Pruebas escritas, CI pendiente; falta conexión a transporte, backup y UI.
+
+- #172: ReadingInsightsTest verifica cartera y cartografía con metadatos reales, unión de intervalos por dimensión, fechas observadas, filtro libro y ausencia de registro. CI pendiente sobre rama next.
+
+- #172 SharedLibraryJourneyTest.readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent: bloques técnicos separados, recuperación en tercera instalación, idempotencia y unión de actividad concurrente. CI pendiente; Drive real A/B y escala de muchos años pendientes.
+
+- #172 ZIP particionado: CompleteBackupRestoreInstrumentedTest.fullZipPreservesActivityWithoutCatalogueAndRestoresAdditively y ReadingHistoryZipTest comprueban datos separados del JSON, identidad, restauración aditiva, falta/alteración de bloque. CI pendiente.
+
+- #172: corrección del comparador ReadingInsights en 46380548905; se conserva la prueba que falló. UI de objetivos usa ReadingPlanningTest y ReadingForecastTest como regresiones de cálculo; UI física y CI pendientes.
+
+- #172 ManualReadingTest (hora DST ambigua/inexistente, futuro, duplicados y duración explícita); ReadingAnalystRequestTest (alcance acotado, datos ausentes, referencias inválidas y candidatas). CI pendiente, IA real con claves del propietario solo tras APK.
+
+- #172 ReadingReportTest valida Markdown, XLSX real (OOXML parseable, valores numéricos, strings no fórmula, desconocidos en blanco). Exportación PDF/SAF pendiente de prueba instrumental y física. No reintroduce lector PDF/OCR.
+
+- #172: ReadingReportDeviceTest (PDF nativo multipágina, comprobación en emulador), añadido a startup smoke; prueba real pendiente de ejecutar. ReadingInsightsTest conserva prueba de ordenación fallida y verifica relaciones de catálogo.
+
+- #172 SharedLibraryJourneyTest: cero lecturas de bloques inmutables ya verificados en reintento inmediato; cambio de tamaño invalida caché y corrupción produce error sin pérdida de eventos. CI pendiente del incremento 17.
+
+- #172 ReadingGoalSyncTest: codec opcional, conflictos/revisión, tombstones y convergencia; migración Room v7→v9 conserva catálogo e historial. CI pendiente.
+
+- #172 ReadingCorrectionTest: excluir/restaurar, movimiento entre fechas, modalidad corregida y preservación del evento original; CI pendiente.
+
+- #172 ReadingBookRelationTest: identidad de relación simétrica, rechazo de autorrelación, motivo obligatorio y tombstone; CI pendiente.
+
+- #172 ReadingPeriodicReportsTest: períodos completos semanal/mensual, año bisiesto y cambio de año. Prueba de Worker/SAF en dispositivo pendiente; no certificar ejecución exacta por Android.
+
+- #172 SharedLibraryJourneyTest.analyticEditsConvergeAndPreserveRawHistory: dos Room independientes, mismo almacén de prueba, convergencia de objetivo/baja/relación/corrección y rechazo de edición obsoleta; prueba escrita, aún no acreditada. Drive físico pendiente.
+
+- #172 incremento 23: causa startup 46384680737 corregida en TestStore.create sin modificar aserción original; ReadingActivityStorageDeviceTest.keysetPagesPreserveTiedTimestampsAndEveryEvent cubre paginación con empates y vista efectiva. CI pendiente.
+
+- #172 ReadingPatternsTest: rachas observadas, media sobre días registrados, horas repetidas DST y conservación de duración en transición de 30 minutos; CI pendiente.
+
+- #172 ReadingDimensionsTest: intersección de dimensiones, estado/formato/favorito, identidad y round-trip; CI pendiente.
+
+- #172 HistoricalReadingTest: fecha nula, identidad, edición y tombstone; sin eventos sintéticos. CI pendiente.
+
+- #172 AnnotationRelationTest: identidad simétrica estable, baja y ocultación reversible si falta una anotación, revisión y round-trip. CI pendiente.
+
+- #172: ReadingDashboardDeviceTest ampliada con vista guardada/favoritos/recreación; SharedLibraryJourneyTest.analyticEditsConvergeAndPreserveRawHistory ampliada con memoria sin fecha y vínculo de anotaciones/ocultación reversible. CI pendiente.
+
+- #172 AN-003: `ReadingPatternsTest.rollingWindowsExcludeMissingAndOutsideFilterWithoutLookAhead` protege medias móviles 7/30/90, cobertura explícita, recorte y ausencia de registros. Prueba escrita en rama next; CI pendiente.
+
+## #172 — Exportación paginada y acceso desde Conocimiento (30/11)
+- ReadingHistoryExportTest: equivalencia CSV/JSON con empates, filtros y escapes; 250.003 registros sintéticos sin colección global, cada página escrita antes de pedir otra; error de destino aborta sin siguiente consulta. ReadingActivityStorageDeviceTest.keysetPagesPreserveTiedTimestampsAndEveryEvent verifica además JSON exportado desde Room con fronteras de página.
+- AnnotationEditorDeviceTest.notebookRelationsReuseCanonicalModelAndAnchorTheSelectedNote: crear desde ficha, guardar motivo, identidad común, conservar notas y releer desde menú general. La reconciliación A/B sigue cubierta por SharedLibraryJourneyTest.analyticEditsConvergeAndPreserveRawHistory.
+- Implementado; CI del nuevo HEAD pendiente. No equivale a medición de memoria extremo a extremo, SAF físico, integración completa #174 ni cierre AN-001–013.
+
+## #172 — Entorno API36 y selector de prueba (30/11)
+- Artefactos de 46394046039 intento 2 y 46417050270: Launcher3 genera ANR antes del comienzo de la suite y retiene mCurrentFocus. scripts/android-emulator-ready.sh restringe recuperación a ese ANR de launcher, solo en emulador CI API36 y una vez; exige foco estable y conserva cualquier fallo posterior. test_android_emulator_ready.py verifica seis escenarios sin dispositivo. No se relajan aserciones EPUB/MOBI.
+- AnnotationEditorDeviceTest limita el clic al texto de la tarjeta en RecyclerView; la búsqueda conserva el mismo texto. Causa acreditada por AmbiguousViewMatcherException de 46417050322. La prueba funcional sigue completa.
+- JVM de exportación (6 pruebas) y startup de e7eaf1a2 acreditados en 46417050362/46417050579. Nuevas correcciones pendientes de CI exacta.
+
+
+## #172 — Corte verificable 30/11/2026 13:53 Europe/Madrid
+- Código de PR #173: `6dd69d6b3039e2358b5546b1a18ead306ec5fd27`, árbol `70bafd45c0b9dd8defc310be28004943d984953e`. Merge sintético probado `7b3ffb1d1be5adc9dc235e283023711dbe2d5d61` tiene ese mismo árbol; base main `3b23a3865c4d0a07c546f752ea6d6541efbb8ff0`. PR sigue draft; no fusionada ni publicada.
+- **6/7 workflows SUCCESS; uno en curso**, todos para ese HEAD: [calidad](https://github.com/JavierRB35/Android_EReader/actions/runs/46419411693), [editor](https://github.com/JavierRB35/Android_EReader/actions/runs/46419411634), [renderizado](https://github.com/JavierRB35/Android_EReader/actions/runs/46419411648), [recorridos](https://github.com/JavierRB35/Android_EReader/actions/runs/46419411791), [startup](https://github.com/JavierRB35/Android_EReader/actions/runs/46419411907), [paridad API34/API36](https://github.com/JavierRB35/Android_EReader/actions/runs/46419411775). [Regresión completa 46419411676](https://github.com/JavierRB35/Android_EReader/actions/runs/46419411676), job 141850375798, IN_PROGRESS; último progreso visible 59/143, 0 fallos/omisiones. No confundir progreso con éxito. Se deja terminar, sin cancelar ni duplicar.
+- XML descargados de Actions: JVM 70 suites, 298 casos, 297 ejecutados sin fallos/errores y 1 omitido (DictionaryLiveServiceTest, servicio externo). ReadingHistoryExportTest 6/6, ReadingPatternsTest 4/4; startup 82/82; editor 3/3; recorridos 4/4, sin omisiones en estos últimos. Logs de paridad: API34 22/22 y API36 7/7 sin fallos/omisiones. Python de preparación CI: 11/11 (seis nuevas guardas).
+- API36 acredita foco estable antes de ejecutar las mismas siete pruebas. La recuperación de ANR no se activó en este run sano: esa rama está cubierta por pruebas simuladas y por el diagnóstico previo, no por una recuperación forzada en este dispositivo. Ninguna aserción funcional fue relajada.
+- Avance funcional validado: exportación por páginas sin colección global (caso sintético 250.003 eventos); acceso a relaciones canónicas desde Conocimiento/ficha; incorporación de #178/P0 y #176 desde main. La rama ajena #174 continúa intacta; integración integral aún pendiente.
+- **Bloqueo de cierre AN-001–013:** `EffectiveReadingHistory.between` todavía reúne el historial efectivo completo para dashboard/informes; `ReadingCaptureSession` mantiene 180.000 ms fijos para lectura visual; faltan adaptación al contenido/ritmo, avance/relectura, filtros horarios e idioma/época, exportación explícita de correcciones e integración completa #174. La CI de lo implementado no sustituye estos requisitos.
+- Continuación: comprobar primero final de 46419411676 y HEAD/base exactos; si falla, inspeccionar su evidencia antes de cambiar/reintentar. Después resolver los pendientes con pruebas permanentes. Este commit solo actualiza documentación en la rama propia next, sin mover HEAD de #173 ni provocar CI redundante. A/B físico, AndroidIDE y proveedores reales siguen pendientes del propietario; ningún servicio/coste nuevo ni borrado de datos. Sin APK intermedia, firma ni aceptación inventadas.
+
+
+## #172 — Medición adaptativa y cierre del diccionario (30/11/2026)
+- El propietario reitera continuidad hasta publicación oficial del alcance completo. Sin publicaciones intermedias ni nuevo agente competidor. HEAD previo #173 6dd69d6: 6/7 SUCCESS; la regresión 46419411676 terminó FAILURE (142/143, cero omisiones), único fallo AutomaticDictionaryGestureDeviceTest: Atrás dejó visible el panel. La selección de borde tardó ~22 minutos pero terminó; no se canceló la ejecución.
+- Corrección en rama propia: NativeSelection consume únicamente tecla Atrás cuando tiene panel, comparte cierre/limpieza de selección con OnBackPressedDispatcher y no reactiva un rango suprimido por un callback tardío del clasificador. Conserva la prueba de gesto real y añade regresión determinista de tecla/selección/callback tardío. Debe validarse en CI; no se afirma causa de plataforma definitiva.
+- Estimación adaptativa local EPUB nativo/MOBI: solo texto del layout visible (máximo 16.384 caracteres por observación), unidades por palabras/ideogramas, presupuesto conservador 30–300 segundos; base orientativa 180 unidades/minuto, margen 1,75 + 15 segundos. Ajuste suavizado solo con desplazamiento cercano hacia delante, interacción reciente y tiempo acreditado continuo; descarta saltos, retrocesos, pausas, cambios de reloj y cadencias inverosímiles. No guarda texto ni lo envía; no cambia posiciones.
+- Mantiene el rótulo VISUAL_ESTIMATED: no mide atención/comprensión ni prueba avance completado. Readium con maquetación original sin superficie textual nativa mantiene fallback explícito 180 segundos; adaptación en esa superficie sigue pendiente. Un cambio de layout sin interacción no puede reactivar la captura. Escucha conserva callbacks TTS y nunca aprende del texto.
+- Pruebas nuevas AdaptiveReadingEstimateTest (cantidad visible, límites, aprendizaje/rechazo, Unicode), ReadingCaptureSessionTest (sin relleno retroactivo, layout inactivo, escucha), comprobación de viewport sin mutar scroll/selección en recorrido MOBI. Pruebas anteriores conservadas. Implementado, CI pendiente del nuevo HEAD.
+- Pendientes de publicación: memoria acotada en agregación histórica, cobertura adaptativa Readium original, métricas avance/relectura, filtros horarios/idioma/época, exportación explícita de correcciones, integración integral #174, CI exacta y aceptación física A/B/AndroidIDE del propietario. Continuar hasta publicar APK firmada/versionada/checksum verificados; no afirmar cierre con esta unidad parcial.
+
+
+## #172 — Exportación explícita de correcciones (30/11/2026)
+- Unidad independiente en next mientras #173 4be5eea8 ejecuta CI. No cancelar ni duplicar ese ciclo; inspeccionar su resultado antes de avanzar la PR.
+- Exportación JSON de correcciones desde el mismo selector SAF: páginas de hasta 256 ediciones, snapshot transaccional temporal antes de escribir en proveedor. Cada registro conserva identidad, revisión/escritor, acción REPLACE/EXCLUDE/RESTORE y evento original intacto; documento separado del esquema v1 de eventos.
+- Incluye la corrección si el evento original o el corregido cumple período/modalidad/libro/dimensiones: permite explicar desplazamientos entre períodos sin perder evidencia. Registra filtros y límites UTC en el documento. Ausencia de original aborta con aviso de sincronización; no omite silenciosamente registros ni anuncia éxito. Sin claves ni texto de anotaciones.
+- ReadingCorrectionExportTest cubre movimiento entre períodos/modalidades, exclusión/restauración, filtros, identidad/revisión, 10.003 registros por páginas, fallo de destino y falta de evidencia. ReadingActivityStorageDeviceTest comprueba consulta paginada real Room y preservación original. Implementado, todavía pendiente de CI exacta.
+- La medición adaptativa y corrección Atrás ya están en #173 4be5eea818c9949b4f3efa03367b5abfdb70817f. Pendientes de alcance: agregación histórica acotada, adaptación en Readium original, avance/relectura, filtros horarios/idioma/época, integración #174 y gates. Aceptación física del propietario sin inventar. Sin publicación intermedia.
+
+
+## #172 — Idioma y época declarados (30/11/2026)
+- 4be5eea818c9949b4f3efa03367b5abfdb70817f acreditado **7/7 workflows SUCCESS**. Regresión completa [46424726320](https://github.com/JavierRB35/Android_EReader/actions/runs/46424726320) terminó 144/144 sin fallos/omisiones; paridad [46424726399](https://github.com/JavierRB35/Android_EReader/actions/runs/46424726399) completa API34/API36. Calidad 46424726187: 305 casos JVM, 304 ejecutados correctos y 1 omitido externo; adaptación 4/4, captura 6/6. Corrección Atrás y viewport MOBI acreditados. Este resultado no acredita automáticamente los cambios posteriores de next.
+- Añadidas dimensiones opcionales idioma y época, introducidas explícitamente desde Cartografía. No se infieren de autor/título/archivo. Identidad por SHA-256, revisión/escritor, edición obsoleta rechazada y tombstone al vaciar; kind BOOK_PROFILE reutiliza ReadingAnalyticsEdit y transporte/backup ya existentes, sin nueva tabla ni migración Room.
+- Proyección de catálogo incorpora el perfil compartido; filtros combinables/vistas guardadas, cartografía e informes usan los mismos valores. Desconocido sigue Sin clasificar; tiempos de obras simultáneas se unen, no se suman. No se altera BookEntity ni originales.
+- Pruebas permanentes: codec/identidad/revisión/tombstone, compatibilidad de filtros anteriores, desconocidos y unión temporal por idioma; consulta real Room sin cambiar esquema; editor UI; A/B simulado en SharedLibraryJourneyTest con perfil y tombstone. Compatibilidad: clientes sin soporte BOOK_PROFILE no deben declararse capaces de procesar estas ediciones; todos los dispositivos deben actualizarse a la entrega integral antes de la aceptación A/B.
+- Este commit incluye exportación de correcciones 37cbed4f. CI nueva pendiente sobre conjunto. Pendientes de alcance: agregación histórica con memoria acotada, adaptación Readium original, métricas avance/relectura, filtros horarios, integración completa Conocimiento y aceptación física/AndroidIDE del propietario. No fusionar WIP ni publicar intermedio.
+
+
+## #172 — Filtros de horas locales (30/11/2026)
+- Selector de horas del día, persistencia en filtros/vistas guardadas y configuración existente de informes periódicos. Hora vacía significa todas; no se permite aplicar selección vacía accidental. Los filtros exclusivamente horarios conservan obras históricas sin ficha de catálogo.
+- Un único segmentador local corta intervalos en límites de hora y cambios de offset. Incluye ambas ocurrencias de una hora repetida, no inventa una hora ausente y contempla DST de 30 minutos. Los fragmentos solo existen en cálculo; no se escriben en Room ni reemplazan originales. Sesiones se siguen deduplicando por sessionId.
+- Dashboard, comparativas, cartera, cartografía, diario e informes reciben el mismo recorte. Notas fechadas se filtran por su hora de creación; recuerdos históricos sin hora permanecen explícitamente desconocidos. Exportación original conserva intervalos completos cuando intersecan el ámbito horario. Exportación/corrección manual usa pertenencia por original o resultado corregido y todos los filtros; corregido el selector antiguo que solo restringía por libro.
+- ReadingHourFilterTest: repetición/salto DST Madrid, media hora Lord Howe, pertenencia por período, originales intactos, reaplicación idempotente, sesiones y persistencia. Regresión UI de selección horaria tras recreación. ReadingPatterns conserva pruebas existentes con el mismo segmentador.
+- CI de a69a61bb: calidad, startup, editor, renderizado, recorridos y job API36 correctos. Paridad API34 46427244638 falló antes de tests por Maven HTTP429 (Guava/JUnit/Hamcrest); reintento solicitado solo del job fallido 141877273479, mismo SHA. Regresión 46427244514 aún en curso al preparar este incremento. No cancelar ni duplicar.
+- Implementación horaria pendiente de CI exacta. Restan agregación histórica acotada, adaptación Readium original, avance/relectura e integración completa con Conocimiento; aceptación física del propietario. No publicar intermedio.
+
+
+
+## #172 — Escalabilidad del cálculo completo (30/11/2026)
+- ReadingAggregateTest compara el resultado con los algoritmos de referencia y consume 250.003 eventos generados sin acumularlos. Incluye solapamientos entre libros/modalidades, horas repetidas, omitidas y media hora DST, notas, catálogo ausente y rechazo de entrada sin ordenar.
+- ReadingActivityStorageDeviceTest añade snapshot SQLite real sobre 4.100 originales: páginas <=256, correcciones movidas y excluidas, sesiones distintas, máximo 250 candidatos, limpieza del temporal tras éxito y fallo, esquema 9/originales intactos.
+- Estado: implementado en commit portador; pruebas todavía pendientes de CI exacta. No equivaler tiempo JVM a rendimiento de Android físico.
+
+
+## #172 — Observación adaptativa de Readium (30/11/2026)
+- ReadiumReadingViewportTest: acepta únicamente observaciones numéricas enteras acotadas, normaliza retorno JSON del motor y rechaza valores inválidos/desmedidos.
+- ReadiumReadingViewportDeviceTest ejecuta el observador real en WebView: cambia la posición visible tras scroll; selección, DOM y scroll permanecen idénticos antes/después de observar; texto visible excesivo devuelve desconocido.
+- Estado: implementado, pendiente de CI exacta. Conteo por área de línea es aproximado; no representa lectura completada ni prueba física.
+
+## #172 — análisis lector: avance, memoria y correcciones (30/11/2026)
+Contrato: eventos inmutables y evidencia de movimiento cercana solo con actividad visual acreditada y gesto observado; no fabricar avance al saltar, restaurar, retroceder o cambiar el tamaño. Migración aditiva 9→10, ausencia de evidencia = desconocido. Unión espacial y temporal de registros de distintos dispositivos; repetición solo con observaciones no simultáneas. Originales y revisiones conservados; formatos v1 legibles y v2 cuando existe evidencia. Pruebas: ReadingAdvanceTrackerTest, ReadingCaptureSessionTest, ReadingHistoryCodecTest, ReadingHistoryZipTest, ReadingHistoryExportTest, ReadingCorrectionExportTest; ReadingActivityStorageDeviceTest (migración v9, barrido y exclusión), SharedLibraryJourneyTest (v1/v2 A/B y restauración). No se acredita CI de esta unidad hasta obtener resultados sobre el SHA exacto. Prueba física A/B y rendimiento real pendientes.
+
+- #172: `ReadingActivityStorageDeviceTest.verifiedHistoryIndexDeduplicatesAcrossBlocksAndRemovesScratch`: 8193 IDs, duplicados por bloque, páginas de consulta acotadas, detección de ID ausente, limpieza de SQLite privado. Pendiente de ejecución CI; no acredita Drive físico ni ZIP integral.
+
+- #172: `ReadingActivityStorageDeviceTest.bulkReplayRejectsConflictAcrossPagesWithoutPartialInsert`: 521 filas, conflicto al final, rollback de todas las páginas y replay idempotente. Pendiente de CI.
+
+
+- #172 integración #179: esquema 8 oficial conservado; migración 8→9 añade actividad, evidencia y ediciones. Pruebas desde v7 y v8 publicado conservan estado versionado, favoritos, posición y evidencia; pendientes CI. Esquemas previos WIP no publicados se sustituyen, no se degrada ninguna instalación oficial.
+
+- #172 C02: `MobiReadingJourneyDeviceTest.realEditorAndHorizontalGesturePersistSeparateActivityWithoutPassiveDialogTime`: editor real pasivo/activo, foco, gesto por ventana Android y persistencia Room separada; sin avance, solapamiento ni pérdida de nota. Pendiente CI del nuevo HEAD. Antecedente cb6f7a55: regresión 161/161 y API36 7/7; journeys dependencias Maven no resueltas y API34 cancelado, no se presume gate global verde.
+
+- #172 C02: ReadingTimeAnalyticsTest.toleratedClockSkewCannotCreditPastNextWallBoundary y ReadingCaptureSessionTest.toleratedClockSkewDoesNotOverlapAcrossModalities / backwardClockCorrectionNeverRecreditsAlreadyRecordedUtcTime cubren límites UTC y protección tras retroceso. Conservar realEditorAndHorizontalGesturePersistSeparateActivityWithoutPassiveDialogTime (falló en b2de6c98 en API34/API36), revalidar sobre nuevo HEAD. Pruebas añadidas, ejecución aún pendiente.
+
+- #172 C02: b68cedf2 superó 7/7 gates, 162/162 global y la regresión real MOBI en API34/36. `EpubReadingJourneyDeviceTest.historyPersistsInBothEpubSurfacesAndExcludesStoppedActivity` amplía a lector EPUB real con hash válido, ambos modos, stop/resume y recreación; persistencia, no solapamiento, no avance ficticio. Pendiente CI.
+
+- #172 C03: prueba instrumental multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication (8194 eventos en A/B; bloques, unión de tiempo, conflicto, conservación, tercera Room y replay idempotente). Pendiente CI. C02 cerrado 3cbc4713, 7/7 controles.
+
+- #172 C03: d228ca75 7/7 y 164/164, reconciliación de 8194 eventos acreditada. Ampliadas pruebas existentes de retirada seleccionada con historial offline y replay de caché tras pérdida local simulada. Pendiente CI, no declarar C03 cerrado.
+
+- #172 C04: pagedExportStagesOnlyBoundedBlocksAndPreservesAllEvents (8195 eventos, tres bloques y corrupción de temporal). Exportación completa usa páginas Room y staging; lectura/restauración acotadas aún pendientes. CI pendiente. C03 cerrado con regresión 164/164.
+
+- #172 C04: 55c9b411 7/7 verde, global 164/164. Staging de ZIP y replay transaccional paginado con nueva prueba stagedHistoryRestoresMultipageAndRollsBackOnLateCollision. Pendiente CI, no declarar C04 cerrado.
+
+## #172 — C04/C05 (01/12/2026)
+
+- C04: 2571bd5e, siete workflows verdes, XML regresión 166/166 y tres pruebas instrumentales de restauración/reemplazo/migración confirmadas; quality ZIP/codec/bloques 11/11. Drive físico pendiente.
+- C05: pruebas permanentes allCalendarPeriodsAndCustomComparisonRespectLocalBoundaries y seasonalMonthProfileKeepsCoverageAcrossYearsAndExcludesUnobservedMonths. Pendiente CI del nuevo HEAD; no sustituir desconocido por cero ni extrapolar estacionalidad de cobertura insuficiente.
+
+## #172 — C05/C06 (01/12/2026)
+
+- C05 cerrado b3053c6e: 22/22 pruebas específicas, regresión general 166/166. API34 interacción cancelada, pendiente gate final.
+- C06: ReadingDiagnosticsTest, ReadingInsightsTest.completionUsesOnlyExplicitCurrentStateStampAndRespectsFilters, ReadingActivityStorageDeviceTest.traversalRateUsesOnlyCompleteNonOverlappingEvidence; preservar desconocido, no inferir velocidad, finalizaciones ni fechas. Pendiente CI del nuevo HEAD.
+
+## #172 — C06/C07 (01/12/2026)
+
+- C06 cerrado 66a8fdaa: 7/7 y 167/167, reintento HTTP 429 verde.
+- C07: ReadingDashboardDeviceTest.bookShortcutDoesNotOverrideSelectionAfterRecreation, ReadingDashboardViewTest.filterColumnsAdaptToAvailableWidth, ReadingActivityStorageDeviceTest.filteredExportUsesRoomSnapshotAndPreservesOriginalBoundaries. Pendiente CI; no afirmar aceptación visual tableta sin evidencia.
+
+- #172/#182 integración: conservar guardia de importación Windows solo metadatos cuando el formato incorpora historial lector. Regresión SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges añade rechazo de eventos inyectados. CI pendiente, no acreditar hasta ejecución.
+
+- #172 C07: recorrido chartTableDrillDownAndSavedViewSurviveNewLaunch acreditado en 47053813517 (XML 110/110); modo tablet añadido al mismo recorrido con aserciones reales de layout y PNG archivadas en startup. Pendiente ejecución tablet; no reemplaza físico.
+
+- #172 C07: 176/176 regresión, incluidos ambos arrastres SelectionEdgeScrollDeviceTest, y 110/110 startup en ce2d1f80; tablet 1/1, captura gráfica duplicada detectada por SHA. Aserciones nuevas de visibilidad completa, frames y PNG distintos, controles secundarios compactos en tablet. CI del ajuste pendiente.
+
+- #172 C08: regresiones voluntarias UI e histórico editado/sincronizado con tombstone y sesión manual sin duplicado preparadas en candidato dependiente C07. No acreditadas todavía.
+
+- #172 C07 CERRADO en 7ac7ce59: 176/176, 110/110, tablet 1/1, 7/7 workflows; tres capturas distintas revisadas y gráfico/tabla visibles. C08 pruebas UI e histórico A/B incorporadas, CI pendiente. #177 conservado íntegramente en integración.
+
+- #172 C08: `HistoricalReadingTest.recalledDatesOutsideMeasuredHorizonRemainAccessibleWithoutInventingTime` y recorrido UI de fecha 1965, cambio de filtro temporal y ausencia de minutos inventados; preparados, no ejecutados.
+
+- #172 C08: histórico voluntario UI, sesión manual y reconciliación A/B acreditados en 675962ab (178/178, 112/112, 7/7). Nueva regresión instrumental de cinco estados y diario con nota sin minutos, y corrección de recuerdo anterior a primer evento medido, pendientes de CI.
+
+- #172 C08 CERRADO cb0a84df: 179/179, 113/113 y 7/7, histórico 1965 y cinco estados/diario acreditados. C09 nuevas pruebas UI de edición bibliográfica y relaciones de obras/anotaciones con entradas compartidas Conocimiento-dashboard, pendiente CI.
+
+- #172 C09 cerrado en dc981cc2 (181/181, 114/114, tablet 1/1, 7/7); nuevo recorrido C10 con objetivo opcional, semanas confirmadas, escenarios y persistencia/borrado A/B pendiente de CI.
+
+## #172 — C10 corrección de diálogo (03/12/2026)
+- HEAD 5efd1ba7: 6/7 workflows correctos; regresión 47128667934, XML 15734484119, ReadingPlannerDeviceTest línea 77: Espresso PerformException, botón Cancelar visible pero menos del 90% de su área. Corrección de producción: foco inicial en contenedor, teclado inicialmente oculto y ajuste resize; no se relajan aserciones. Hipótesis de recorte por teclado pendiente de confirmar en CI. C10 abierto, 9/12 (75%). INICIO #7385845831. Sin publicación parcial.
+
+## #172 — integración y recuperación C10 (03/12/2026, 19:34 CET)
+- C01–C09 acreditados (9/12, 75%). C10 abierto: 7af8a35b 5/7 workflows; regresión 47157715953, 181/182, falla clic Cancelar del planificador; startup 47157715968, prueba tablet ejecutada pero rechaza PNG duplicadas. No se relajan aserciones. Se sustituye el tercer botón del pie del diálogo por acción de borrado dentro del formulario desplazable con confirmación; quedan dos botones nativos Cancelar/Calcular, prueba exige visibilidad completa. Captura tablet de ventana real con PixelCopy, centrado más alto del objetivo, mismo tamaño de ventana y guardia SHA de tres PNG distintas; se comprueba resolución del emulador y se admite área de ventana sin barras del sistema. Hipótesis de recorte/duplicación pendiente de CI.
+- Main 32bbe33e (6 commits nuevos) incorpora catalogación y años de publicación en Room v9, colisión con v9 preliminar analítica. Integración de dos padres: conservar schema 9 oficial intacto; fixture del antiguo v9 analítico archivado en assets de test; mantener migración oficial 8→9 y añadir 9→10 aditiva, detecta columnas existentes y crea tablas analíticas si faltan. Prueba real desde ambos esquemas v9, reapertura, años, posición, estado, favorito, historial y objetivo; cadena v7/v8→10 y codec/sync preservados. Schema 10 debe provenir de KSP del candidato validado, no fabricar hash. Revalidación C01 exigida por cambio de integración, sin invalidar acreditación histórica. No modificar main, ni borrar datos, ni publicar parcial. INICIO #7388370320; SIGUIENTE: revisar CI, verificar schema 10 auténtico, cerrar C10 cuando esté acreditado y pasar C11. Aceptación física pendiente.
+
+## #172 — C10: diagnóstico acreditado y corrección de selector instrumental (03/12/2026)
+- HEAD e2dff2e82ed1d3e87298343f8ae0a6ffa6a0a223: 6/7 workflows SUCCESS; Scriptura API36 reintento correcto, API34 preservado. Regresión general 47176401915/15761721758 XML 188/189, 1 fallo, 0 errores/omisiones. `optionalGoalUsesOnlyConfirmedWeeksAndPersistsAcrossReopening` (3.769s): Espresso NoMatchingViewException al buscar EditText con texto 300; jerarquía original muestra campo ya actualizado a 180 y ambos botones Cancelar/Calcular visibles. Causa comprobada: matcher por valor mutable se reevalúa en closeSoftKeyboard después de replaceText. No es evidencia de fallo de persistencia ni del nuevo layout. Se dota a campos de tag estable y labelFor accesible, prueba usa identidad estable y acredita explícitamente valor anterior/posterior y persistencia al reabrir. No se omite ninguna acción ni aserción. Pendiente ejecución del recorrido completo.
+- Migraciones acreditadas previamente: startup 120/120 + tablet 1/1, quality 349 correctos/1 skip global, v7/v8 y ambas v9 a v10. Se incorpora esquema 10 exacto KSP (blob d7672048c01cbaa740009f6fae666781e12be2c2, SHA256 f14bfee045c1207a7f4ebf6e6104b9d855dfbb9fae52e8df1bf2851db47e620b) al candidato C10, sin activar C11 antes de cerrar C10. Se conserva C11 preparado c29e8a2d621a87c56e52482c03dd16f659908b85 y se readapta sobre nuevo padre para siguiente ejecución. INICIO #7389680937. 9/12 (75%). No publicar parcial.
+
+## #172 — C11 preparado sobre corrección C10 (03/12/2026)
+- Se conserva sin modificar el incremento c29e8a2d621a87c56e52482c03dd16f659908b85 (tres blobs exactos de ReadingPeriodicReports.kt, ReadingReportDeviceTest.kt, ReadingAnalystRequestTest.kt), reaplicado sobre 072ea0f490197878850fb3c40aee55d577cb1ae0. El esquema 10 auténtico ya está en el padre. Regresión de la ruta de producción del Worker con Room aislado: Markdown/XLSX/PDF reales, período cerrado y filtros, exclusión de texto de notas, idempotencia, token obsoleto y desactivación; referencias IA fuera de rango rechazadas. Pendiente compilar y ejecutar. Falta prueba de disparo real por WorkManager y BYOK físico. No se mueve ref ni se cierra C10 hasta acreditar recorrido planificador y controles. No publicar parcial.
+
+## #172 — C10 CERRADO, C11 EN CURSO (03/12/2026)
+- C10 acreditado en 072ea0f490197878850fb3c40aee55d577cb1ae0: 7/7 workflows SUCCESS; regresión 47185186307/15766645934 XML 189/189, 0 fallos/errores/skips, `optionalGoalUsesOnlyConfirmedWeeksAndPersistsAcrossReopening` 11.973s. Recorrido cancelar sin crear, modificar y calcular, cinco semanas confirmadas, escenarios y backtest, reapertura, baja con tombstone, preservación de eventos. Migraciones v7/v8 y ambos v9→v10 y años preservados también en regresión. Startup 47185186370/15764069216 120/120 + tablet 1/1 9.237s, tres PNG distintos (chart ecd6100f..., filters 52ae47d2..., table 5827ccc0...). Quality 47185186253/15763854031 350 casos, 349 correctos, 1 skip global, sin errores. Schema 10 auténtico ya en repo. C01–C10 cerrados, 10/12 (83,3%).
+- C11 activado con las pruebas preparadas en b2abbd02f23343861ca8bd63f9264f5a15fada4f: ruta de ejecución periódica real, salidas Markdown/XLSX/PDF con datos Room aislados, referencias IA, rechazo publicación obsoleta y desactivación. Pendiente resultados del nuevo candidato; falta acreditar disparo real por WorkManager y BYOK físico. No declarar C11 cerrado ni publicar parcial. INICIO #7391402581.
+
+## #172 — preparación de prueba real WorkManager C11 (03/12/2026)
+- Candidato dependiente de 25c6649ea2d6f4401614838a1ffe08484727c982, sin mover referencia mientras se ejecuta CI. `ReadingReportDeviceTest.configuredPeriodicWorkActuallyGeneratesAndDisablesLocalReport` usa exclusivamente paquete QA, requiere configuración inicialmente desactivada, crea obra y sesión sintéticas identificadas por UUID, llama a configure real y espera salida del Worker programado (no llama a runReport), comprueba período cerrado, 11 minutos, trabajo periódico único etiquetado, privacidad, exportación local conservada tras desactivar y cancelación efectiva. Limpieza de IDs sintéticos y restauración de preferencias; no toca datos reales ni añade dependencias. Pendiente compilar y ejecutar. C11 abierto, BYOK físico pendiente.
+
+## #172 — C11: entorno QA de la regresión general (04/12/2026)
+- HEAD `2cc5de82`: 6/7 workflows correctos, global 47215042425/job 144642219706, 189/191. WorkManager no llegó a ejecutarse: guardia de paquete `.qa` rechaza el debug ordinario del workflow. Se reutiliza `-PBIBLIOTECA_QA=true` en la suite completa, sin filtro ni exclusión, igual que startup/parity. Preserva aislamiento del trabajo programado; no cambia APK de producción. Se archivan ventanas, actividades y logcat ante fallo conservando el código de salida. El segundo fallo (`SavedAnnotationModalDeviceTest` no muestra «Tu anotación») no se reproduce en Scriptura QA del mismo SHA; `UpdateRuntime` activo fuera de QA puede robar foco (#100), hipótesis aún no demostrada. No relajar aserciones ni declarar corregido el modal hasta CI. C11 abierto 10/12. INICIO #7404616882. SIGUIENTE: acreditar ejecución real WorkManager y modal, después C11/C12; no publicar parcial.

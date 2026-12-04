@@ -58,7 +58,7 @@ internal object SharedPcImports {
             "El envío de Windows no está íntegro; espera a que Drive termine de sincronizar."
         }
         val unpacked = File(stage, "metadata").apply { check(mkdir()) }
-        val content = zip.inputStream().use { CompleteBackupArchive.read(it, unpacked) }
+        val content = zip.inputStream().use { CompleteBackupArchive.readStaged(it, unpacked) }
         validate(content)
         return content
     }
@@ -110,6 +110,10 @@ internal object SharedPcImports {
                 it.readingStatus == ReadingStatus.PENDING && it.readingStatusUpdatedAt == 0L &&
                 !it.favorite && it.progress == 0f && it.lastOpenedAt == null
         }) { "El envío contiene formatos o estados de lectura no admitidos." }
+        require(snapshot.readingActivity.isEmpty() && snapshot.analyticsEdits.isEmpty() &&
+            content.readingActivity.isEmpty() && content.stagedHistory.isEmpty()) {
+            "El envío no puede incluir historial lector ni ediciones analíticas."
+        }
         require(snapshot.annotations.isEmpty() && snapshot.versions.isEmpty() &&
             snapshot.positions.isEmpty() && snapshot.deletedBooks.isEmpty() &&
             snapshot.classifications.isEmpty() && snapshot.collections.isEmpty() &&

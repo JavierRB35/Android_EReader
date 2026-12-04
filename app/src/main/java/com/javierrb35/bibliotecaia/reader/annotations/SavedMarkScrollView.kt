@@ -40,6 +40,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
     private var onMarkedLongPress: ((List<AnnotationEntity>) -> Unit)? = null
     private var onHorizontalSwipe: ((Int) -> Unit)? = null
     private var maySwipe: (() -> Boolean)? = null
+    private var onNavigationGesture: ((Boolean) -> Unit)? = null
     private val swipe = HorizontalSwipeGesture(
         touchSlop.toFloat(), maxOf(72f * resources.displayMetrics.density,
             resources.displayMetrics.widthPixels * .17f))
@@ -59,7 +60,8 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         onUnmarkedTap: (() -> Unit)? = null,
         onMarkedLongPress: ((List<AnnotationEntity>) -> Unit)? = null,
         onHorizontalSwipe: ((Int) -> Unit)? = null,
-        maySwipe: (() -> Boolean)? = null
+        maySwipe: (() -> Boolean)? = null,
+        onNavigationGesture: ((Boolean) -> Unit)? = null
     ) {
         edgeSelection?.dispose()
         textView = text
@@ -70,6 +72,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         this.onMarkedLongPress = onMarkedLongPress
         this.onHorizontalSwipe = onHorizontalSwipe
         this.maySwipe = maySwipe
+        this.onNavigationGesture = onNavigationGesture
     }
 
     private fun at(x: Float, y: Float): List<AnnotationEntity> {
@@ -159,6 +162,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         } == true
         if (event.actionMasked == MotionEvent.ACTION_DOWN) selectionGesture = selecting
         if (selectionGesture || selecting || edgeSelection?.isDragging == true) {
+            onNavigationGesture?.invoke(false)
             swipe.cancel()
             cancelMarkedHold()
             possibleTap = false
@@ -171,6 +175,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onNavigationGesture?.invoke(false)
                 cancelMarkedHold()
                 swipe.down(event.x, event.y)
                 horizontalCaptured = false
@@ -193,6 +198,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
                     possibleTap = false
                     downMarks = emptyList()
                     horizontalCaptured = true
+                    onNavigationGesture?.invoke(true)
                     val cancel = MotionEvent.obtain(event)
                     cancel.action = MotionEvent.ACTION_CANCEL
                     try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
@@ -208,12 +214,14 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                onNavigationGesture?.invoke(false)
                 swipe.cancel()
                 cancelMarkedHold()
                 possibleTap = false
                 downMarks = emptyList()
             }
             MotionEvent.ACTION_CANCEL -> {
+                onNavigationGesture?.invoke(false)
                 swipe.cancel()
                 cancelMarkedHold()
                 possibleTap = false
@@ -226,6 +234,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
                 if (horizontalCaptured) {
                     val turn = swipe.up(event.x, event.y, event.pointerCount)
                     horizontalCaptured = false
+                    onNavigationGesture?.invoke(false)
                     if (turn != 0) onHorizontalSwipe?.invoke(turn)
                     downMarks = emptyList()
                     return true

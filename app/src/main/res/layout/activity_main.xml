@@ -38,6 +38,11 @@
             android:textStyle="bold" android:textSize="24sp" android:textColor="@color/bia_text"
             android:maxLines="1" android:ellipsize="end"
             android:accessibilityHeading="true"/>
+        <ImageButton android:id="@+id/btnReadingAnalytics" android:layout_width="48dp"
+            android:layout_height="48dp" android:padding="12dp"
+            android:src="@drawable/ic_reading_analytics" android:scaleType="fitCenter"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Análisis de lectura"/>
         <ImageButton android:id="@+id/btnOrganize" android:layout_width="48dp"
             android:layout_height="48dp" android:padding="12dp"
             android:src="@drawable/ic_ux_organize" android:scaleType="fitCenter"

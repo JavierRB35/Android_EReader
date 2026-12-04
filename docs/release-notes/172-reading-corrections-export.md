@@ -1,0 +1,2 @@
+- Exportación de correcciones de lectura en JSON junto con sus eventos originales, respetando los filtros y conservando revisiones, exclusiones y restauraciones.
+- Si falta la evidencia original, se indica que hay que sincronizar antes de completar la exportación.

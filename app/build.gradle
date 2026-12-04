@@ -38,8 +38,12 @@ android {
         buildConfigField 'boolean', 'QA_BUILD', 'false'
     }
 
-    // Historical Room schemas are test assets only; migration tests use the real v7 DDL.
-    sourceSets { androidTest.assets.srcDirs += "$projectDir/schemas" }
+    // Use the committed historical Room schemas as instrumentation migration fixtures.
+    sourceSets {
+        androidTest {
+            assets.srcDir "$projectDir/schemas"
+        }
+    }
 
     buildFeatures { buildConfig true }
 

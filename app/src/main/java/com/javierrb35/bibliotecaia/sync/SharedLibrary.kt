@@ -509,8 +509,13 @@ object SharedLibrary {
     }
     private suspend fun publish(owner: String, store: SharedStore, db: AppDatabase, receipts: Collection<Receipt>,
                                 snapshot: LibrarySnapshot? = null): PublishOutcome {
-        val raw = snapshot ?: BackupCodec.fromJson(BackupManager(db, BuildConfig.VERSION_NAME).exportJson(0))
-        val canonical = raw.copy(books = raw.books.sortedBy { it.id }, categories = raw.categories.sortedBy { it.id },
+        val listing = store.list()
+        // Separate history from routine catalogue payload. Failure must not prevent
+        // publication of originals/notes, but forbids retiring recovery states.
+        val historyReady = if (store.namedOriginals) SharedReadingHistory.reconcile(store, db, listing) else true
+        val raw = snapshot ?: BackupCodec.fromJson(BackupManager(db, BuildConfig.VERSION_NAME)
+            .exportJson(0, includeReadingActivity = !store.namedOriginals))
+        val canonical = raw.copy(readingActivity = if (store.namedOriginals) emptyList() else raw.readingActivity, books = raw.books.sortedBy { it.id }, categories = raw.categories.sortedBy { it.id },
             tags = raw.tags.sortedBy { it.id }, collections = raw.collections.sortedBy { it.id },
             bookCategories = raw.bookCategories.sortedWith(compareBy({ it.bookId }, { it.categoryId })),
             bookTags = raw.bookTags.sortedWith(compareBy({ it.bookId }, { it.tagId })),
@@ -528,7 +533,7 @@ object SharedLibrary {
             .put("originals", array).toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_STATE)
         val hash = SharedDocumentStore.hash(bytes)
-        val own = store.list().mapNotNull { item ->
+        val own = listing.mapNotNull { item ->
             stateName.matchEntire(item.name)?.takeIf { it.groupValues[1] == owner && it.groupValues[2].toLongOrNull() != null }?.let { it to item }
         }.maxByOrNull { it.first.groupValues[2].toLong() }
         if (own != null && own.first.groupValues[3] == hash &&
@@ -537,6 +542,7 @@ object SharedLibrary {
             // obligatoria: una compactación anterior pendiente (p. ej. un
             // proveedor que rehusó borrar) debe poder limpiarse en un reintento
             // aunque el estado no cambie.
+            if (!historyReady) return PublishOutcome.HISTORY_PENDING
             return try {
                 compactManagedStates(store, owner)
                 PublishOutcome.COMPACTED
@@ -553,6 +559,7 @@ object SharedLibrary {
         // acumulaba bia-state indefinidamente (cada salida del lector publica
         // uno). La compactación es conservadora por diseño y nunca toca
         // publicaciones de otros dispositivos ni históricas.
+        if (!historyReady) return PublishOutcome.HISTORY_PENDING
         return try {
             compactManagedStates(store, owner)
             PublishOutcome.COMPACTED
@@ -561,7 +568,7 @@ object SharedLibrary {
     }
 
     /** Resultado de publicar el estado del dispositivo. */
-    internal enum class PublishOutcome { COMPACTED, RETENTION_PENDING }
+    internal enum class PublishOutcome { COMPACTED, RETENTION_PENDING, HISTORY_PENDING }
     /** Keep three independently re-read generations from this installation.
      * Never delete legacy publications, peers, originals or uncertain documents.
      * Called only after successful full reconciliation and publication. */
@@ -764,6 +771,8 @@ object SharedLibrary {
             // se acumulaban con cada salida del lector).
             if (outcome == PublishOutcome.RETENTION_PENDING)
                 errors.add("Compactación pendiente: no se pudo retirar alguna instantánea técnica antigua.")
+            if (outcome == PublishOutcome.HISTORY_PENDING)
+                errors.add("Historial lector pendiente de sincronizar; datos locales y estados de recuperación conservados.")
             // Never retire before the existing publication has succeeded.
             if (errors.isEmpty()) for (item in recovered) {
                 try {
@@ -788,7 +797,7 @@ object SharedLibrary {
                 try {
                     onProgress("Comprobando la copia ZIP y sus originales…")
                     val content = context.contentResolver.openInputStream(zip)?.use {
-                        CompleteBackupArchive.read(it, stage)
+                        CompleteBackupArchive.readStaged(it, stage)
                     } ?: throw IOException("No se puede leer el ZIP.")
                     val result = migrateZipStore(store, db, ReadingPositionSafSync.deviceId(context),
                         content, context.filesDir, onProgress)
@@ -906,10 +915,12 @@ object SharedLibrary {
             fresh.copy(tags = fresh.tags.filter { it.id in usedTags })
         } else snapshot
         // No availableOriginals paths: all ZIP originals remain in Drive.
-        manager.restoreJson(if (strictExternal) BackupCodec.toJson(additions, BuildConfig.VERSION_NAME, 0)
-            else content.json, synchronize = true)
+        if (strictExternal) manager.restoreJson(BackupCodec.toJson(additions, BuildConfig.VERSION_NAME, 0), synchronize = true)
+        else manager.restoreArchive(content, synchronize = true)
         onProgress("Publicando y verificando el catálogo compartido…")
-        publish(owner, store, db, known.values.flatten())
+        val outcome = publish(owner, store, db, known.values.flatten())
+        if (outcome == PublishOutcome.HISTORY_PENDING)
+            errors.add("Historial lector pendiente de sincronizar; datos locales conservados.")
         store.commit()
         val published = inventory(store)
         require(published.errors.isEmpty()) { published.errors.joinToString(" · ") }
@@ -1207,7 +1218,7 @@ object SharedLibrary {
         // A later explicit reimport must survive even if it races publication.
         val deletedAt = maxOf(selected.addedAt, localDeletion?.deletedAt ?: 0L)
         val tombstone = DeletedBookEntity(hash, deletedAt)
-        val raw = BackupCodec.fromJson(manager.exportJson(0))
+        val raw = BackupCodec.fromJson(manager.exportJson(0, includeReadingActivity = false))
         val snapshot = manager.withoutDeletedBooks(raw.copy(
             deletedBooks = raw.deletedBooks.filterNot { it.contentHash == hash } + tombstone),
             mapOf(hash to deletedAt))
