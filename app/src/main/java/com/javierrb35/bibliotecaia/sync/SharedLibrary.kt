@@ -441,7 +441,39 @@ object SharedLibrary {
             } }
         }.keys
     }
-    private fun inventory(store: SharedStore): Inventory {
+    /**
+     * A named-folder download of an already catalogued book needs only its own
+     * metadata before opening the reader. Keep the fresh, hash-verified remote
+     * catalogue and its receipts; defer unrelated Room writes to normal sync.
+     * A deletion of the selected hash or ambiguous selected identity takes the
+     * original full reconciliation path (including generation handling).
+     */
+    private fun downloadState(json: String, snapshot: LibrarySnapshot, selectedHash: String): String? {
+        val books = snapshot.books.filter { it.contentHash == selectedHash }
+        if (snapshot.deletedBooks.any { it.contentHash == selectedHash } ||
+            books.size > 1 || books.any { selected -> snapshot.books.count { it.id == selected.id } != 1 })
+            return json
+        val selected = books.singleOrNull() ?: return null
+        val notes = snapshot.annotations.filter { it.bookId == selected.id }
+        val noteIds = notes.mapTo(HashSet()) { it.id }
+        val scoped = snapshot.copy(
+            books = books,
+            bookCategories = snapshot.bookCategories.filter { it.bookId == selected.id },
+            bookTags = snapshot.bookTags.filter { it.bookId == selected.id },
+            collectionBooks = snapshot.collectionBooks.filter { it.bookId == selected.id },
+            annotations = notes,
+            versions = snapshot.versions.filter { it.annotationId in noteIds },
+            positions = snapshot.positions.filter { it.bookId == selected.id },
+            synopses = snapshot.synopses.filter { it.bookId == selected.id },
+            classifications = snapshot.classifications.filter { it.bookId == selected.id },
+            deletedBooks = emptyList(),
+            readingActivity = emptyList(),
+            analyticsEdits = emptyList(),
+        )
+        return BackupCodec.toJson(scoped, BuildConfig.VERSION_NAME, 0L)
+    }
+
+    private fun inventory(store: SharedStore, downloadHash: String? = null): Inventory {
         val files = store.list()
         val items = files.groupBy { it.name }
         val states = mutableListOf<String>()
@@ -459,12 +491,14 @@ object SharedLibrary {
                 require(SharedDocumentStore.hash(bytes) == match.groupValues[3]) { "Catálogo incompleto." }
                 val root = JSONObject(String(bytes, Charsets.UTF_8))
                 val json = root.getString("snapshot")
-                val books = BackupCodec.fromJson(json).books.associateBy { it.contentHash }
+                val snapshot = BackupCodec.fromJson(json)
+                val books = snapshot.books.associateBy { it.contentHash }
                 val verified = receipts(root).filter { r ->
                     val book = books[r.hash]
                     book != null && book.sizeBytes == r.bytes
                 }
-                states.add(json)
+                if (downloadHash == null) states.add(json)
+                else downloadState(json, snapshot, downloadHash)?.let(states::add)
                 found.addAll(verified)
                 break
             } catch (e: CancellationException) { throw e }
@@ -1073,44 +1107,67 @@ object SharedLibrary {
     }
     internal data class DownloadResult(val completed: Int, val failures: List<String>)
 
-    suspend fun download(context: Context, db: AppDatabase, hash: String) {
-        val result = downloadBatch(context, db, listOf(hash))
+    suspend fun download(context: Context, db: AppDatabase, hash: String,
+                         onPhase: suspend (String) -> Unit = {}) {
+        val result = downloadBatch(context, db, listOf(hash), expectedUri = uri(context), onPhase = onPhase)
         require(result.completed == 1) { result.failures.firstOrNull() ?: "No se ha confirmado la descarga." }
     }
 
     internal suspend fun downloadBatch(context: Context, db: AppDatabase, hashes: List<String>,
                                       expectedUri: Uri? = null,
+                                      onPhase: suspend (String) -> Unit = {},
                                       onProgress: suspend (Int, Int, String) -> Unit = { _, _, _ -> }): DownloadResult =
         withContext(Dispatchers.IO) {
+            val waitingAt = android.os.SystemClock.elapsedRealtime()
+            onPhase("Esperando el acceso a la biblioteca…")
             mutex.withLock {
+                android.util.Log.d("BiaDownload", "library_lock_ms=" +
+                    (android.os.SystemClock.elapsedRealtime() - waitingAt))
                 require(expectedUri == null || uri(context) == expectedUri) { "La biblioteca ha cambiado." }
                 val result = store(context).use {
-                    downloadBatchStore(it, db, hashes, context.filesDir, context.cacheDir, onProgress)
+                    downloadBatchStore(it, db, hashes, context.filesDir, context.cacheDir,
+                        onPhase = onPhase, onProgress = onProgress)
                 }
                 changes.value += 1
                 result
             }.also {
-                scheduleCovers(context)
-                // El original recién descargado permite reparar fichas pendientes (#155).
-                scheduleCatalogRepair(context)
+                // A selected download may defer unrelated catalogue metadata.
+                // Keep the durable, coalescing normal synchronization mechanism.
+                if (namedFolderMode(context) && hashes.distinct().size == 1) schedule(context)
+                else {
+                    scheduleCovers(context)
+                    scheduleCatalogRepair(context)
+                }
             }
         }
 
-    /** One inventory and merge for the whole selection, one verified read per
-     * missing local original. Never persist an unverified or partial file. */
+    /** Fresh inventory, targeted metadata for one known book, one verified
+     * read per missing local original. Never persist an unverified or partial file. */
     internal suspend fun downloadBatchStore(store: SharedStore, db: AppDatabase, hashes: List<String>,
                                            filesDir: File, cacheDir: File,
+                                           onPhase: suspend (String) -> Unit = {},
                                            onProgress: suspend (Int, Int, String) -> Unit = { _, _, _ -> }): DownloadResult {
-        val inv = runInterruptible { inventory(store) }
+        val unique = hashes.distinct()
+        val selectedHash = unique.singleOrNull()?.takeIf {
+            store.namedOriginals && db.bookDao().findByHash(it) != null
+        }
+        onPhase("Localizando el original en la biblioteca…")
+        val inventoryAt = android.os.SystemClock.elapsedRealtime()
+        val inv = runInterruptible { inventory(store, selectedHash) }
+        android.util.Log.d("BiaDownload", "inventory_ms=" +
+            (android.os.SystemClock.elapsedRealtime() - inventoryAt))
+        onPhase("Actualizando los datos de lectura…")
+        val mergeAt = android.os.SystemClock.elapsedRealtime()
         val manager = BackupManager(db, BuildConfig.VERSION_NAME, filesDir)
         for (json in inv.states) {
             try { manager.restoreJson(json, synchronize = true) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { /* Isolate invalid peer metadata. */ }
         }
+        android.util.Log.d("BiaDownload", "merge_ms=" +
+            (android.os.SystemClock.elapsedRealtime() - mergeAt))
         var completed = 0
         val failures = mutableListOf<String>()
-        val unique = hashes.distinct()
         for ((index, hash) in unique.withIndex()) {
             coroutineContext.ensureActive()
             val book = db.bookDao().findByHash(hash)
@@ -1123,8 +1180,14 @@ object SharedLibrary {
                     OriginalLinker(filesDir).sha256Hex(File(book.localPath)) != hash) {
                     val file = File.createTempFile("shared-download-", ".tmp", cacheDir)
                     try {
+                        onPhase("Descargando y verificando el original…")
+                        val copyAt = android.os.SystemClock.elapsedRealtime()
                         runInterruptible { verifiedCopy(store, inv, book, file) }
+                        android.util.Log.d("BiaDownload", "verified_copy_ms=" +
+                            (android.os.SystemClock.elapsedRealtime() - copyAt))
                         coroutineContext.ensureActive()
+                        onPhase("Guardando el libro en el dispositivo…")
+                        val commitAt = android.os.SystemClock.elapsedRealtime()
                         // This local copy/Room update is an atomic, verified per-book operation.
                         // Finish its short commit if cancellation arrives after the remote read.
                         withContext(kotlinx.coroutines.NonCancellable) {
@@ -1134,6 +1197,8 @@ object SharedLibrary {
                                 ?: error("No se puede colocar el original en el dispositivo.")
                             check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) { "El libro ya no pertenece a la biblioteca." }
                         }
+                        android.util.Log.d("BiaDownload", "local_commit_ms=" +
+                            (android.os.SystemClock.elapsedRealtime() - commitAt))
                     } finally { file.delete() }
                 }
                 completed++

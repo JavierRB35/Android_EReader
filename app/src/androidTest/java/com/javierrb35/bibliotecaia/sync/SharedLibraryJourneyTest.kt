@@ -762,6 +762,73 @@ class SharedLibraryJourneyTest {
         } finally { db.close(); root.deleteRecursively() }
     }
 
+    @Test fun singleKnownDownloadMergesSelectedMetadataAndDefersUnrelatedChanges() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "download-selective-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val local = File(root, "local").apply { mkdirs() }
+        val cache = File(root, "cache").apply { mkdirs() }
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val base = TestStore(cloud, namedOriginals = true)
+        val reads = mutableListOf<String>()
+        val phases = mutableListOf<String>()
+        val store = object : SharedStore by base {
+            override fun open(item: SharedDocumentStore.Item): InputStream {
+                if (item.name.endsWith(".epub")) reads.add(item.name)
+                return base.open(item)
+            }
+            override fun extract(item: SharedDocumentStore.Item, file: File, hash: String, size: Long) {
+                reads.add(item.name)
+                base.extract(item, file, hash, size)
+            }
+        }
+        try {
+            val books = (1..100).map { index ->
+                val file = File(cloud, "selective-$index.epub").apply { writeText("Original $index") }
+                BookEntity("selective-$index", "Libro $index", "Autor", BookFormat.EPUB,
+                    file.name, "", SharedDocumentStore.hash(file.readBytes()), file.length(), index.toLong())
+            }
+            books.forEach { a.bookDao().insert(it) }
+            val selected = books.first()
+            val unrelated = books.last()
+            assertTrue(SharedLibrary.syncStore(base, a, "a".repeat(32), root).errors.isEmpty())
+            assertTrue(SharedLibrary.readCatalogueStore(base, b).errors.isEmpty())
+            a.readingDao().savePosition(ReadingPositionEntity(selected.id, "chapter:2", .2f, 1000L))
+            a.readingDao().savePosition(ReadingPositionEntity(unrelated.id, "chapter:3", .3f, 1000L))
+            val note = AnnotationEntity("selected-download-note", selected.id, "chapter:2",
+                "quote", "note from A", "NOTE", 0, 1L, 1001L)
+            val unrelatedNote = note.copy(id = "unrelated-download-note", bookId = unrelated.id)
+            a.readingDao().insertAnnotation(note)
+            a.readingDao().insertAnnotation(unrelatedNote)
+            assertTrue(SharedLibrary.syncStore(base, a, "a".repeat(32), root, verifyOriginals = false).errors.isEmpty())
+
+            val result = SharedLibrary.downloadBatchStore(store, b, listOf(selected.contentHash), local, cache,
+                onPhase = { phases.add(it); Unit })
+            assertEquals(1, result.completed)
+            assertTrue(result.failures.toString(), result.failures.isEmpty())
+            assertEquals(listOf(selected.fileName), reads)
+            assertEquals(selected.contentHash, SharedDocumentStore.hash(
+                File(b.bookDao().findByHash(selected.contentHash)!!.localPath).readBytes()))
+            assertEquals("chapter:2", b.readingDao().position(selected.id)?.locator)
+            assertEquals(note.body, b.readingDao().annotation(note.id)?.body)
+            assertNull(b.readingDao().position(unrelated.id))
+            assertNull(b.readingDao().annotation(unrelatedNote.id))
+            assertEquals(100, b.backupDao().booksAll().size)
+            assertEquals(listOf("Localizando el original en la biblioteca…", "Actualizando los datos de lectura…",
+                "Descargando y verificando el original…", "Guardando el libro en el dispositivo…"), phases)
+            assertTrue(cache.listFiles()!!.isEmpty())
+
+            // Normal catalogue reconciliation still retrieves deferred changes;
+            // it must not download another original or lose the local link.
+            assertTrue(SharedLibrary.readCatalogueStore(store, b, local).errors.isEmpty())
+            assertEquals("chapter:3", b.readingDao().position(unrelated.id)?.locator)
+            assertEquals(unrelatedNote.body, b.readingDao().annotation(unrelatedNote.id)?.body)
+            assertTrue(File(b.bookDao().findByHash(selected.contentHash)!!.localPath).isFile)
+            assertEquals(listOf(selected.fileName), reads)
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun importingOneBookDoesNotReadExistingOriginals() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "import-incremental-" + UUID.randomUUID()).apply { mkdirs() }
@@ -1702,6 +1769,15 @@ class SharedLibraryJourneyTest {
             } catch (_: IllegalArgumentException) {}
             assertTrue(began)
             assertNull(a.bookDao().findById(book.id))
+            // A stale peer must not download a deleted generation even if the
+            // provider has not yet physically removed its original.
+            val peerLocal = File(root, "peer-local").apply { mkdirs() }
+            val peerCache = File(root, "peer-cache").apply { mkdirs() }
+            val blocked = SharedLibrary.downloadBatchStore(base, b, listOf(book.contentHash), peerLocal, peerCache)
+            assertEquals(0, blocked.completed)
+            assertEquals(1, blocked.failures.size)
+            assertNull(b.bookDao().findByHash(book.contentHash))
+            assertTrue(peerCache.listFiles()!!.isEmpty())
             // Resume even though the Room row was already removed.
             SharedLibrary.deletePermanentStore(base, a, "a".repeat(32), root, book)
             assertFalse(original.exists())

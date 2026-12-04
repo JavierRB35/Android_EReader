@@ -591,7 +591,11 @@ class BookDetailActivity : AppCompatActivity() {
         progress.show()
         job = lifecycleScope.launch {
             try {
-                BackupRoutine.downloadBook(applicationContext, db, BuildConfig.VERSION_NAME, current.contentHash)
+                BackupRoutine.downloadBook(applicationContext, db, BuildConfig.VERSION_NAME, current.contentHash) { phase ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        progress.setMessage(phase)
+                    }
+                }
                 val downloaded = requireNotNull(db.bookDao().findById(current.id))
                 check(com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(downloaded)) {
                     "No se ha confirmado la copia local. Puedes volver a intentarlo."

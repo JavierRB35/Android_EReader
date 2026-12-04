@@ -1,3 +1,8 @@
+## #138 — descarga individual lenta (04/12/2026)
+- Orden expresa del propietario: corregir #138. Base 857b3640, rama fix/138-selective-download-20261204. Aceptación previa v0.1.202 no equivale a rendimiento actual. Reincidencia B09: EPUB 1,8 MB; duración y versión instalada sin medición.
+- Descarga de libro conocido en carpeta nombrada conserva inventario fresco y verificación SHA-256, limita reconciliación inmediata a metadatos del seleccionado y programa reconciliación general existente. Bajas del seleccionado/ambigüedad y modos históricos conservan ruta completa. Progreso por fase y medición local BiaDownload sin datos privados. No tocar rama de #172 ni datos reales.
+- Prueba de 100 libros con notas/posiciones de seleccionado y no seleccionado, reconciliación posterior, un único original leído; regresión de baja remota antes de borrado físico. CI exacta pendiente. Siguiente: acreditar gates, integrar/publicar conforme AGENTS, medir Drive físico y verificar criterios restantes de #138 (incluidos originales no localizados, sin reset ni nueva migración).
+
 
 ## C07 — 02/12/2026, diagnóstico instrumental
 

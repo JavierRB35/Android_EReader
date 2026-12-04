@@ -1,0 +1,2 @@
+- Descarga individual: se priorizan los datos del libro solicitado y se evita integrar toda la biblioteca antes de abrirlo.
+- El aviso de descarga indica la fase real; se conserva la comprobación de integridad del original y la sincronización de notas y posiciones.
