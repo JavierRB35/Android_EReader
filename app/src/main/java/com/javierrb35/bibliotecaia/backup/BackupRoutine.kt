@@ -186,14 +186,20 @@ object BackupRoutine {
             }
         }
 
-    suspend fun downloadBook(context: Context, database: AppDatabase, version: String, hash: String) =
+    suspend fun downloadBook(context: Context, database: AppDatabase, version: String, hash: String,
+                             onPhase: suspend (String) -> Unit = {}) =
         withContext(Dispatchers.IO) {
+            val waitingAt = android.os.SystemClock.elapsedRealtime()
+            onPhase("Esperando el acceso a la biblioteca…")
             lock.withLock {
+                android.util.Log.d("BiaDownload", "backup_lock_ms=" +
+                    (android.os.SystemClock.elapsedRealtime() - waitingAt))
                 if (com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(context)) {
-                    com.javierrb35.bibliotecaia.sync.SharedLibrary.download(context, database, hash)
+                    com.javierrb35.bibliotecaia.sync.SharedLibrary.download(context, database, hash, onPhase)
                     return@withLock
                 }
                 val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                onPhase("Recuperando el original de la copia…")
                 val result = CompleteBackupManager(context.applicationContext, database, version)
                     .restoreFrom(uri, setOf(hash))
                 rememberCentral(context, uri, result.catalogueHashes)
