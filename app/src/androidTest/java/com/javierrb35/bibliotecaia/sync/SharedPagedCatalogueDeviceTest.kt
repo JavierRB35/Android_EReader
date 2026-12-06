@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.backup.CatalogueExporter
 import com.javierrb35.bibliotecaia.backup.CataloguePages
 import com.javierrb35.bibliotecaia.backup.CatalogueReceiptCodec
+import com.javierrb35.bibliotecaia.backup.CatalogueReceiptIndex
 import com.javierrb35.bibliotecaia.backup.CatalogueRestorer
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookEntity
@@ -140,6 +141,30 @@ class SharedPagedCatalogueDeviceTest {
             store.duplicate = null
             assertEquals(20L, SharedPagedCatalogue.restore(store, manifest, b, "test", root).booksRestored)
         }
+    }
+
+    @Test fun receiptIndexKeepsAliasesAndRejectsDuplicateBatchAtomically() = fixture { _, _, root, _ ->
+        val original = book(1)
+        val aliases = (0 until 130).map { receipt(original).copy(name = "Alias-$it.epub") }
+            .sortedBy(CatalogueReceiptCodec::key)
+        val different = receipt(book(2))
+        CatalogueReceiptIndex.create(root).use { index ->
+            index.addBatch(aliases + different)
+            assertEquals(131L, index.count())
+            assertEquals((aliases + different).sortedBy(CatalogueReceiptCodec::key), index.ordered().toList())
+            val first = index.forHash(original.contentHash, limit = 64)
+            val second = index.forHash(original.contentHash, CatalogueReceiptCodec.key(first.last()), 64)
+            val third = index.forHash(original.contentHash, CatalogueReceiptCodec.key(second.last()), 64)
+            assertEquals(aliases, first + second + third)
+            assertTrue(index.forHash(original.contentHash, CatalogueReceiptCodec.key(third.last())).isEmpty())
+            try {
+                index.addBatch(listOf(receipt(book(3)), aliases.first()))
+                fail("Duplicate receipt must roll back the entire batch")
+            } catch (_: android.database.sqlite.SQLiteConstraintException) { }
+            assertEquals(131L, index.count())
+            assertTrue(index.forHash(book(3).contentHash).isEmpty())
+        }
+        assertEquals(0, root.listFiles()!!.size)
     }
 
     @Test fun forgedReceiptRejectedByExporterAndReceiverBeforeAnyRoomChanges() = fixture { a, b, root, store ->
