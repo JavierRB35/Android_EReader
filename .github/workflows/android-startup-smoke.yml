@@ -27,7 +27,7 @@ jobs:
   emulator:
     name: Launch Biblioteca IA on Android emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.catalogue_volume != '0' && inputs.catalogue_volume != '' && 90 || 45 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
