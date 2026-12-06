@@ -387,3 +387,14 @@ CataloguePagesDeviceTest incluido en startup, pendiente Android real/emulador.
 Modal de anotaciones: f87eddd general193/194; XML muestra foco en TextView sin modal.
 Se registra duración real de gesto, demora de inyección, foco y scroll en BiaTestTap
 para diagnosticar; no existe todavía corrección acreditada ni se omite la prueba.
+
+
+#193, b1bde3c: siete workflows SUCCESS, incluidos transporte Android y general.
+Captura Windows corregida inspeccionada; acciones/estado completos. No convertir
+intermitencia anterior en corrección acreditada. Nuevo exportador preparado:
+CatalogueExportDeviceTest compara cada campo con exportación legada, incluye PDF
+histórico, notas sin libro, bajas de notas/libros, versiones, años, favoritos,
+jerarquía y preferencias analíticas. Verifica consultas LIMIT/indexadas sin OFFSET,
+1.001 libros, 32 por consulta, cancelación sin tocar ajenos y snapshot frente a escritor
+concurrente. CatalogueRowsTest cubre claves/UTF8, campos privados excluidos y
+conservación de registros históricos. Nuevas pruebas aún pendientes de CI.

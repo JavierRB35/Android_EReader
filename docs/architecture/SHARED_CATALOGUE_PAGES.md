@@ -66,3 +66,22 @@ limpieza. Suite 5,247 s. No es benchmark de Room, Android, Drive ni catálogo co
 `CataloguePagesDeviceTest`: preparado para el `org.json` real de Android,
 1.001 notas Unicode/emoji/timestamp, fallo de última página y recuento fraccional.
 Incluido en startup, todavía pendiente de CI. No cambia bibliotecas existentes.
+
+
+## Exportador Room preparado (incremento posterior)
+CatalogueExporter usa consultas por clave indexable, lotes SQL de 32 y Encoder
+incremental: el límite de 256 filas del archivo no implica cargar 256 notas grandes
+como DTO simultáneamente. Incluye la primera clave vacía histórica; evita OFFSET.
+Una transacción mantiene consistente el conjunto entre consultas. Guarda solo en
+staging privado propio, cancelable, y borra sus propios parciales si falla. Un
+PreparedMetadata no es una biblioteca publicable: falta historia y recibos, además
+de validación relacional y coordinación. No conectado a SharedLibrary.
+
+Los valores usan exactamente los serializadores BackupCodec existentes. Claves de
+entidad se derivan de sus campos; hex UTF-8 conserva orden SQL BINARY incluso con
+identificadores suplementarios y tuplas de prefijos. El adaptador de lectura
+reutiliza BackupCodec para validación por entidad, todavía sin remapeo entre páginas.
+CatalogueExportDeviceTest compara todos los campos de1.001 libros y relaciones,
+conserva PDF histórico, bajas, datos analíticos y rutas locales; prueba cancelación,
+consistencia frente a escritor concurrente y planes de consulta indexados. Escrito,
+pendiente de ejecución. CatalogueRowsTest añade5 pruebas de campos/identidades.

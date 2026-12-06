@@ -818,3 +818,24 @@ antecedente ya registrado; modal de nota no falló en esta ejecución. Ambos req
 diagnóstico, no declarar corregidos por intermitencia. Nuevo incremento067c242
 prepara transporte por páginas no activado, pruebaAndroid, diagnósticos de gesto y
 ajuste visualWindows. Desconexión temporal resuelta; HEAD comprobado antes de push.
+
+
+## #193 — b1bde3c acreditado y exportador Room preparado (06/12/2026)
+Los siete workflows de b1bde3c terminaron SUCCESS: Windows47639177199,
+quality47639177196, startup47639177249, general47639177244, anotaciones47639177274,
+Scriptura47639177246 y lectura47639177286. CataloguePagesDeviceTest se ejecutó en
+startup; transporte todavía no activado. El general correcto no acredita una
+corrección de los fallos intermitentes anteriores; se conservan diagnósticos.
+Nueva captura Windows inspeccionada: pie y estado visibles, sin solapamiento con
+barra de tareas. Self-test EXE 16/16, evidencia en docs/qa/evidence/windows-bulk-193.
+
+Preparado CatalogueExporter: snapshot consistente dentro de transacción Room,
+consultas por clave con índices y lotes de 32, codificación incremental a 256 filas/1 MiB,
+serializadores BackupCodec compartidos sin cambiar campos, preparación local y
+limpieza propia ante cancelación/fallo. CatalogueRows conserva orden SQL BINARY
+mediante claves hex UTF-8 y reutiliza validador de entidades existente. No publica
+catálogo ni recibos/historial, no se conecta aún a SharedLibrary.
+Ocho pruebas de transporte reejecutadas tras adaptar Encoder: correctas localmente,
+6,041s Xmx192m. EXPLAIN localSQLite confirma índices, no pruebaAndroid. Cinco nuevas
+pruebas JVM de filas y tres instrumentadas de exportación (1001 libros, todos los
+campos/relaciones, cancelación, escritura concurrente e índices) preparadas; CI pendiente.

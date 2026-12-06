@@ -124,3 +124,15 @@ atómica entre páginas; después lector/productor Windows del mismo contrato y
 coordinación. No activar v3 ni producción con adaptadores incompletos. Ver diseño.
 El objetivo Codex sigue activo. No hay bloqueo externo sostenido ni nueva aprobación
 necesaria. Usuario hará aceptación física cuando los ejecutables completos estén listos.
+
+
+## Último estado (exportación preparada)
+Remoto b1bde3c terminó con 7/7 SUCCESS; todos los runs exactos en estado vivo. PNG Windows
+corregido ya inspeccionado y copiado al repo. No hace falta repetir esa build sin
+cambiar sus fuentes. Nuevos archivos CatalogueExporter, CatalogueRows y pruebas:
+exportación acotada desde Room de metadatos dentro de transacción, no activada ni completa
+sin recibos/historial. BackupDao añade 14 consultas por clave; comprobar compilador Room
+acepta comparaciones de tuplas y EXPLAIN Android usa un índice. Encoder ahora permite
+productor suspendido; ocho pruebas locales siguen correctas. Cinco pruebas JVM y tres Android
+nuevas pendientes de CI. No hay SDK Android local; pruebas de app en CI. Mantener todos los
+campos y contenido existentes, no activar v3 antes de remapeo global y rollback.

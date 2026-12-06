@@ -78,7 +78,7 @@ object BackupCodec {
         })
         root.put("deletedBooks", JSONArray().apply {
             snapshot.deletedBooks.sortedBy { it.contentHash }.forEach {
-                put(JSONObject().put("hash", it.contentHash).put("deletedAt", it.deletedAt))
+                put(deletedBookJson(it))
             }
         })
         if (snapshot.readingActivity.isNotEmpty()) {
@@ -91,16 +91,23 @@ object BackupCodec {
             root.getJSONObject("manifest").getJSONObject("counts").put("analyticsEdits", snapshot.analyticsEdits.size)
             root.put("analyticsEdits", JSONArray().apply {
                 snapshot.analyticsEdits.sortedBy { it.id }.forEach {
-                    it.validate()
-                    put(JSONObject().put("id", it.id).put("kind", it.kind).put("payload", it.payload)
-                        .put("revision", it.revision).put("writer", it.writer))
+                    put(analyticsEditJson(it))
                 }
             })
         }
         return root.toString(2)
     }
 
-    private fun bookJson(b: BookEntity): JSONObject = JSONObject()
+    internal fun deletedBookJson(book: DeletedBookEntity): JSONObject =
+        JSONObject().put("hash", book.contentHash).put("deletedAt", book.deletedAt)
+
+    internal fun analyticsEditJson(edit: ReadingAnalyticsEdit): JSONObject {
+        edit.validate()
+        return JSONObject().put("id", edit.id).put("kind", edit.kind).put("payload", edit.payload)
+            .put("revision", edit.revision).put("writer", edit.writer)
+    }
+
+    internal fun bookJson(b: BookEntity): JSONObject = JSONObject()
         .put("id", b.id)
         .put("title", b.title)
         .put("authors", b.authors ?: JSONObject.NULL)
@@ -118,29 +125,29 @@ object BackupCodec {
         .put("favorite", b.favorite)
         .put("progress", b.progress.toDouble())
 
-    private fun synopsisJson(s: BookSynopsisEntity): JSONObject = JSONObject()
+    internal fun synopsisJson(s: BookSynopsisEntity): JSONObject = JSONObject()
         .put("book_id", s.bookId).put("text", s.text)
         .put("provider", s.provider).put("generated_at", s.generatedAt)
         .put("spoiler_safe", s.spoilerSafe)
 
-    private fun classificationJson(c: BookClassificationEntity): JSONObject = JSONObject()
+    internal fun classificationJson(c: BookClassificationEntity): JSONObject = JSONObject()
         .put("book_id", c.bookId).put("status", c.status).put("basis", c.basis)
         .put("provider", c.provider ?: JSONObject.NULL)
         .put("processed_at", c.processedAt)
 
-    private fun categoryJson(c: CategoryEntity): JSONObject = JSONObject()
+    internal fun categoryJson(c: CategoryEntity): JSONObject = JSONObject()
         .put("id", c.id).put("name", c.name)
         .put("parent_id", c.parentId ?: JSONObject.NULL).put("sort_order", c.sortOrder)
 
-    private fun tagJson(t: TagEntity): JSONObject = JSONObject().put("id", t.id).put("name", t.name)
+    internal fun tagJson(t: TagEntity): JSONObject = JSONObject().put("id", t.id).put("name", t.name)
 
-    private fun collectionJson(c: CollectionEntity): JSONObject =
+    internal fun collectionJson(c: CollectionEntity): JSONObject =
         JSONObject().put("id", c.id).put("name", c.name).put("created_at", c.createdAt)
 
-    private fun refJson(first: String, second: String): JSONObject =
+    internal fun refJson(first: String, second: String): JSONObject =
         JSONObject().put("first", first).put("second", second)
 
-    private fun annotationJson(a: AnnotationEntity): JSONObject = JSONObject()
+    internal fun annotationJson(a: AnnotationEntity): JSONObject = JSONObject()
         .put("id", a.id)
         .put("book_id", a.bookId ?: JSONObject.NULL)
         .put("locator", a.locator ?: JSONObject.NULL)
@@ -152,11 +159,11 @@ object BackupCodec {
         .put("updated_at", a.updatedAt)
         .put("deleted_at", a.deletedAt ?: JSONObject.NULL)
 
-    private fun versionJson(v: AnnotationVersionEntity): JSONObject = JSONObject()
+    internal fun versionJson(v: AnnotationVersionEntity): JSONObject = JSONObject()
         .put("id", v.id).put("annotation_id", v.annotationId)
         .put("body", v.body).put("color", v.color).put("saved_at", v.savedAt)
 
-    private fun positionJson(p: ReadingPositionEntity): JSONObject = JSONObject()
+    internal fun positionJson(p: ReadingPositionEntity): JSONObject = JSONObject()
         .put("book_id", p.bookId).put("locator", p.locator)
         .put("progress", p.progress.toDouble()).put("updated_at", p.updatedAt)
 

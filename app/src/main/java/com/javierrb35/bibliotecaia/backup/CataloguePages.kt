@@ -84,38 +84,53 @@ internal object CataloguePages {
      * leave immutable orphan pages, but must never publish a manifest for them.
      */
     fun partition(section: Section, rows: Sequence<Row>): Sequence<Page> = sequence {
-        val prefix = "{\"version\":1,\"section\":" + JSONObject.quote(section.wire) + ",\"rows\":["
-        val suffix = "]}"
-        val overhead = (prefix + suffix).toByteArray(Charsets.UTF_8).size
-        val pending = ArrayList<String>(MAX_ROWS)
-        var byteCount = overhead
-        var first = ""
-        var last = ""
-        var previous: String? = null
-        fun page(): Page {
+        val encoder = Encoder(section)
+        rows.forEach { row -> encoder.add(row)?.let { yield(it) } }
+        encoder.finish()?.let { yield(it) }
+    }
+
+    /** Same bounded encoder for a suspend Room producer, without blocking bridges. */
+    class Encoder(private val section: Section) {
+        private val prefix = "{\"version\":1,\"section\":" + JSONObject.quote(section.wire) + ",\"rows\":["
+        private val suffix = "]}"
+        private val overhead = (prefix + suffix).toByteArray(Charsets.UTF_8).size
+        private val pending = ArrayList<String>(MAX_ROWS)
+        private var byteCount = overhead
+        private var first = ""
+        private var last = ""
+        private var previous: String? = null
+        private var finished = false
+        private fun page(): Page {
             val bytes = (prefix + pending.joinToString(",") + suffix).toByteArray(Charsets.UTF_8)
             check(bytes.size == byteCount && bytes.size <= MAX_PAGE_BYTES)
             return Page(Reference(section, hash(bytes), bytes.size, pending.size, first, last), bytes)
         }
-        for (row in rows) {
+        fun add(row: Row): Page? {
+            check(!finished)
             require(validKey(row.key) && (previous == null || row.key > previous!!)) {
                 "Claves de catálogo duplicadas o desordenadas."
             }
             val json = "{\"key\":" + JSONObject.quote(row.key) + ",\"value\":" + canonical(row.value) + "}"
             val size = json.toByteArray(Charsets.UTF_8).size
             require(size + overhead <= MAX_PAGE_BYTES) { "Registro de catálogo demasiado grande." }
-            if (pending.isNotEmpty() && (pending.size == MAX_ROWS || byteCount + 1 + size > MAX_PAGE_BYTES)) {
-                yield(page())
+            val ready = if (pending.isNotEmpty() && (pending.size == MAX_ROWS || byteCount + 1 + size > MAX_PAGE_BYTES)) {
+                val complete = page()
                 pending.clear()
                 byteCount = overhead
-            }
+                complete
+            } else null
             if (pending.isEmpty()) first = row.key else byteCount++
             pending.add(json)
             byteCount += size
             last = row.key
             previous = row.key
+            return ready
         }
-        if (pending.isNotEmpty()) yield(page())
+        fun finish(): Page? {
+            check(!finished)
+            finished = true
+            return if (pending.isEmpty()) null else page().also { pending.clear() }
+        }
     }
 
     private fun validate(references: List<Reference>) {

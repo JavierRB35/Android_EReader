@@ -83,6 +83,52 @@ interface BackupDao {
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteBookRow(id: String)
 
+    // ---------- Bounded catalogue export (#193; not activated in shared sync) ----------
+    // The leading >= predicate is indexable even on the first inclusive page.
+    // Empty historical IDs are retained. No OFFSET and no whole-table DTO lists.
+
+    @Query("SELECT * FROM books WHERE contentHash >= :after AND (:inclusive OR contentHash > :after) ORDER BY contentHash LIMIT :limit")
+    suspend fun catalogueBooks(after: String, inclusive: Boolean, limit: Int): List<BookEntity>
+
+    @Query("SELECT * FROM categories WHERE id >= :after AND (:inclusive OR id > :after) ORDER BY id LIMIT :limit")
+    suspend fun catalogueCategories(after: String, inclusive: Boolean, limit: Int): List<CategoryEntity>
+
+    @Query("SELECT * FROM tags WHERE id >= :after AND (:inclusive OR id > :after) ORDER BY id LIMIT :limit")
+    suspend fun catalogueTags(after: String, inclusive: Boolean, limit: Int): List<TagEntity>
+
+    @Query("SELECT * FROM collections WHERE id >= :after AND (:inclusive OR id > :after) ORDER BY id LIMIT :limit")
+    suspend fun catalogueCollections(after: String, inclusive: Boolean, limit: Int): List<CollectionEntity>
+
+    @Query("SELECT * FROM deleted_books WHERE contentHash >= :after AND (:inclusive OR contentHash > :after) ORDER BY contentHash LIMIT :limit")
+    suspend fun catalogueDeletions(after: String, inclusive: Boolean, limit: Int): List<DeletedBookEntity>
+
+    @Query("SELECT * FROM annotations WHERE id >= :after AND (:inclusive OR id > :after) ORDER BY id LIMIT :limit")
+    suspend fun catalogueAnnotations(after: String, inclusive: Boolean, limit: Int): List<AnnotationEntity>
+
+    @Query("SELECT * FROM annotation_versions WHERE id >= :after AND (:inclusive OR id > :after) ORDER BY id LIMIT :limit")
+    suspend fun catalogueVersions(after: String, inclusive: Boolean, limit: Int): List<AnnotationVersionEntity>
+
+    @Query("SELECT * FROM reading_positions WHERE bookId >= :after AND (:inclusive OR bookId > :after) ORDER BY bookId LIMIT :limit")
+    suspend fun cataloguePositions(after: String, inclusive: Boolean, limit: Int): List<ReadingPositionEntity>
+
+    @Query("SELECT * FROM book_synopses WHERE bookId >= :after AND (:inclusive OR bookId > :after) ORDER BY bookId LIMIT :limit")
+    suspend fun catalogueSynopses(after: String, inclusive: Boolean, limit: Int): List<BookSynopsisEntity>
+
+    @Query("SELECT * FROM book_classifications WHERE bookId >= :after AND (:inclusive OR bookId > :after) ORDER BY bookId LIMIT :limit")
+    suspend fun catalogueClassifications(after: String, inclusive: Boolean, limit: Int): List<BookClassificationEntity>
+
+    @Query("SELECT * FROM reading_analytics_edits WHERE id >= :after AND (:inclusive OR id > :after) ORDER BY id LIMIT :limit")
+    suspend fun catalogueAnalytics(after: String, inclusive: Boolean, limit: Int): List<ReadingAnalyticsEdit>
+
+    @Query("SELECT * FROM book_categories WHERE (bookId, categoryId) >= (:first, :second) AND (:inclusive OR (bookId, categoryId) > (:first, :second)) ORDER BY bookId, categoryId LIMIT :limit")
+    suspend fun catalogueBookCategories(first: String, second: String, inclusive: Boolean, limit: Int): List<BookCategoryCrossRef>
+
+    @Query("SELECT * FROM book_tags WHERE (bookId, tagId) >= (:first, :second) AND (:inclusive OR (bookId, tagId) > (:first, :second)) ORDER BY bookId, tagId LIMIT :limit")
+    suspend fun catalogueBookTags(first: String, second: String, inclusive: Boolean, limit: Int): List<BookTagCrossRef>
+
+    @Query("SELECT * FROM collection_books WHERE (collectionId, bookId) >= (:first, :second) AND (:inclusive OR (collectionId, bookId) > (:first, :second)) ORDER BY collectionId, bookId LIMIT :limit")
+    suspend fun catalogueCollectionBooks(first: String, second: String, inclusive: Boolean, limit: Int): List<CollectionBookCrossRef>
+
     // ---------- Restauración (aditiva; jamás borra ni sobrescribe libros existentes) ----------
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
