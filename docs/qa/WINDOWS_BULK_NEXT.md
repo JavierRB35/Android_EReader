@@ -102,3 +102,25 @@ SHARED_CATALOGUE_PAGES.md. Prueba Android añadida al script startup, aún sin C
 Compilador Kotlin2.0.21 y dependencias locales en /workspace/kotlin-check; clases
 compiladas ahí. No Android SDK local. PlatformNoteTap solo añade diagnósticos para
 fallo del modal, sin cambiar gesto/aserciones. No dar por resuelto por una pasada.
+
+
+## Continuidad tras reconexión (06/12/2026)
+El entorno se desconectó y recuperó sin perder el commit local 067c242. Se comprobó
+HEAD local y remoto antes de repetir operaciones: remoto seguía 1a034d8, ningún
+push interrumpido. Main permanece ddc8d06c. Publicar estos commits y validar nuevo
+HEAD antes de dar por acreditados transporte Android o ajuste de pantalla.
+
+1a034d8 terminó: Windows47638053573, quality47638053515, startup47638053593 y
+anotaciones47638053714 SUCCESS. General47638053516 otra vez193/194, esta vez
+AutomaticDictionaryGestureDeviceTest.longPressShowsPanelAndBackDismissesItWithoutLosingNativeSelectionActions:
+«Back must dismiss the dictionary», el panel seguía presente. Antecedente idéntico
+en REGRESSION_REGISTER #172/HEAD6dd69d6. El modal anterior no falló esta vez;
+no deducir solución de una pasada. Diagnosticar foco/selección/back y tiempos sin
+eliminar ni reintentar automáticamente las aserciones. Nuevo BiaTestTap registra
+estos datos. Publicación de avance en #193, comentario7455943677; PR195actualizada.
+
+Siguiente unidad: integrar exportación Room por clave y validación/reconciliación
+atómica entre páginas; después lector/productor Windows del mismo contrato y
+coordinación. No activar v3 ni producción con adaptadores incompletos. Ver diseño.
+El objetivo Codex sigue activo. No hay bloqueo externo sostenido ni nueva aprobación
+necesaria. Usuario hará aceptación física cuando los ejecutables completos estén listos.

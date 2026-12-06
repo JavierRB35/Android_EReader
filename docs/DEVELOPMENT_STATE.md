@@ -810,3 +810,11 @@ por clave, remapeo global de identidades, transacción total, migración y concu
 No confundir este transporte con catálogo integrado ni con cierre del hito 3.
 Se añaden diagnósticos de duración/foco/desplazamiento al inyector de gestos del test
 para esclarecer fallo intermitente del modal; sin reintentar ni suavizar aserciones.
+
+
+#193: 1a034d8 completó 4/5 controles correctos (Windows, quality, startup, anotaciones).
+General47638053516 falló1/194 por panel del diccionario que no desaparece con Atrás,
+antecedente ya registrado; modal de nota no falló en esta ejecución. Ambos requieren
+diagnóstico, no declarar corregidos por intermitencia. Nuevo incremento067c242
+prepara transporte por páginas no activado, pruebaAndroid, diagnósticos de gesto y
+ajuste visualWindows. Desconexión temporal resuelta; HEAD comprobado antes de push.
