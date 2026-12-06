@@ -124,6 +124,44 @@ class BulkTests(unittest.TestCase):
             self.assertEqual(journal.summary()['states']['analysed'], 10)
             self.assertEqual(journal.setting('analysis_measurement')['files'], 7)
 
+    def test_recursive_drive_style_source_preserves_metadata_and_non_epub_files(self):
+        self.source = self.base / 'Mi unidad' / 'Biblioteca Ebooks Español 2026 (epub)'
+        first = illustrated(self.source / 'biblioteca' / 'Autor_uno' / 'Título con espacios.EPUB', 1)
+        second = illustrated(self.source / 'biblioteca' / '_Otros' / 'Otro título.epub', 2)
+        duplicate = self.source / 'biblioteca' / '_Otros' / 'Duplicado.epub'
+        shutil.copyfile(first, duplicate)
+        for name in ('README.txt', 'indice.csv.gz', 'indice.json.gz', 'indice-web.zip'):
+            (self.source / name).write_bytes(b'auxiliary fixture, never an EPUB')
+        before = {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()}
+        with self.analysed() as journal:
+            self.assertEqual(journal.summary()['total'], 3)
+            self.assertEqual(journal.summary()['states']['analysed'], 2)
+            self.assertEqual(journal.summary()['states']['duplicate'], 1)
+            titles = {json.loads(r[0])['title'] for r in journal.db.execute('SELECT metadata FROM files')}
+            self.assertEqual(titles, {'Historia 1', 'Historia 2'})
+            self.assertNotIn('Autor_uno', titles)
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()})
+
+    def test_unavailable_streamed_source_can_retry_without_false_mutation(self):
+        path = illustrated(self.source / 'streamed.epub')
+        with self.open() as journal:
+            with patch('bulk_importer.stamp', side_effect=OSError('source temporarily offline')):
+                journal.discover()
+            self.assertEqual(journal.summary()['states']['retryable_error'], 1)
+            self.assertEqual(journal.summary()['states']['rejected'], 0)
+            journal.retry_errors()
+            journal.discover()
+            journal.analyse()
+            before = tuple(journal.db.execute('SELECT stamp,hash,state FROM files').fetchone())
+            with patch('bulk_importer.stamp', side_effect=OSError('source temporarily offline')):
+                with self.assertRaises(OSError):
+                    journal.discover()
+            self.assertFalse(journal.setting('discovery_complete'))
+            self.assertEqual(before, tuple(journal.db.execute('SELECT stamp,hash,state FROM files').fetchone()))
+            journal.discover()
+            self.assertTrue(journal.setting('discovery_complete'))
+            self.assertEqual(before[1], sha(path.read_bytes()))
+
     def test_readonly_destination_audit_and_no_deletion(self):
         source = illustrated(self.source / 'book.epub')
         destination = self.base / 'Drive'

@@ -9,7 +9,7 @@ completa ni autorización para 160.000 originales remotos.
 `tools/calibre-migrator/bulk_app.py` es la interfaz de diagnóstico. Instalar la
 versión fijada de Pillow en un entorno Python 3.12; SQLite y Tk son parte del
 runtime. El workflow Windows genera un EXE autónomo separado, sin sustituir el
-importador anterior. Versión de candidato 0.1.0-candidate.2; no firmado con un
+importador anterior. Versión de candidato 0.1.0-candidate.3; no firmado con un
 certificado inventado. No se distribuye como release estable.
 
 1. Crear un diario SQLite **local**, fuera de las carpetas de origen y destino.
@@ -88,3 +88,18 @@ EXE empaquetado. No se deshabilita ningún gate Android.
   repetir, interrumpir, reanudar, verificar todos los hashes y datos de lectura.
 - Solo después de gates pertinentes: integración main, EXE/APK si corresponde,
   versión creciente, release, checksum y enlace verificado. No publicar WIP.
+
+
+## Orígenes en Drive para escritorio o copia local
+
+Seleccionar la raíz de la colección conserva la exploración recursiva de
+biblioteca/autor y biblioteca/_Otros. Nombres de directorios no son metadatos del
+libro. HTML, índices CSV/JSON comprimidos y ZIP auxiliares no se importan como
+EPUB. Los índices podrán aportar datos mediante coincidencia verificada; esa
+integración todavía está pendiente. No se descomprime el ZIP web completo.
+
+Leer una unidad montada puede descargar los originales para validarlos. Puede
+usarse una copia local con idéntica estructura; cada diario mantiene sus orígenes
+vinculados, de modo que cambiar de ruta requiere otro diario en este candidato.
+Un error temporal de acceso se distingue de un EPUB corrupto. El análisis no
+modifica el origen ni acredita la presencia de todos los archivos del índice.

@@ -35,7 +35,7 @@ No tocar datos reales ni fusionar WIP. PR #195 borrador. Fuente única: GitHub.
   400 ms. Helper dormía 320 ms adicionales al despacho; fe16fbf conserva el plazo
   absoluto de 320 ms, eventos reales y aserciones; detecta explícitamente exceso
   del umbral. Sin reintentos. Pendiente confirmar en nuevo CI.
-- CI de 77d824d en curso: general 47643173538, quality 47643173526, startup
+- CI de 77d824d terminó 7/7 SUCCESS (XML general 208/208); runs: general 47643173538, quality 47643173526, startup
   47643173640, Scriptura 47643173518. Windows 47643173490, anotaciones
   47643173507 y lectura 47643173536 ya SUCCESS. Consultar resultados actuales.
 - Local tras replay suspendido: CataloguePagesTest 9/9, 5,076 s, Kotlin 2.0.21,
@@ -103,3 +103,20 @@ Mínimo v2 para160k:78.210.409 bytes;200k:97.790.761 frente16 MiB, sin notas.
 Objetivo Codex activo. No hay bloqueo externo sostenido ni aprobación técnica
 ordinaria pendiente. Historia detallada en DEVELOPMENT_STATE/REGRESSION_REGISTER;
 este documento conserva sólo el estado operativo vigente.
+
+
+Último avance: 77d824d 7/7 SUCCESS, XML general208/208; siete reconciliaciones
+correctas y modal corregido. Evidencia JSON permanente. Nuevos cambios PC por origen
+Drive/local: stat temporal reintentable, estado previo conservado ante caída del
+proveedor; dos pruebas sintéticas. Candidato .3. Publicar estos cambios con benchmark.
+
+Nuevo contexto del propietario (conservar privado): origen Windows raíz en unidad
+G: montada por Drive y posible copia local. Carpeta Drive autorizada sólo como
+origen de consulta; inspección reveló biblioteca/autor y _Otros, con indice.csv.gz
+que aporta filename/sha256sum/size/title/authors/description/labels/published/
+pagecount/serie/serieseq/libid. Archivo privado descargado fuera del repo en
+/workspace/private-source-inspection/indice.csv.gz; audit-summary.json y SQLite
+local. Índice152.080 filas, hashes/rutas declarados distintos; NO verifica libros
+reales ni inventario Drive. Integrar lector incremental validado en disco y
+contraste por SHA/tamaño antes de aprovechar campos. No publicar CSV ni registros
+reales en GitHub. No descargar el ZIP web de2,19 GB ni originales en masa.

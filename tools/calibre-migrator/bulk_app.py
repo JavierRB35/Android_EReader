@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from bulk_importer import Journal
 
-VERSION = '0.1.0-candidate.2'
+VERSION = '0.1.0-candidate.3'
 LABELS = {'pending':'Pendientes de análisis', 'analysed':'Nuevos analizados',
           'duplicate':'Duplicados en origen', 'existing':'Existentes en vista local',
           'deleted':'Bajas históricas', 'transferring':'Transferencia interrumpida',
@@ -145,7 +145,7 @@ class App(tk.Tk):
         self.add(filedialog.askopenfilenames(filetypes=[('EPUB', '*.epub')]))
 
     def add_folder(self):
-        self.add([filedialog.askdirectory()])
+        self.add([filedialog.askdirectory(title='Carpeta de origen EPUB: se incluirán sus subcarpetas')])
 
     def remove(self):
         for index in reversed(self.listbox.curselection()):
@@ -240,6 +240,8 @@ class App(tk.Tk):
             'Cuota remota, conexión a Drive y velocidad de red: no acreditadas.\n'
             'Tiempo de transferencia restante: sin medición remota disponible.\n'
             'Una copia local o un recibo visible localmente no confirma disponibilidad remota.\n\n'
+            'Si el origen está en Drive para escritorio, leer los EPUB puede requerir descargarlos. '
+            'También puedes analizar una copia local de la misma estructura.\n\n'
             + '\n'.join(result['production_blockers']))
         self.replace_text(self.issues_text, '\n'.join(' · '.join(map(str,row)) for row in issues)
                           or 'Sin incidencias de inventario registradas. Consulta CSV para incidencias por archivo.')

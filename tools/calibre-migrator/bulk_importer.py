@@ -203,17 +203,25 @@ class Journal:
 
     def _discover_file(self, path, error=''):
         previous = self.db.execute('SELECT id,stamp,state FROM files WHERE path=?', (str(path),)).fetchone()
+        state = 'rejected' if error else 'pending'
         try:
             current = encoded(list(stamp(path))) if not error else None
         except OSError as exc:
+            if previous:
+                # Preserve the last verified state and stop this incomplete
+                # scan; a provider outage does not prove a source mutation.
+                raise
             current, error = None, str(exc)
+            # A streamed Drive source may be temporarily inaccessible. Keep it
+            # retryable; inability to stat it is not proof of an invalid EPUB.
+            state = 'retryable_error'
         if previous:
             # Never silently reinterpret a changed source as the old identity.
             if previous['stamp'] is not None and current != previous['stamp']:
                 self.transition(previous['id'], 'intervention', 'Origen modificado desde el análisis')
             return
         self.db.execute('INSERT INTO files(path,stamp,state,error) VALUES(?,?,?,?)',
-                        (str(path), current, 'rejected' if error else 'pending', error))
+                        (str(path), current, state, error))
 
     def analyse(self, cancelled=lambda: False, progress=lambda value: None):
         start = time.monotonic()

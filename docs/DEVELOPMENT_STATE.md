@@ -926,3 +926,28 @@ CI en curso: general 47643173538, quality 47643173526, startup 47643173640,
 lectura 47643173536, Scriptura 47643173518; Windows 47643173490 y anotaciones
 47643173507 ya SUCCESS. No cancelar estos controles para publicar el benchmark;
 revisar primero los resultados y corregir cualquier fallo del reconciliador.
+
+
+## #193 — reconciliación acreditada y origen Drive/local (06/12/2026)
+
+77d824d termina 7/7 workflows SUCCESS. General 47643173538: XML208/208, sin
+fallos/errores/skip, artefacto15985805291/SHA43ce89d197fee598c16d460d4d256c33ab550a7b7fbfc03afbeb752231799d7d
+verificado. Las siete pruebas CatalogueRestoreDeviceTest pasan (0,076–1,330 s),
+incluido rollback con originales privados, corrupción/cancelación y repetición.
+El modal antes intermitente pasa con la corrección temporal (2,847 s); no se
+elimina su aserción. Evidencia compacta en android-reconciliation-77d824d.json.
+
+El propietario facilita una raíz Drive para escritorio y el enlace a su carpeta,
+con alternativa de copia local. Inspección remota únicamente de lectura: raíz con
+biblioteca/ por autores/_Otros y auxiliares indice.csv.gz/indice.json.gz/HTML/ZIP.
+CSV con ruta, SHA-256, bytes y metadatos: candidato a enriquecimiento verificado,
+no sustituye cálculo de SHA de originales. Los datos/URLs/EPUB privados no se
+incorporan al repositorio. Índice descargado sólo para inspección, fuera del repo;
+no se importan ni modifican originales. Integración de este índice pendiente.
+
+Corregido fallo de clasificación de errores: stat inicial temporalmente fallido
+queda reintentable; si falla un nuevo escaneo de un archivo ya analizado, conserva
+su estado acreditado y marca exploración incompleta, sin inventar modificación.
+Dos pruebas sintéticas nuevas: raíz Unicode/espacios, autores/_Otros y auxiliares,
+y proveedor inaccesible/reintento. Candidato Windows ahora .3; CI nueva pendiente.
+Benchmark Android preparado en10489f1/1fe63e4; ejecutar base y volúmenes progresivos.
