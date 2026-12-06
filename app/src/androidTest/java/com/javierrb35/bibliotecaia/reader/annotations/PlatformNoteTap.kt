@@ -65,7 +65,18 @@ internal object PlatformNoteTap {
             down.recycle()
         }
         val downDispatchMs = SystemClock.uptimeMillis() - downTime
-        SystemClock.sleep(if (hold) android.view.ViewConfiguration.getLongPressTimeout().toLong() + 240L else durationMs.coerceAtMost(android.view.ViewConfiguration.getLongPressTimeout().toLong() - 80L).coerceAtLeast(1L))
+        val longPressMs = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+        if (hold) {
+            SystemClock.sleep(longPressMs + 240L)
+        } else {
+            // durationMs is the entire DOWN-to-UP interval. sendPointerSync
+            // already consumes part of it (82 ms in the recorded failure).
+            // Sleeping the full interval again turned a requested 320 ms tap
+            // into a 403 ms hold on a device with a 400 ms long-press threshold.
+            val targetDuration = durationMs.coerceAtMost(longPressMs - 80L).coerceAtLeast(1L)
+            val remaining = downTime + targetDuration - SystemClock.uptimeMillis()
+            if (remaining > 0) SystemClock.sleep(remaining)
+        }
         val upTime = SystemClock.uptimeMillis()
         val up = MotionEvent.obtain(downTime, upTime,
             MotionEvent.ACTION_UP, point[0], point[1], 0)
@@ -75,13 +86,15 @@ internal object PlatformNoteTap {
             up.recycle()
         }
         instrumentation.waitForIdleSync()
-        // Diagnose intermittent modal failures without shortening/retrying the
-        // gesture or weakening assertions. No book/note content is logged.
+        // Keep real event timestamps and the full window input pipeline.
+        // Never retry a failed gesture or log book/note content.
         instrumentation.runOnMainSync {
             android.util.Log.i("BiaTestTap", "hold=$hold requestedMs=$durationMs " +
                 "actualMs=${upTime - downTime} downDispatchMs=$downDispatchMs " +
                 "longPressMs=${android.view.ViewConfiguration.getLongPressTimeout()} " +
                 "point=${point.toList()} before=[$before] after=[${geometry()}]")
         }
+        if (!hold) assertTrue("Runner exceeded short-tap deadline: ${upTime - downTime} >= $longPressMs ms",
+            upTime - downTime < longPressMs)
     }
 }

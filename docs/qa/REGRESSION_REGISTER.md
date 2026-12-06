@@ -417,3 +417,22 @@ por prefijo: una alta mantiene hashes de páginas ajenas; suite 9/9, sin activar
 - Limpieza de copias privadas diferida hasta commit global: fallos tardíos/cancelación no pueden eliminar archivos de transacciones revertidas. Siete regresiones instrumentales nuevas: alias entre páginas/idempotencia/conflictos, bajas, UUID repetidos, relación tardía ausente, corrupción/cancelación tardía, versión incompatible y limpieza privada exacta. Pendiente ejecutarlas.
 - Verificado localmente: CataloguePagesTest 9/9, 5,076 s, Kotlin 2.0.21, JVM objetivo 17, JRE 21, heap 192 MiB; sintaxis shell y diff sin errores. No es validación Android de las clases nuevas. Estrés PC 200k previo se conserva, no se repite.
 - Pendiente: CI exacta del incremento, investigar diagnóstico del gesto intermitente, estrés Android real del catálogo, historial/recibos paginados, coordinación de escritores, migración compatible y publicación incremental, productor Windows/confirmación remota, UI final y aceptación física. PR #195 sigue WIP; no merge ni release parcial. #193 prioritario por autorización expresa; preservar #194 anterior.
+
+
+## #193 — diagnóstico de gesto y actualización de base (06/12/2026)
+
+Artefacto Android general a6a08ae `15984487840` verificado con SHA-256
+`d9950ab0e54d3e57fa05489eac936d56042a75dd47d02561f793e941fe8b3210`.
+XML: exportador 3/3 correcto (comparación íntegra/índices 5,444 s; concurrente
+0,830 s; cancelación 0,253 s). Logcat del modal fallido: tap solicitado 320 ms,
+real 403 ms, despacho DOWN 82 ms, umbral largo 400 ms. SavedMarkScrollView y
+MarkedTextTap exigen duración menor que ese umbral. El helper sumaba el tiempo
+de despacho a la espera completa. Se corrige la espera hasta el plazo absoluto
+DOWN+duración solicitada; eventos reales, ruta de ventana y aserciones de modal
+se conservan. Se añade fallo explícito si el runner excede el umbral corto;
+no hay reintento ni timestamps ficticios. Pendiente CI de la corrección.
+
+Reconciliador publicado en `012891586a54bb339f3cc397c413aa23ae7e8029`, remoto
+verificado. No arrancó CI: PR en conflicto tras nuevo main `a5c232c` (#196,
+lectura bajo demanda #194). Incorporar ese main preservando su código y ambos
+registros; el encargo #193 sigue prioritario. No afirmar pruebas de 0128915.
