@@ -103,3 +103,50 @@ jobs:
             app/build/qa-catalogue-stress/
           if-no-files-found: warn
           retention-days: 7
+
+  catalogue-stress-160k:
+    name: Catalogue stress (160000 synthetic Android books)
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 195
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Generate Android fixture
+        run: python3 tools/calibre-migrator/generate_pc_fixture.py app/src/androidTest/assets/pc-import-fixture
+      - name: Run isolated catalogue benchmark
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CATALOGUE_VOLUME: '160000'
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: sh scripts/android-catalogue-stress.sh
+      - name: Archive catalogue evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-catalogue-stress-160k
+          path: |
+            app/build/qa-catalogue-stress/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: error
+          retention-days: 7
