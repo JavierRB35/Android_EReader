@@ -1,0 +1,68 @@
+# Catálogo compartido por páginas — #193 (WIP, no activado)
+
+El límite de 10.000 recibos/16 MiB del estado compartido actual impide la misión.
+`CataloguePages` implementa el transporte acotado del nuevo catálogo; **todavía no
+se conecta a SharedLibrary ni sustituye el estado legado**. No autoriza producción
+masiva. El protocolo definitivo requiere completar y verificar los pasos de abajo.
+
+## Formato implementado
+
+Un manifiesto v3 con `app=biblioteca-ia`, `pages` y `counts` enumera las páginas
+exactas, ordenadas por sección y clave. Todas las secciones tienen recuento explícito,
+incluidas las vacías. Cada referencia declara sección, SHA-256, bytes, cantidad de
+filas y primera/última clave. Su nombre es `bia-catalog-page-v1-<sha256>.json`.
+Una página contiene `version=1`, `section` y `rows`; cada fila conserva `key` y un
+objeto `value`. El objeto transporta los campos existentes, sin abreviar ni eliminar
+contenido de notas. La validación semántica y las claves por entidad siguen pendientes.
+
+Máximos explícitos: 256 filas y 1 MiB por página, 2 MiB de manifiesto, 8.192 páginas
+y 2 GiB de preparación por generación. Registros que excedan el límite se rechazan
+con error, nunca se truncan. Los límites de una fila no se confunden con el total
+de la biblioteca. Claves duplicadas, rangos solapados/desordenados, recuentos falsos,
+versiones/secciones desconocidas, exceso de profundidad JSON, UTF-8 inválido y
+bytes corruptos/truncados/sobrantes impiden aceptar la generación.
+
+El productor consume una secuencia **ya ordenada** y conserva una página más una
+fila adelantada; el futuro adaptador Room deberá usar consultas por clave, no
+`booksAll()` seguido de `asSequence()`. El lector prepara todos los bloques en un
+directorio privado propio antes de devolver un catálogo reproducible. Una página
+ausente no produce una importación parcial. Revalida el archivo local al entregar
+cada página al consumidor. La limpieza se limita a ese directorio temporal.
+
+Esto acredita integridad del transporte, no la existencia remota de un EPUB ni
+una transacción de reconciliación. El consumidor debe envolver **todo** el replay en
+una única transacción y conservar remapeos de identidad entre páginas. No se debe
+llamar sin más a `restoreJson()` por página: relaciones y UUID equivalentes a hashes
+locales requieren un mapa común; los efectos sobre archivos deben ocurrir después
+del commit global. Una alteración local tardía debe deshacer toda la transacción.
+
+## Integración que falta antes de activar
+
+1. Exportador Room por clave y adaptadores del esquema existente para todas las
+   entidades/relaciones, bajas, datos analíticos y recibos. Historial sigue usando
+   bloques existentes, con cobertura completa y verificación conjunta.
+2. Preparación/validación semántica indexada en disco, mapa de identidades común,
+   reconciliación transaccional y pruebas A/B de conflictos y fallo en última página.
+3. Rutas/listado de `_Sincronizacion`, recepción incremental y consulta por hash
+   para preservar #194. Evitar reconstruir listas globales de páginas, libros y
+   recibos en RAM. Caché verificada, publicación de manifiesto solo después de
+   releer todas sus páginas, protección del estado anterior y ninguna limpieza de
+   páginas huérfanas sin prueba de ausencia de referencias.
+4. Migración con compatibilidad explícita. Los clientes anteriores desconocen v3:
+   no pueden continuar publicando como si el catálogo v2 anterior fuera completo.
+   Resolver anuncio/capacidades y coordinación de escritores antes de activar; no
+   inventar CAS, locks distribuidos o consistencia fuerte de Drive/SAF.
+5. Productor/lector Windows del mismo contrato, confirmación Android independiente,
+   auditoría y recuperación integradas. Originales normales y nombres preservados.
+
+## Pruebas
+
+`CataloguePagesTest`: ocho pruebas JVM ejecutadas localmente con Kotlin 2.0.21,
+bytecode objetivo 17, JRE 21 y heap máximo 192 MiB. Recorrido de 200.000 registros
+en 782 páginas, lectura diferida, todas las claves y valores comprobados tras
+preparación, partición por bytes con texto multibyte, fallos y aislamiento de
+limpieza. Suite 5,247 s. No es benchmark de Room, Android, Drive ni catálogo completo.
+
+`CataloguePagesDeviceTest`: preparado para el `org.json` real de Android,
+1.001 notas Unicode/emoji/timestamp, fallo de última página y recuento fraccional.
+Incluido en startup, todavía pendiente de CI. No cambia bibliotecas existentes.

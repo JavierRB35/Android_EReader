@@ -791,3 +791,22 @@ permanentes en `docs/qa/WINDOWS_BULK_STRESS_20261206.md`. f87eddd: quality, star
 anotaciones correctos; regresión general 193/194, modal de nota pendiente de diagnóstico.
 Windows falló por conexión SQLite del fixture sin cerrar; cierre corregido y 16/16
 locales. Publicar nueva build para verificar GUI/EXE. No hay entrega final ni release.
+
+
+## #193 — transporte acotado preparado y EXE Windows comprobado (06/12/2026)
+HEAD 1a034d8: Windows 47638053573 SUCCESS, 16/16 dentro del EXE y trabajador GUI
+real. ZIP y checksum del EXE comprobados: 20.371.702 bytes,
+825d3c2ee21af489f6c01977654701c69562763e6e80557faedf28874c95799b.
+Captura inspeccionada: pie oculto por barra de tareas en pantalla baja. Corrección
+preparada: área útil Windows y panel desplazable que cede espacio a acciones/estado;
+versión de candidato 0.1.0-candidate.2. Pendiente nueva captura CI.
+
+CataloguePages implementa páginas de 256 filas/1 MiB, manifiesto verificado y
+preparación local completa antes de replay; NO ACTIVADO en SharedLibrary. Ocho
+pruebas locales JVM correctas, incluido recorrido 200.000 registros/782 páginas
+con heap máximo 192 MiB. Prueba real org.json Android de 1.001 preparada en startup.
+Ver docs/architecture/SHARED_CATALOGUE_PAGES.md para integración pendiente: Room
+por clave, remapeo global de identidades, transacción total, migración y concurrencia.
+No confundir este transporte con catálogo integrado ni con cierre del hito 3.
+Se añaden diagnósticos de duración/foco/desplazamiento al inyector de gestos del test
+para esclarecer fallo intermitente del modal; sin reintentar ni suavizar aserciones.

@@ -89,3 +89,16 @@ NoMatchingViewException «Tu anotación». XML descargado e inspeccionado: TextV
 seleccionable tiene foco, sin modal. Causa aún no acreditada; antecedente ya figura
 en registro #172. No atribuirlo a BackupManager ni declarar corregido/reintentar
 hasta verde sin diagnóstico. Windows: fixture corregido, 16/16 local.
+
+
+## Último incremento preparado
+1a034d8 publicado, Windows47638053573 SUCCESS; EXE y PNG descargados en
+/workspace/deliverables/windows-1a034d8, checksum en estado vivo. PNG revela pie
+solapado por barra de tareas; bulk_app ahora usa área útil y reserva pie/estado,
+versióncandidate.2, pendiente nueva build. Conservar evidencia del fallo visible.
+CataloguePages y sus ocho pruebas JVM correctas localmente (5,247s, Xmx192m).
+No activado ni integrado con Room; siguiente paso concreto en
+SHARED_CATALOGUE_PAGES.md. Prueba Android añadida al script startup, aún sin CI.
+Compilador Kotlin2.0.21 y dependencias locales en /workspace/kotlin-check; clases
+compiladas ahí. No Android SDK local. PlatformNoteTap solo añade diagnósticos para
+fallo del modal, sin cambiar gesto/aserciones. No dar por resuelto por una pasada.

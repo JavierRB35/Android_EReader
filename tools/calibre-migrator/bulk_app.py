@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from bulk_importer import Journal
 
-VERSION = '0.1.0-candidate.1'
+VERSION = '0.1.0-candidate.2'
 LABELS = {'pending':'Pendientes de análisis', 'analysed':'Nuevos analizados',
           'duplicate':'Duplicados en origen', 'existing':'Existentes en vista local',
           'deleted':'Bajas históricas', 'transferring':'Transferencia interrumpida',
@@ -20,12 +20,24 @@ LABELS = {'pending':'Pendientes de análisis', 'analysed':'Nuevos analizados',
           'rejected':'Rechazados'}
 
 
+def work_area(window):
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        rect = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0):
+            return rect.left, rect.top, rect.right, rect.bottom
+    return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title('BibliotecaAI · Importación masiva · ' + VERSION)
-        self.geometry('1000x760')
-        self.minsize(820, 650)
+        left, top, right, bottom = work_area(self)
+        width, height = min(1000, right - left - 40), min(760, bottom - top - 80)
+        self.geometry(f'{width}x{height}+{left + 20}+{top + 20}')
+        self.minsize(min(820, width), min(600, height))
         self.paths = []
         self.busy = False
         self.stop = threading.Event()
@@ -60,16 +72,19 @@ class App(tk.Tk):
         self.bar = ttk.Progressbar(frame, mode='determinate', maximum=100)
         self.bar.pack(fill='x', pady=4)
         self.tabs = ttk.Notebook(frame)
-        self.tabs.pack(fill='both', expand=True, pady=8)
         self.summary_text = self.text_tab('Resumen')
         self.limits_text = self.text_tab('Disponibilidad y límites')
         self.issues_text = self.text_tab('Incidencias')
         footer = ttk.Frame(frame)
-        footer.pack(fill='x')
         self.button(footer, 'Exportar CSV…', self.export)
         self.button(footer, 'Ensayo en carpeta vacía…', self.rehearse)
         self.button(footer, 'Estado de publicación', self.blocked)
-        ttk.Label(frame, textvariable=self.status, wraplength=930).pack(anchor='w', pady=(12,0))
+        self.status_label = ttk.Label(frame, textvariable=self.status, wraplength=width - 40)
+        self.status_label.pack(side='bottom', anchor='w', pady=(8,0))
+        footer.pack(side='bottom', fill='x')
+        # Reserve footer/status before allocating the resizable notebook. A
+        # short screen must shrink the scrolling report, not hide the actions.
+        self.tabs.pack(fill='both', expand=True, pady=8)
         self.protocol('WM_DELETE_WINDOW', self.close)
         self.after(100, self.poll)
 
@@ -286,9 +301,11 @@ def main():
             with Journal(base / 'journal.sqlite') as journal:
                 assert journal.summary()['states']['analysed'] == 3
             window.update()
-            for button in window.controls:
+            left, top, right, bottom = work_area(window)
+            for button in [*window.controls, window.status_label]:
                 assert button.winfo_ismapped(), 'A control is hidden'
-                assert button.winfo_rooty() + button.winfo_height() <= window.winfo_rooty() + window.winfo_height(), 'Control clipped'
+                assert button.winfo_rooty() + button.winfo_height() <= min(bottom, window.winfo_rooty() + window.winfo_height()), 'Control clipped by window or taskbar'
+                assert left <= button.winfo_rootx() and button.winfo_rootx() + button.winfo_width() <= right, 'Control clipped horizontally'
             if os.name == 'nt':
                 from PIL import ImageGrab
                 x, y = window.winfo_rootx(), window.winfo_rooty()

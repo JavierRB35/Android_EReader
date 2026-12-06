@@ -1,0 +1,291 @@
+package com.javierrb35.bibliotecaia.backup
+
+import java.io.Closeable
+import java.io.File
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.file.Files
+import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/**
+ * Bounded wire format for the large shared catalogue (#193).
+ *
+ * NOT activated in SharedLibrary yet. Transport integrity is not semantic Room
+ * validation or proof that Drive has uploaded an original. The caller must stage
+ * every page, validate identities/relations, and replay inside ONE DB transaction.
+ * Legacy states and originals must remain available until migration is verified.
+ */
+internal object CataloguePages {
+    const val MAX_ROWS = 256
+    const val MAX_PAGE_BYTES = 1024 * 1024
+    const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    const val MAX_PAGES = 8192
+    const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
+    private val hashPattern = Regex("[a-f0-9]{64}")
+    private val namePattern = Regex("bia-catalog-page-v1-([a-f0-9]{64})\\.json")
+
+    // Definition order is part of the wire contract, not arbitrary enum sorting.
+    enum class Section(val wire: String) {
+        CATEGORIES("categories"), TAGS("tags"), COLLECTIONS("collections"),
+        DELETED_BOOKS("deletedBooks"), BOOKS("books"),
+        BOOK_CATEGORIES("bookCategories"), BOOK_TAGS("bookTags"),
+        COLLECTION_BOOKS("collectionBooks"), ANNOTATIONS("annotations"),
+        VERSIONS("annotationVersions"), POSITIONS("readingPositions"),
+        SYNOPSES("bookSynopses"), CLASSIFICATIONS("bookClassifications"),
+        ANALYTICS_EDITS("analyticsEdits"), ORIGINALS("originals");
+
+        companion object {
+            fun parse(value: String): Section = requireNotNull(entries.find { it.wire == value }) {
+                "Sección de catálogo desconocida."
+            }
+        }
+    }
+
+    data class Row(val key: String, val value: JSONObject)
+    data class Reference(val section: Section, val hash: String, val bytes: Int,
+                         val count: Int, val first: String, val last: String) {
+        val name: String get() = "bia-catalog-page-v1-$hash.json"
+    }
+    data class Page(val reference: Reference, val bytes: ByteArray)
+    data class Manifest(val references: List<Reference>)
+    fun isName(name: String): Boolean = namePattern.matches(name)
+    fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+
+    private fun validKey(key: String) = key.isNotEmpty() && key.length <= 1024 &&
+        key.none { it.code < 32 || it in '\uD800'..'\uDFFF' }
+
+    /** Stable object property ordering. Verification always hashes original bytes. */
+    private fun canonical(value: Any?, depth: Int = 0): String {
+        require(depth <= 32) { "Metadatos demasiado anidados." }
+        return when (value) {
+            null, JSONObject.NULL -> "null"
+            is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") {
+                JSONObject.quote(it) + ":" + canonical(value.get(it), depth + 1)
+            }
+            is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") {
+                canonical(value.get(it), depth + 1)
+            }
+            is String -> JSONObject.quote(value)
+            is Boolean -> value.toString()
+            is Number -> JSONObject.numberToString(value)
+            else -> throw IllegalArgumentException("Valor JSON no admitido.")
+        }
+    }
+
+    /**
+     * Input must come from an ordered cursor/keyset query. At most one page plus
+     * one pending row is retained; never sort/toList the complete source here.
+     * Duplicate keys are errors, never silently dropped. A failed producer may
+     * leave immutable orphan pages, but must never publish a manifest for them.
+     */
+    fun partition(section: Section, rows: Sequence<Row>): Sequence<Page> = sequence {
+        val prefix = "{\"version\":1,\"section\":" + JSONObject.quote(section.wire) + ",\"rows\":["
+        val suffix = "]}"
+        val overhead = (prefix + suffix).toByteArray(Charsets.UTF_8).size
+        val pending = ArrayList<String>(MAX_ROWS)
+        var byteCount = overhead
+        var first = ""
+        var last = ""
+        var previous: String? = null
+        fun page(): Page {
+            val bytes = (prefix + pending.joinToString(",") + suffix).toByteArray(Charsets.UTF_8)
+            check(bytes.size == byteCount && bytes.size <= MAX_PAGE_BYTES)
+            return Page(Reference(section, hash(bytes), bytes.size, pending.size, first, last), bytes)
+        }
+        for (row in rows) {
+            require(validKey(row.key) && (previous == null || row.key > previous!!)) {
+                "Claves de catálogo duplicadas o desordenadas."
+            }
+            val json = "{\"key\":" + JSONObject.quote(row.key) + ",\"value\":" + canonical(row.value) + "}"
+            val size = json.toByteArray(Charsets.UTF_8).size
+            require(size + overhead <= MAX_PAGE_BYTES) { "Registro de catálogo demasiado grande." }
+            if (pending.isNotEmpty() && (pending.size == MAX_ROWS || byteCount + 1 + size > MAX_PAGE_BYTES)) {
+                yield(page())
+                pending.clear()
+                byteCount = overhead
+            }
+            if (pending.isEmpty()) first = row.key else byteCount++
+            pending.add(json)
+            byteCount += size
+            last = row.key
+            previous = row.key
+        }
+        if (pending.isNotEmpty()) yield(page())
+    }
+
+    private fun validate(references: List<Reference>) {
+        require(references.size <= MAX_PAGES) { "Demasiadas páginas de catálogo." }
+        var previous: Reference? = null
+        var total = 0L
+        val hashes = HashSet<String>()
+        for (ref in references) {
+            require(hashPattern.matches(ref.hash) && hashes.add(ref.hash))
+            require(ref.bytes in 1..MAX_PAGE_BYTES && ref.count in 1..MAX_ROWS)
+            require(validKey(ref.first) && validKey(ref.last) &&
+                if (ref.count == 1) ref.first == ref.last else ref.first < ref.last)
+            previous?.let { before ->
+                require(ref.section.ordinal > before.section.ordinal ||
+                    (ref.section == before.section && ref.first > before.last)) {
+                    "Páginas de catálogo solapadas o desordenadas."
+                }
+            }
+            total += ref.bytes
+            require(total <= MAX_TOTAL_BYTES) { "Catálogo superior al espacio de preparación admitido." }
+            previous = ref
+        }
+    }
+
+    fun encodeManifest(references: List<Reference>): ByteArray {
+        validate(references)
+        val pages = JSONArray()
+        references.forEach { r -> pages.put(JSONObject().put("section", r.section.wire)
+            .put("hash", r.hash).put("bytes", r.bytes).put("count", r.count)
+            .put("first", r.first).put("last", r.last)) }
+        val counts = JSONObject()
+        Section.entries.forEach { section -> counts.put(section.wire,
+            references.filter { it.section == section }.sumOf { it.count.toLong() }) }
+        return canonical(JSONObject().put("app", "biblioteca-ia").put("version", 3)
+            .put("pages", pages).put("counts", counts)).toByteArray(Charsets.UTF_8).also {
+                require(it.size <= MAX_MANIFEST_BYTES)
+            }
+    }
+
+    private fun json(bytes: ByteArray): JSONObject {
+        val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        val text = decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        // Check nesting before org.json recurses (a byte budget alone is not a
+        // stack-depth budget). Brackets inside strings do not count.
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        text.forEach { c ->
+            if (quoted) {
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == '"') quoted = false
+            } else when (c) {
+                '"' -> quoted = true
+                '{', '[' -> { depth++; require(depth <= 36) }
+                '}', ']' -> { depth--; require(depth >= 0) }
+            }
+        }
+        require(depth == 0 && !quoted)
+        val tokens = JSONTokener(text)
+        return JSONObject(tokens).also { require(tokens.nextClean() == '\u0000') }
+    }
+
+    private fun JSONObject.fields(vararg names: String) {
+        require(keys().asSequence().toSet() == names.toSet()) { "Estructura de catálogo desconocida." }
+    }
+
+    private fun JSONObject.integer(name: String): Long {
+        val value = get(name)
+        require(value is Int || value is Long) { "Recuento no entero." }
+        return (value as Number).toLong()
+    }
+
+    private fun JSONObject.boundedInt(name: String, maximum: Int): Int = integer(name).also {
+        require(it in 1L..maximum.toLong())
+    }.toInt()
+
+    fun decodeManifest(bytes: ByteArray, expectedHash: String): Manifest {
+        require(bytes.size in 1..MAX_MANIFEST_BYTES && hash(bytes) == expectedHash)
+        val root = json(bytes)
+        root.fields("app", "version", "pages", "counts")
+        require(root.getString("app") == "biblioteca-ia" && root.integer("version") == 3L)
+        val pages = root.getJSONArray("pages")
+        require(pages.length() <= MAX_PAGES)
+        val refs = (0 until pages.length()).map { i ->
+            val row = pages.getJSONObject(i)
+            row.fields("section", "hash", "bytes", "count", "first", "last")
+            Reference(Section.parse(row.getString("section")), row.getString("hash"),
+                row.boundedInt("bytes", MAX_PAGE_BYTES), row.boundedInt("count", MAX_ROWS),
+                row.getString("first"), row.getString("last"))
+        }
+        validate(refs)
+        val counts = root.getJSONObject("counts")
+        require(counts.length() == Section.entries.size)
+        Section.entries.forEach { s -> require(counts.integer(s.wire) == refs
+            .filter { it.section == s }.sumOf { it.count.toLong() }) { "Catálogo incompleto." } }
+        return Manifest(refs)
+    }
+
+    fun decodePage(ref: Reference, bytes: ByteArray): List<Row> {
+        validate(listOf(ref))
+        require(bytes.size == ref.bytes && hash(bytes) == ref.hash) { "Página de catálogo no verificada." }
+        val root = json(bytes)
+        root.fields("version", "section", "rows")
+        require(root.integer("version") == 1L && root.getString("section") == ref.section.wire)
+        val array = root.getJSONArray("rows")
+        require(array.length() == ref.count)
+        var previous: String? = null
+        return (0 until array.length()).map { i ->
+            val row = array.getJSONObject(i)
+            row.fields("key", "value")
+            val key = row.getString("key")
+            require(validKey(key) && (previous == null || key > previous!!))
+            previous = key
+            Row(key, row.getJSONObject("value"))
+        }.also { require(it.first().key == ref.first && it.last().key == ref.last) }
+    }
+
+    private fun read(input: InputStream, expectedBytes: Int): ByteArray = input.use {
+        val bytes = ByteArray(expectedBytes)
+        var offset = 0
+        while (offset < bytes.size) {
+            val size = it.read(bytes, offset, bytes.size - offset)
+            require(size >= 0) { "Página truncada." }
+            if (size == 0) {
+                val next = it.read()
+                require(next >= 0) { "Página truncada." }
+                bytes[offset++] = next.toByte()
+            } else offset += size
+        }
+        require(it.read() == -1) { "Página mayor que su declaración." }
+        bytes
+    }
+
+    /** Fully verified private staging. It owns only the temporary directory it created. */
+    class Staged internal constructor(private val directory: File, val manifest: Manifest) : Closeable {
+        private var closed = false
+        fun forEachPage(consume: (Section, List<Row>) -> Unit) {
+            check(!closed)
+            for (ref in manifest.references) {
+                // Recheck local bytes immediately before use; caller rolls back
+                // the whole DB transaction if staging was damaged meanwhile.
+                val bytes = read(File(directory, ref.name).inputStream(), ref.bytes)
+                consume(ref.section, decodePage(ref, bytes))
+            }
+        }
+        override fun close() {
+            if (closed) return
+            closed = true
+            manifest.references.forEach { File(directory, it.name).delete() }
+            directory.delete()
+        }
+    }
+
+    fun stage(manifestBytes: ByteArray, expectedHash: String, privateParent: File,
+              open: (Reference) -> InputStream): Staged {
+        val manifest = decodeManifest(manifestBytes, expectedHash)
+        val directory = Files.createTempDirectory(privateParent.toPath(), "bia-catalog-").toFile()
+        val staged = Staged(directory, manifest)
+        try {
+            for (ref in manifest.references) {
+                val bytes = read(open(ref), ref.bytes)
+                decodePage(ref, bytes)
+                File(directory, ref.name).outputStream().use { out -> out.write(bytes); out.fd.sync() }
+            }
+            return staged
+        } catch (failure: Throwable) {
+            staged.close()
+            throw failure
+        }
+    }
+}

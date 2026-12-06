@@ -375,3 +375,15 @@ posición conservadas; versión de nota existente sin libro en el paquete) y
 `importOverSqlParameterLimitKeepsIdentityChecksAndRollsBackCollisions` (1.001,
 idempotencia y rollback por colisión de UUID). No cambia esquema ni contrato de
 sincronización. Escritas, CI pendiente. El límite 10k/16 MiB sigue sin resolver.
+
+
+#193, 06/12: ensayo local completo de 200k y 6.250 paquetes acreditado en
+WINDOWS_BULK_STRESS_20261206.md. f87eddd pasó startup/quality, incluidas consultas
+acotadas de restauración. 1a034d8 pasó Windows y self-test EXE16/16; inspección PNG
+reveló recorte por barra de tareas. Ajuste de área útil/pie preparado, nueva captura
+pendiente. CataloguePagesTest 8/8 local JVM (200k, 782 páginas, truncados/corrupción,
+recuentos, rangos, presupuesto de bytes, limpieza y relectura); no activado en sync.
+CataloguePagesDeviceTest incluido en startup, pendiente Android real/emulador.
+Modal de anotaciones: f87eddd general193/194; XML muestra foco en TextView sin modal.
+Se registra duración real de gesto, demora de inyección, foco y scroll en BiaTestTap
+para diagnosticar; no existe todavía corrección acreditada ni se omite la prueba.
