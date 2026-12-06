@@ -206,6 +206,24 @@ object BackupRoutine {
             }
         }
 
+    /**
+     * Recuperación bajo demanda desde una biblioteca central conectada en modo
+     * lectura de ZIP: el original verificado se materializa en la caché temporal
+     * y se fusionan los metadatos de lectura, sin vincular ninguna ruta permanente.
+     */
+    suspend fun fetchTemp(context: Context, database: AppDatabase, version: String,
+                          book: com.javierrb35.bibliotecaia.data.BookEntity,
+                          onPhase: suspend (String) -> Unit = {}) =
+        withContext(Dispatchers.IO) {
+            onPhase("Esperando el acceso a la biblioteca…")
+            lock.withLock {
+                val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                onPhase("Recuperando el original de la copia…")
+                CompleteBackupManager(context.applicationContext, database, version)
+                    .readForTemp(uri, book, onPhase)
+            }
+        }
+
     suspend fun evictBook(context: Context, database: AppDatabase, version: String, id: String) =
         withContext(Dispatchers.IO) {
             lock.withLock {
