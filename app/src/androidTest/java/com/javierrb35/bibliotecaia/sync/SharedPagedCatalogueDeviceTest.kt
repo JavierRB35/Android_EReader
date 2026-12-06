@@ -1,0 +1,171 @@
+package com.javierrb35.bibliotecaia.sync
+
+import android.net.Uri
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.javierrb35.bibliotecaia.backup.CatalogueExporter
+import com.javierrb35.bibliotecaia.backup.CataloguePages
+import com.javierrb35.bibliotecaia.backup.CatalogueReceiptCodec
+import com.javierrb35.bibliotecaia.backup.CatalogueRestorer
+import com.javierrb35.bibliotecaia.data.AppDatabase
+import com.javierrb35.bibliotecaia.data.BookEntity
+import com.javierrb35.bibliotecaia.data.BookFormat
+import com.javierrb35.bibliotecaia.data.AnnotationEntity
+import com.javierrb35.bibliotecaia.data.ReadingPositionEntity
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real Room and filesystem, shared-store protocol only, never the owner's Drive. */
+@RunWith(AndroidJUnit4::class)
+class SharedPagedCatalogueDeviceTest {
+    private class Store(val dir: File) : SharedStore {
+        override val namedOriginals = true
+        val created = ArrayList<String>()
+        var failPage = false
+        var duplicate: String? = null
+        override fun list(): List<SharedDocumentStore.Item> {
+            val items = dir.listFiles()!!.filter { it.isFile }.map {
+                SharedDocumentStore.Item(it.name, Uri.fromFile(it), -1L)
+            }
+            return items + items.filter { it.name == duplicate }
+        }
+        override fun open(item: SharedDocumentStore.Item): InputStream =
+            File(requireNotNull(item.uri.path)).inputStream()
+        override fun create(name: String, mime: String, source: InputStream,
+                            hash: String, size: Long): SharedDocumentStore.Item {
+            require(SharedPagedCatalogue.isDocumentName(name))
+            if (failPage && CataloguePages.isName(name)) throw IOException("Injected interruption")
+            val file = File(dir, name)
+            check(file.createNewFile())
+            source.use { input -> file.outputStream().use { input.copyTo(it) } }
+            val item = SharedDocumentStore.Item(name, Uri.fromFile(file), -1L)
+            check(verify(item, hash, size))
+            created.add(name)
+            return item
+        }
+    }
+
+    private fun book(i: Int): BookEntity = BookEntity("book-$i", "Título $i", "Autor",
+        BookFormat.EPUB, "Libro-$i.epub", "", CataloguePages.hash("original-$i".toByteArray()),
+        100L + i, 1L)
+
+    private fun receipt(b: BookEntity) = SharedLibrary.Receipt(b.contentHash, b.fileName, b.sizeBytes)
+    private fun ordered(receipts: List<SharedLibrary.Receipt>) =
+        receipts.sortedBy(CatalogueReceiptCodec::key).asSequence()
+
+    private fun fixture(block: suspend (AppDatabase, AppDatabase, File, Store) -> Unit) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "paged-shared-test-").toFile()
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val privateParent = File(root, "private").apply { check(mkdir()) }
+        val store = Store(File(root, "shared").apply { check(mkdir()) })
+        try { runBlocking { block(a, b, privateParent, store) } }
+        finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun remoteRoundTripReceiptsAndNotesManifestLastAndIdempotent() = fixture { a, b, root, store ->
+        val books = (0 until 300).map(::book)
+        a.backupDao().insertBooksIgnore(books)
+        a.backupDao().insertAnnotationsIgnore(listOf(AnnotationEntity("note", books.last().id,
+            "chapter:2", "Cita", "Reflexión", "NOTE", 1, 1, 2)))
+        a.backupDao().insertPositionReplace(ReadingPositionEntity(books.last().id, "chapter:2", 0.4f, 4L))
+        val unicode = receipt(books.first()).copy(name = "界".repeat(220) + ".epub")
+        val receipts = books.map(::receipt) + unicode
+        CatalogueExporter(a).prepareWithReceipts(root, ordered(receipts)).use { prepared ->
+            val receiptPages = prepared.references.filter { it.section == CataloguePages.Section.ORIGINALS }
+            assertEquals(301, receiptPages.sumOf { it.count })
+            assertTrue(receiptPages.size > 1)
+            val manifestName = SharedPagedCatalogue.publish(store, prepared, root)
+            assertEquals(manifestName, store.created.last())
+            assertEquals(prepared.references.size + 1, store.created.size)
+            val writes = store.created.toList()
+            assertEquals(manifestName, SharedPagedCatalogue.publish(store, prepared, root))
+            assertEquals(writes, store.created) // verified reuse; no duplicate uploads
+            val result = SharedPagedCatalogue.restore(store, manifestName, b, "test", root)
+            assertEquals(300L, result.booksRestored)
+            assertEquals(300, b.backupDao().booksAll().size)
+            assertTrue(b.backupDao().booksAll().all { it.localPath.isBlank() })
+            assertEquals("Reflexión", b.backupDao().annotationsByIds(listOf("note")).single().body)
+            assertEquals("chapter:2", b.backupDao().positionFor(books.last().id)!!.locator)
+            SharedPagedCatalogue.stage(store, manifestName, root).use { staged ->
+                val decoded = mutableListOf<SharedLibrary.Receipt>()
+                staged.replay(setOf(CataloguePages.Section.ORIGINALS)) { _, rows ->
+                    decoded.addAll(rows.map(CatalogueReceiptCodec::decode))
+                }
+                assertEquals(receipts.toSet(), decoded.toSet())
+            }
+            assertEquals(0L, SharedPagedCatalogue.restore(store, manifestName, b, "test", root).booksRestored)
+        }
+        assertEquals(0, root.listFiles()!!.size)
+    }
+
+    @Test fun interruptionAndCorruptionNeverAnnounceOrApplyIncompleteGeneration() = fixture { a, b, root, store ->
+        val incoming = (0 until 20).map(::book)
+        a.backupDao().insertBooksIgnore(incoming)
+        val local = book(999)
+        b.backupDao().insertBooksIgnore(listOf(local))
+        CatalogueExporter(a).prepareWithReceipts(root, ordered(incoming.map(::receipt))).use { prepared ->
+            store.failPage = true
+            try {
+                SharedPagedCatalogue.publish(store, prepared, root)
+                fail("Incomplete generation must not be announced")
+            } catch (_: IOException) { }
+            assertTrue(store.created.none { it.startsWith("bia-catalog-manifest") })
+            store.failPage = false
+            val manifest = SharedPagedCatalogue.publish(store, prepared, root)
+            val last = prepared.references.last()
+            val file = File(store.dir, last.name)
+            val original = file.readBytes()
+            file.writeBytes(original.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() })
+            try {
+                SharedPagedCatalogue.restore(store, manifest, b, "test", root)
+                fail("Corrupt late page must be rejected")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals(listOf(local), b.backupDao().booksAll())
+            file.writeBytes(original)
+            store.duplicate = last.name
+            try {
+                SharedPagedCatalogue.restore(store, manifest, b, "test", root)
+                fail("Ambiguous page must be rejected")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals(listOf(local), b.backupDao().booksAll())
+            store.duplicate = null
+            assertEquals(20L, SharedPagedCatalogue.restore(store, manifest, b, "test", root).booksRestored)
+        }
+    }
+
+    @Test fun forgedReceiptRejectedByExporterAndReceiverBeforeAnyRoomChanges() = fixture { a, b, root, store ->
+        val incoming = book(1)
+        a.backupDao().insertBooksIgnore(listOf(incoming))
+        val wrong = receipt(incoming).copy(bytes = incoming.sizeBytes + 1)
+        try {
+            CatalogueExporter(a).prepareWithReceipts(root, sequenceOf(wrong)).close()
+            fail("Mismatched receipt must be rejected by producer")
+        } catch (_: IllegalArgumentException) { }
+        assertEquals(0, root.listFiles()!!.size)
+        CatalogueExporter(a).prepare(root).use { prepared ->
+            val bad = CataloguePages.partition(CataloguePages.Section.ORIGINALS,
+                sequenceOf(CatalogueReceiptCodec.row(wrong))).single()
+            val refs = prepared.references + bad.reference
+            val manifest = CataloguePages.encodeManifest(refs)
+            CataloguePages.stage(manifest, CataloguePages.hash(manifest), root) {
+                if (it == bad.reference) bad.bytes.inputStream() else prepared.open(it)
+            }.use { staged ->
+                try {
+                    CatalogueRestorer(b, "test").restoreCatalogue(staged, root)
+                    fail("Hash-valid but semantically false receipt must be rejected")
+                } catch (_: IllegalArgumentException) { }
+                assertTrue(b.backupDao().booksAll().isEmpty())
+            }
+        }
+        assertTrue(store.created.isEmpty())
+    }
+}
