@@ -3,6 +3,8 @@ package com.javierrb35.bibliotecaia.sync
 import com.javierrb35.bibliotecaia.backup.CatalogueExporter
 import com.javierrb35.bibliotecaia.backup.CataloguePages
 import com.javierrb35.bibliotecaia.backup.CatalogueRestorer
+import com.javierrb35.bibliotecaia.backup.CatalogueReceiptCodec
+import com.javierrb35.bibliotecaia.backup.CatalogueRows
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -123,6 +125,60 @@ internal object SharedPagedCatalogue {
             context.ensureActive()
             openPage(store, items, ref)
         }
+    }
+
+    /**
+     * Bounded, read-only lookup in one explicitly selected manifest. The
+     * manifest digest and every intersecting receipt page are checked; other
+     * sections need not be opened. No proof of availability, accepted
+     * generation, or actual original integrity is inferred from this result.
+     * Callers must use the existing verified-copy path for original bytes.
+     * The cursor is the wire key of the last returned receipt, not an offset.
+     */
+    suspend fun receiptClaims(store: SharedStore, manifestName: String, hash: String,
+                              expectedBytes: Long, after: String = "",
+                              limit: Int = 64): List<SharedLibrary.Receipt> = withContext(Dispatchers.IO) {
+        require(hash.matches(Regex("[a-f0-9]{64}")) && expectedBytes > 0)
+        require(limit in 1..CataloguePages.MAX_ROWS)
+        val prefix = CatalogueRows.key(listOf(hash)) + "/"
+        require(after.isEmpty() || (after.startsWith(prefix) &&
+            after.removePrefix(prefix).matches(Regex("[a-f0-9]{128}"))))
+        val upper = prefix + "~"
+        val manifestHash = requireNotNull(manifestPattern.matchEntire(manifestName)).groupValues[1]
+        val items = listing(store)
+        val manifest = CataloguePages.decodeManifest(
+            readManifest(store, requireNotNull(item(items, manifestName))), manifestHash)
+        val result = ArrayList<SharedLibrary.Receipt>(limit)
+        val context = currentCoroutineContext()
+        for (ref in manifest.references) {
+            if (ref.section != CataloguePages.Section.ORIGINALS ||
+                ref.last < prefix || ref.first >= upper || ref.last <= after) continue
+            context.ensureActive()
+            // Read only the bounded declared page, rejecting truncation/overrun.
+            val bytes = openPage(store, items, ref).use { input ->
+                val data = ByteArray(ref.bytes)
+                var offset = 0
+                while (offset < data.size) {
+                    val n = input.read(data, offset, data.size - offset)
+                    require(n >= 0) { "Página de recibos truncada." }
+                    if (n == 0) {
+                        val one = input.read()
+                        require(one >= 0)
+                        data[offset++] = one.toByte()
+                    } else offset += n
+                }
+                require(input.read() == -1) { "Página de recibos mayor que su declaración." }
+                data
+            }
+            val decoded = CataloguePages.decodePage(ref, bytes).map(CatalogueReceiptCodec::decode)
+            for (receipt in decoded) {
+                if (receipt.hash != hash) continue
+                require(receipt.bytes == expectedBytes) { "Recibo incompatible con el tamaño del libro." }
+                if (CatalogueReceiptCodec.key(receipt) > after && result.size < limit) result.add(receipt)
+            }
+            if (result.size == limit) break
+        }
+        result
     }
 
     /** Same staged receiver and single Room transaction used by the local
