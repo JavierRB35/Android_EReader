@@ -100,12 +100,15 @@ internal object SharedPagedHeads {
      * visible same-writer races fail closed and both generations survive.
      */
     suspend fun publish(store: SharedStore, owner: String, prepared: CatalogueExporter.PreparedMetadata,
-                        privateParent: File): Head = withContext(Dispatchers.IO) {
+                        privateParent: File, reconciledHeads: List<Head>): Head = withContext(Dispatchers.IO) {
         require(ownerPattern.matches(owner))
-        val before = read(store).singleOrNull { it.owner == owner }
+        // The caller must pass the observation used BEFORE reconciliation and
+        // preparation, not a fresh list obtained after preparing stale data.
+        val expected = reconciledHeads.toList()
+        require(read(store) == expected) { "El catálogo cambió; vuelve a reconciliar antes de publicar." }
+        val before = expected.singleOrNull { it.owner == owner }
         val manifest = SharedPagedCatalogue.publish(store, prepared, privateParent)
-        val current = read(store).singleOrNull { it.owner == owner }
-        require(current == before) { "El escritor cambió; vuelve a reconciliar antes de publicar." }
+        require(read(store) == expected) { "Otro catálogo cambió; vuelve a reconciliar antes de publicar." }
         if (before != null && before.manifest == manifest) return@withContext before
         val sequence = before?.sequence ?: 0L
         require(sequence < Long.MAX_VALUE) { "Secuencia de escritor agotada." }
@@ -119,7 +122,7 @@ internal object SharedPagedHeads {
         }
         require(created.name == name && !created.directory)
         store.commit()
-        require(read(store).singleOrNull { it.owner == owner } == head) {
+        require(read(store) == (expected.filterNot { it.owner == owner } + head).sortedBy { it.owner }) {
             "No se pudo confirmar el anuncio; conserva las generaciones anteriores."
         }
         head
