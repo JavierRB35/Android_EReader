@@ -1,0 +1,7 @@
+{
+  "packages": 6250,
+  "books": 200000,
+  "covers": 158416,
+  "seconds": 10.611108760000207,
+  "scope": "Every local handoff package SHA256, ZIP CRC, book identity/size/name and cover SHA256; no Android or Drive."
+}

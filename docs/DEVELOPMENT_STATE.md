@@ -775,3 +775,19 @@ El agente de diseño dejó pendiente la «revisión visual real… hasta dispone
 - Prioridad autorizada expresamente por el propietario: #194 es un encargo anterior;
   #193 tiene prioridad. Conservar lectura bajo demanda y coordinar cambios reales.
   Corrección publicada en #194/#193. No reabrir ramas históricas.
+
+## #193 — objetivo activo y continuidad
+El propietario hará aceptación física Windows 11 + dos Android cuando estén listos
+los ejecutables. Misión todavía abierta. Punto exacto y siguientes acciones en
+`docs/qa/WINDOWS_BULK_NEXT.md`; no confundir candidato de diagnóstico/ensayo con
+importador masivo final. Corrección local del fixture SQLite Windows pendiente de
+publicación al finalizar gates actuales; estrés de copia/reinicio de 200k en curso.
+
+
+## #193 — ensayo local completo de 200k y revisión CI (06/12/2026)
+Copia/reanudación local completada, todos los SHA origen/destino comparados:
+200.000 originales, 6.250 paquetes y 158.416 miniaturas correctos. Informe y evidencia
+permanentes en `docs/qa/WINDOWS_BULK_STRESS_20261206.md`. f87eddd: quality, startup y
+anotaciones correctos; regresión general 193/194, modal de nota pendiente de diagnóstico.
+Windows falló por conexión SQLite del fixture sin cerrar; cierre corregido y 16/16
+locales. Publicar nueva build para verificar GUI/EXE. No hay entrega final ni release.

@@ -1,4 +1,5 @@
 import csv
+from contextlib import closing
 import io
 import json
 from pathlib import Path
@@ -255,9 +256,10 @@ with Journal(sys.argv[1]) as j:
 
     def test_foreign_database_is_rejected_without_writing(self):
         foreign = self.base / 'other.sqlite'
-        with sqlite3.connect(foreign) as db:
-            db.execute('CREATE TABLE private_data(value TEXT)')
-            db.execute("INSERT INTO private_data VALUES('preserve')")
+        with closing(sqlite3.connect(foreign)) as db:
+            with db:
+                db.execute('CREATE TABLE private_data(value TEXT)')
+                db.execute("INSERT INTO private_data VALUES('preserve')")
         before = foreign.read_bytes()
         with self.assertRaises(ValueError):
             Journal(foreign)

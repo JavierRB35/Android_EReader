@@ -1,0 +1,91 @@
+# #193 — continuidad activa (06/12/2026)
+
+Objetivo activo en Codex: completar misión, no detener en este candidato. El
+propietario autoriza prioridad de #193 sobre el encargo ANTERIOR #194 y hará prueba
+física Windows 11 + dos Android cuando estén listos los ejecutables. No tocar datos
+reales ni fusionar WIP. PR #195 borrador. Main sigue ddc8d06c.
+
+## Estado exacto
+
+- HEAD remoto de trabajo: f87edddbc1dd7b6df70b528ad129a6fdcf26874e.
+- c66b538 pasó Windows 47635826657, quality 47635826538 y startup 47635826456.
+  EXE descargado/verificado en `/workspace/deliverables/windows-bulk-candidate/`;
+  SHA256 03f0459ff448d965f76fd9c12ad8c00696dd5e021a816558fa6a6984cf18dea3.
+  Candidato anterior; no distribuir como final.
+- f87eddd: anotaciones 47636668902 SUCCESS. Quality 47636668846,
+  startup 47636668937 y regresión general 47636668888 seguían ejecutándose.
+  Consultar estado exacto; conservar resultados Android si cambios posteriores solo
+  afectan PC/documentación (sin eludir los gates del repositorio).
+- Windows 47636668867 FALLÓ en test_foreign_database_is_rejected_without_writing,
+  WinError 32 al limpiar fixture. `with sqlite3.connect` no cierra conexión.
+  Corrección LOCAL pendiente de commit: `contextlib.closing` y transacción anidada;
+  no cambia producción ni aserciones. Test focal local correcto. No volver a correr
+  SHA fallido; publicar corrección cuando termine CI del SHA actual, comprobar nueva
+  build/GUI/PNG. Leer logs reales si surge otro fallo, no relajar test.
+- Nuevas pruebas Android están en BackupRestoreInstrumentedTest, incluida en
+  scripts/android-startup-smoke.sh. Restauración consulta identidades en lotes de 400,
+  conserva transacción/planificador. Todavía NO resuelve catálogo 10k/16 MiB.
+
+## Ensayo intensivo terminado
+
+Comando lanzado en sesión exec 58892:
+`python3 -u bulk_stress.py --work /workspace/bibliotecaai-stress-193 --transfer`
+Log: `/workspace/bibliotecaai-stress-193.log`. No volver a lanzarlo sobre la misma
+ruta. Si la sesión ya terminó, leer resultado antes de repetir. Archivos sintéticos
+pequeños, sin Drive. Ya pasó análisis de todos los niveles: 200.000 hashes distintos,
+339.229.814 bytes originales, 158.416 carátulas extraídas, 40.000 ausentes y 1.584
+dañadas; RSS máximo 42.876 KiB. 49.080.957 bytes de miniaturas en diario.
+La copia local llegó a 100.000 originales verificados, proceso terminó con código
+73 y fue relanzado automáticamente; resultado final 200.000 remote_pending.
+Debe acabar 200.000 remote_pending y cero completed, todos los hashes fuente/destino
+comparados sin muestreo. Leer results.json y errores, comprobar paquetes/duplicados,
+exportar evidencia final a docs/qa con alcance exacto. No confundir con aceptación
+remota o reinicio físico Windows. Las copias iniciales usan c66b538 y el arreglo
+atómico de reserva de lote; reanudación usa f87eddd. Registrar ese alcance, no atribuir
+la ejecución completa a un SHA único distinto. No se modificó el validador EPUB
+entre fases; fixes posteriores de diario no cambian bytes transferidos.
+
+## Evidencia del límite legado
+
+Nuevo script LOCAL `tools/calibre-migrator/measure_legacy_catalogue.py`, pendiente
+commit. Calcula bytes exactos de un estado v2 mínimo sin materializarlo completo.
+Contrastado contra serialización real independiente de un libro (599 bytes).
+`/workspace/bibliotecaai-stress-193/legacy-capacity.json`: 160k requieren al menos
+78.210.409 bytes; 200k, 97.790.761, sin notas/argumentos/organización. Límite 16.777.216.
+Añadir a informe y guardar script. No es benchmark Android ni prueba física.
+
+## Trabajo pendiente, no ocultar
+
+1. Acreditar nuevo HEAD Android y corregir Windows; capturar/revisar imagen real
+   del EXE. La herramienta Cloud Desktop falló por runtime; no hubo inspección UI
+   local. El screenshot se genera ahora en self-test Windows mediante ImageGrab.
+2. Hito 3 mayor: catálogo compartido por bloques/manifest, publicación recuperable,
+   lecturas y reconciliación incrementales con memoria acotada; conservar datos,
+   tombstones, snapshots antiguos, rollback y compatibilidad/migración. No limitarse
+   a aumentar constantes 10k/16 MiB ni concatenar los bloques en memoria.
+3. Coordinar escritores PC/Android (mantenimiento verificable o equivalente), sin
+   inventar CAS/atomicidad de Drive ni convertir lock local en lock remoto.
+4. Confirmación independiente de originales, catálogo y miniaturas desde Android;
+   production transfer sigue rechazado en Journal.transfer. Rehearsal solo funciona
+   en carpeta vacía marcada y separada de biblioteca real.
+5. Paginación/rendimiento de Android a 160k, recuperación/carátulas remotas y
+   metadatos ampliados; informes de auditoría completos y UI final. Existen campos
+   en diario que el contrato Android actual aún no consume.
+6. Pruebas finales/CI, integración main y EXE/APK con versión/firma/checksums. El
+   propietario realizará aceptación física progresiva cuando estén listos; no usar
+   biblioteca real de 160k como ensayo inicial. No declarar tarea completa antes.
+
+Mantener GitHub fuente de verdad y registrar avances. No modificar rama ajena de
+#194/#196; revisar su estado real para integrar sin perder lectura bajo demanda.
+
+## Actualización posterior acreditada
+
+Ensayo completo terminado con código 0: 200.000 originales (todos los SHA comparados),
+6.250 paquetes y 158.416 miniaturas verificadas íntegramente. Evidencia permanente:
+`docs/qa/WINDOWS_BULK_STRESS_20261206.md` y JSON adyacentes. No repetir el ensayo.
+f87eddd: quality, startup y anotaciones SUCCESS. General 47636668888 falló 1/194:
+SavedAnnotationModalDeviceTest.scrollingParentOpensNoteAfterChildConsumesTouchAndSpansDisappear,
+NoMatchingViewException «Tu anotación». XML descargado e inspeccionado: TextView
+seleccionable tiene foco, sin modal. Causa aún no acreditada; antecedente ya figura
+en registro #172. No atribuirlo a BackupManager ni declarar corregido/reintentar
+hasta verde sin diagnóstico. Windows: fixture corregido, 16/16 local.
