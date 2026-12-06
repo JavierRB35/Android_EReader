@@ -7,6 +7,7 @@ import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.data.*
+import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
@@ -18,7 +19,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real Android SQLite/JSON/filesystem, synthetic metadata only, never SAF or user data. */
+/** Real Android SQLite/JSON/filesystem, synthetic metadata and receipt claims only. */
 @RunWith(AndroidJUnit4::class)
 class CatalogueStressDeviceTest {
     private fun hash(i: Int) = CataloguePages.hash("synthetic-epub-$i".toByteArray())
@@ -29,7 +30,7 @@ class CatalogueStressDeviceTest {
         favorite = i % 7 == 0, progress = 0.25f, readingStatusUpdatedAt = 300,
         originalPublicationYear = 1800 + i % 200, publicationYear = 2020, publicationYearChecked = true)
 
-    private suspend fun seed(db: AppDatabase, count: Int) {
+    private suspend fun seed(db: AppDatabase, count: Int, receipts: CatalogueReceiptIndex) {
         db.withTransaction {
             val dao = db.backupDao()
             dao.insertCategoriesIgnore((0 until 32).map { CategoryEntity("category-$it", "Categoría $it") })
@@ -42,6 +43,7 @@ class CatalogueStressDeviceTest {
                 currentCoroutineContext().ensureActive()
                 val batch = (start until minOf(start + 256, count)).map { it to book(it) }
                 dao.insertBooksIgnore(batch.map { it.second })
+                receipts.addBatch(batch.map { (_, b) -> SharedLibrary.Receipt(b.contentHash, b.fileName, b.sizeBytes) })
                 dao.insertBookCategoriesIgnore(batch.map { (i, b) -> BookCategoryCrossRef(b.id, "category-${i % 32}") })
                 dao.insertBookTagsIgnore(batch.map { (i, b) -> BookTagCrossRef(b.id, "tag-${i % 200}") })
                 dao.insertCollectionBooksIgnore(batch.filter { it.first % 4 == 0 }.map { (i, b) ->
@@ -69,7 +71,7 @@ class CatalogueStressDeviceTest {
         val source = Room.databaseBuilder(context, AppDatabase::class.java, File(root, "source.sqlite").absolutePath).build()
         val target = Room.databaseBuilder(context, AppDatabase::class.java, File(root, "target.sqlite").absolutePath).build()
         val evidence = File(context.filesDir, "catalogue-stress.json")
-        val result = JSONObject().put("volume", count).put("scope", "synthetic Android Room metadata; no originals, SAF or Drive")
+        val result = JSONObject().put("volume", count).put("scope", "synthetic Android Room metadata and indexed original receipt claims; no original bytes, SAF or Drive")
             .put("sdk", android.os.Build.VERSION.SDK_INT).put("device", android.os.Build.MODEL)
             .put("heapLimitBytes", Runtime.getRuntime().maxMemory()).put("status", "running")
         val peakHeap = AtomicLong()
@@ -99,8 +101,10 @@ class CatalogueStressDeviceTest {
                             persist()
                         }
                     }
-                    phase("seed") { seed(source, count) }
-                    phase("export") { CatalogueExporter(source).prepare(root) }.use { prepared ->
+                    CatalogueReceiptIndex.create(root).use { sourceReceipts ->
+                    phase("seed") { seed(source, count, sourceReceipts) }
+                    assertEquals(count.toLong(), sourceReceipts.count())
+                    phase("export") { CatalogueExporter(source).prepareWithReceipts(root, sourceReceipts.ordered()) }.use { prepared ->
                         val manifest = CataloguePages.encodeManifest(prepared.references)
                         result.put("pages", prepared.references.size).put("manifestBytes", manifest.size)
                             .put("pageBytes", prepared.references.sumOf { it.bytes.toLong() })
@@ -112,24 +116,44 @@ class CatalogueStressDeviceTest {
                             }
                         })
                         assertEquals(count.toLong(), prepared.references.filter { it.section == CataloguePages.Section.BOOKS }.sumOf { it.count.toLong() })
+                        assertEquals(count.toLong(), prepared.references.filter { it.section == CataloguePages.Section.ORIGINALS }.sumOf { it.count.toLong() })
                         phase("stage") { CataloguePages.stage(manifest, CataloguePages.hash(manifest), root, prepared::open) }.use { staged ->
+                            phase("receiptIndex") { CatalogueReceiptIndex.fromStaged(staged, root) }.use { received ->
+                            assertEquals(count.toLong(), received.count())
+                            phase("receiptLookup") {
+                                // Compare EVERY sorted receipt without allocating a list of the whole library.
+                                val expected = sourceReceipts.ordered().iterator()
+                                val actual = received.ordered().iterator()
+                                while (expected.hasNext()) {
+                                    assertTrue(actual.hasNext())
+                                    assertEquals(expected.next(), actual.next())
+                                }
+                                assertFalse(actual.hasNext())
+                                for (i in listOf(0, count / 2, count - 1)) {
+                                    val b = book(i)
+                                    assertEquals(listOf(SharedLibrary.Receipt(b.contentHash, b.fileName, b.sizeBytes)), received.forHash(b.contentHash))
+                                }
+                                assertTrue(received.forHash("f".repeat(64)).isEmpty())
+                            }
                             val restored = phase("restore") {
-                                CatalogueRestorer(target, "stress").restoreMetadata(staged, root)
+                                CatalogueRestorer(target, "stress").restoreCatalogue(staged, root)
                             }
                             assertEquals(count.toLong(), restored.booksRestored)
                             // Re-export and compare ALL section/range/count/byte/SHA references.
                             // No all-record JSON snapshot or 200k DTO list in this verifier.
-                            phase("verify") { CatalogueExporter(target).prepare(root) }.use { actual ->
+                            phase("verify") { CatalogueExporter(target).prepareWithReceipts(root, received.ordered()) }.use { actual ->
                                 assertEquals(prepared.references, actual.references)
                             }
                             phase("repeat") {
-                                assertEquals(0L, CatalogueRestorer(target, "stress").restoreMetadata(staged, root).booksRestored)
+                                assertEquals(0L, CatalogueRestorer(target, "stress").restoreCatalogue(staged, root).booksRestored)
                             }
-                            phase("verifyRepeat") { CatalogueExporter(target).prepare(root) }.use { actual ->
+                            phase("verifyRepeat") { CatalogueExporter(target).prepareWithReceipts(root, received.ordered()) }.use { actual ->
                                 assertEquals(prepared.references, actual.references)
                             }
+                            } // received receipt index
                         }
                     }
+                    } // source receipt index
                     result.put("status", "passed")
                 } } finally { sampler.cancelAndJoin() }
             }
