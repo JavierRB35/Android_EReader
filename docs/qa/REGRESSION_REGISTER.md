@@ -356,3 +356,13 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - Corrección: conservar listado y verificación de estados SHA-256, recibos y bytes; proyectar solo los metadatos del seleccionado para descarga de un libro conocido en carpeta nombrada; reconciliación global por worker existente. Baja del seleccionado, identidad ambigua, libro desconocido y modos históricos conservan reconciliación completa. No modificar originales, esquema ni infraestructura. Trazas BiaDownload sin datos bibliográficos (lock, inventario, merge, transferencia verificada, commit), progreso por fase.
 - Regresiones: SharedLibraryJourneyTest.singleKnownDownloadMergesSelectedMetadataAndDefersUnrelatedChanges; permanentDeletionPublishesTombstoneBeforeDeletingExactOriginalAndCanResume ampliada para bloquear descarga desde catálogo obsoleto; conservar downloadSelectionCopiesBothFormatsOnceAndRetainsSuccessfulBooksOnFailure.
 - Estado: código y pruebas escritos en rama; CI, publicación y comparación física Drive antes/después pendientes. Las pruebas sintéticas no certifican latencia Drive ni aceptación integral de #138.
+
+## #193 — diario e integridad de importación masiva Windows (06/12/2026)
+Rama WIP `feature/windows-bulk-160k-20261206`, base ddc8d06c. `test_bulk_importer`
+protege EPUB/ZIP hostil, carátula dañada/ausente, balance SHA y edición distinta,
+cancelación/reanudación, muerte real de proceso en cinco fases, disco lleno,
+colisión sin sobrescritura, informe CSV seguro, inventario parcial y no escritura
+en biblioteca real. 14 pruebas nuevas y 23 anteriores correctas localmente
+(Python 3.12/Pillow 13, Linux); CI Windows y aceptación física pendientes.
+No se cambia Android ni se habilita producción: catálogo 10k/16 MiB y coordinación
+remota pendientes. Ver `docs/qa/WINDOWS_BULK_ACCEPTANCE.md` y auditoría asociada.

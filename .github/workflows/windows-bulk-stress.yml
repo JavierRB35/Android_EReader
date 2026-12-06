@@ -1,0 +1,35 @@
+name: Bulk EPUB stress (opt-in)
+on:
+  workflow_dispatch:
+    inputs:
+      volume:
+        description: Number of distinct small synthetic EPUB files
+        type: choice
+        default: '1000'
+        options: ['100', '1000', '10000', '50000', '160000', '200000']
+permissions:
+  contents: read
+jobs:
+  isolated-stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow==13.0.0
+      - name: Generate and process distinct EPUB; crash and resume local copies
+        env:
+          VOLUME: ${{ inputs.volume }}
+        working-directory: tools/calibre-migrator
+        run: python bulk_stress.py --levels "$VOLUME" --work "$RUNNER_TEMP/bulk-stress" --transfer
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bulk-stress-measurements
+          path: ${{ runner.temp }}/bulk-stress/results.json
+          if-no-files-found: warn
+          retention-days: 30

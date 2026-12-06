@@ -1,0 +1,282 @@
+"""Windows desktop candidate for #193: persistent diagnostics and isolated trials."""
+import json
+import os
+from pathlib import Path
+import queue
+import sys
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from bulk_importer import Journal
+
+VERSION = '0.1.0-candidate.1'
+LABELS = {'pending':'Pendientes de análisis', 'analysed':'Nuevos analizados',
+          'duplicate':'Duplicados en origen', 'existing':'Existentes en vista local',
+          'deleted':'Bajas históricas', 'transferring':'Transferencia interrumpida',
+          'original_verified':'Original verificado localmente', 'catalogue_pending':'Paquete pendiente',
+          'remote_pending':'Confirmación remota pendiente', 'completed':'Completados remotos',
+          'retryable_error':'Errores reintentables', 'intervention':'Requieren intervención',
+          'rejected':'Rechazados'}
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title('BibliotecaAI · Importación masiva · ' + VERSION)
+        self.geometry('1000x760')
+        self.minsize(820, 650)
+        self.paths = []
+        self.busy = False
+        self.stop = threading.Event()
+        self.events = queue.Queue(maxsize=64)
+        self.destination = tk.StringVar()
+        self.journal = tk.StringVar()
+        self.status = tk.StringVar(value='Abre o crea un diario local para comenzar.')
+        self.counter = tk.StringVar(value='Todavía no hay archivos analizados.')
+        self.controls = []
+        frame = ttk.Frame(self, padding=18)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='Control de importación', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Candidato en desarrollo · Análisis de solo lectura y ensayos locales aislados').pack(anchor='w', pady=(3,14))
+        self.field(frame, 'Diario local', self.journal, self.pick_journal)
+        self.field(frame, 'Biblioteca de destino (opcional para analizar)', self.destination, self.pick_destination)
+        source_buttons = ttk.Frame(frame)
+        source_buttons.pack(fill='x', pady=(12,5))
+        self.button(source_buttons, 'Añadir EPUB…', self.add_files)
+        self.button(source_buttons, 'Añadir carpeta…', self.add_folder)
+        self.button(source_buttons, 'Quitar selección', self.remove)
+        self.listbox = tk.Listbox(frame, height=4, selectmode='extended')
+        self.listbox.pack(fill='x')
+        actions = ttk.Frame(frame)
+        actions.pack(fill='x', pady=12)
+        self.button(actions, 'Analizar / reanudar', lambda:self.start('analyse'))
+        self.button(actions, 'Simular', lambda:self.start('simulate'))
+        self.button(actions, 'Verificar biblioteca', lambda:self.start('audit'))
+        self.button(actions, 'Reintentar errores', lambda:self.start('retry'))
+        self.pause = ttk.Button(actions, text='Pausar', command=self.stop.set, state='disabled')
+        self.pause.pack(side='left', padx=4)
+        ttk.Label(frame, textvariable=self.counter, font=('Segoe UI', 11, 'bold')).pack(anchor='w', pady=4)
+        self.bar = ttk.Progressbar(frame, mode='determinate', maximum=100)
+        self.bar.pack(fill='x', pady=4)
+        self.tabs = ttk.Notebook(frame)
+        self.tabs.pack(fill='both', expand=True, pady=8)
+        self.summary_text = self.text_tab('Resumen')
+        self.limits_text = self.text_tab('Disponibilidad y límites')
+        self.issues_text = self.text_tab('Incidencias')
+        footer = ttk.Frame(frame)
+        footer.pack(fill='x')
+        self.button(footer, 'Exportar CSV…', self.export)
+        self.button(footer, 'Ensayo en carpeta vacía…', self.rehearse)
+        self.button(footer, 'Estado de publicación', self.blocked)
+        ttk.Label(frame, textvariable=self.status, wraplength=930).pack(anchor='w', pady=(12,0))
+        self.protocol('WM_DELETE_WINDOW', self.close)
+        self.after(100, self.poll)
+
+    def button(self, parent, text, action):
+        control = ttk.Button(parent, text=text, command=action)
+        control.pack(side='left', padx=(0,5))
+        self.controls.append(control)
+        return control
+
+    def field(self, parent, label, variable, action):
+        ttk.Label(parent, text=label).pack(anchor='w', pady=(5,2))
+        row = ttk.Frame(parent)
+        row.pack(fill='x')
+        entry = ttk.Entry(row, textvariable=variable)
+        entry.pack(side='left', fill='x', expand=True, padx=(0,6))
+        self.controls.append(entry)
+        self.button(row, 'Examinar…', action)
+
+    def text_tab(self, label):
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text=label)
+        text = tk.Text(frame, wrap='word', height=10, padx=10, pady=10, state='disabled')
+        scroll = ttk.Scrollbar(frame, command=text.yview)
+        scroll.pack(side='right', fill='y')
+        text.pack(fill='both', expand=True)
+        text.configure(yscrollcommand=scroll.set)
+        return text
+
+    def pick_journal(self):
+        path = filedialog.asksaveasfilename(title='Abrir o crear diario local', defaultextension='.sqlite',
+                                          filetypes=[('Diario SQLite', '*.sqlite')], confirmoverwrite=False)
+        if path:
+            self.journal.set(path)
+            if Path(path).exists():
+                try:
+                    with Journal(path) as journal:
+                        self.paths = journal.setting('sources') or []
+                        self.listbox.delete(0, 'end')
+                        for source in self.paths:
+                            self.listbox.insert('end', source)
+                        self.destination.set(journal.setting('destination') or '')
+                        self.show_summary(journal.summary(), [])
+                except Exception as exc:
+                    messagebox.showerror('Diario no disponible', str(exc))
+
+    def pick_destination(self):
+        path = filedialog.askdirectory(title='Biblioteca existente de BibliotecaAI')
+        if path:
+            self.destination.set(path)
+
+    def add(self, paths):
+        for path in paths:
+            if path and path not in self.paths:
+                self.paths.append(path)
+                self.listbox.insert('end', path)
+
+    def add_files(self):
+        self.add(filedialog.askopenfilenames(filetypes=[('EPUB', '*.epub')]))
+
+    def add_folder(self):
+        self.add([filedialog.askdirectory()])
+
+    def remove(self):
+        for index in reversed(self.listbox.curselection()):
+            self.listbox.delete(index)
+            del self.paths[index]
+
+    def progress(self, text):
+        try:
+            self.events.put_nowait(('progress', text))
+        except queue.Full:
+            pass
+
+    def start(self, action, output=None):
+        if self.busy:
+            return
+        if not self.journal.get() or not self.paths:
+            messagebox.showwarning('Faltan datos', 'Selecciona orígenes y un diario fuera del origen y del destino.')
+            return
+        journal_path, sources, destination = self.journal.get(), tuple(self.paths), self.destination.get()
+        self.busy = True
+        self.stop.clear()
+        self.pause.configure(state='normal')
+        for control in self.controls:
+            control.configure(state='disabled')
+        self.status.set('Procesando. Los recuentos se actualizarán al terminar o pausar.')
+        def work():
+            try:
+                with Journal(journal_path) as journal, journal.exclusive():
+                    journal.bind(sources, destination or None)
+                    try:
+                        if action in ('analyse', 'retry'):
+                            if action == 'retry':
+                                journal.retry_errors()
+                            journal.discover(self.stop.is_set, self.progress)
+                            journal.analyse(self.stop.is_set, self.progress)
+                            if destination:
+                                journal.refresh_destination(self.stop.is_set, progress=self.progress)
+                        elif action == 'audit':
+                            if not destination:
+                                raise ValueError('Selecciona una biblioteca para auditar')
+                            journal.refresh_destination(self.stop.is_set, full_hash=True, progress=self.progress)
+                        elif action == 'export':
+                            journal.export_csv(output)
+                            journal.export_issues(str(output) + '.incidencias.csv')
+                        elif action == 'rehearse':
+                            journal.rehearse(output, cancelled=self.stop.is_set, progress=self.progress)
+                    except InterruptedError:
+                        self.progress('Pausa guardada; reanuda con el mismo diario.')
+                    issues = [tuple(row) for row in journal.db.execute('SELECT * FROM issues LIMIT 200')]
+                    self.events.put(('done', (journal.summary(), issues)))
+            except Exception as exc:
+                self.events.put(('error', str(exc)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def export(self):
+        output = filedialog.asksaveasfilename(defaultextension='.csv', filetypes=[('CSV', '*.csv')])
+        if output:
+            self.start('export', output)
+
+    def rehearse(self):
+        if messagebox.askyesno('Ensayo aislado', 'Copia solo datos de prueba a una carpeta nueva y vacía. No selecciona una biblioteca real ni acredita Google Drive. ¿Continuar con un ensayo local?'):
+            path = filedialog.askdirectory(title='Carpeta vacía para ensayo local')
+            if path:
+                self.start('rehearse', path)
+
+    def blocked(self):
+        messagebox.showinfo('Publicación de producción pendiente',
+            'La importación masiva a la biblioteca está bloqueada en este candidato. Android limita cada estado a 10.000 recibos y 16 MiB; quedan pendientes catálogo incremental, coordinación de escritores y validación Windows/Drive/dos Android. El análisis y los ensayos locales no certifican esos requisitos.')
+
+    def replace_text(self, widget, text):
+        widget.configure(state='normal')
+        widget.delete('1.0', 'end')
+        widget.insert('1.0', text)
+        widget.configure(state='disabled')
+
+    def show_summary(self, result, issues):
+        states, total = result['states'], result['total']
+        done = total - states['pending']
+        self.counter.set(f'Detectados: {total:,}  ·  Con estado de análisis: {done:,}  ·  Confirmados remotos: {result["remote_confirmed"]:,}')
+        self.bar['value'] = 100 * done / total if total else 0
+        rows = [f'{LABELS[key]}: {value:,}' for key,value in states.items()]
+        rows += ['', f'Tamaño de EPUB analizados: {result["bytes"]:,} bytes',
+                 f'Almacenamiento adicional máximo estimado: {result["additional_bytes_upper_bound"]:,} bytes',
+                 f'Metadatos incompletos: {result["incomplete_metadata"]:,}',
+                 'Carátulas: ' + json.dumps(result['covers'], ensure_ascii=False)]
+        measurement = result['analysis_measurement']
+        if measurement and measurement['seconds'] > 0:
+            rows.append(f'Última sesión: {measurement["files"] / measurement["seconds"]:.1f} EPUB/s · {measurement["seconds"]:.1f} segundos')
+        self.replace_text(self.summary_text, '\n'.join(rows))
+        self.replace_text(self.limits_text,
+            f'Espacio libre del volumen del diario: {result["local_free_bytes"]:,} bytes\n'
+            'Cuota remota, conexión a Drive y velocidad de red: no acreditadas.\n'
+            'Tiempo de transferencia restante: sin medición remota disponible.\n'
+            'Una copia local o un recibo visible localmente no confirma disponibilidad remota.\n\n'
+            + '\n'.join(result['production_blockers']))
+        self.replace_text(self.issues_text, '\n'.join(' · '.join(map(str,row)) for row in issues)
+                          or 'Sin incidencias de inventario registradas. Consulta CSV para incidencias por archivo.')
+
+    def poll(self):
+        try:
+            while True:
+                event, value = self.events.get_nowait()
+                if event == 'progress':
+                    self.status.set(value)
+                    continue
+                self.busy = False
+                self.pause.configure(state='disabled')
+                for control in self.controls:
+                    control.configure(state='normal')
+                if event == 'done':
+                    self.show_summary(*value)
+                    self.status.set('Diario guardado. Disponibilidad remota pendiente de acreditación.')
+                else:
+                    self.status.set(value)
+                    messagebox.showwarning('Operación no completada', value)
+        except queue.Empty:
+            pass
+        self.after(100, self.poll)
+
+    def close(self):
+        if self.busy:
+            self.stop.set()
+            self.status.set('Pausando de forma segura; cierra cuando termine la operación en curso.')
+            return
+        self.destroy()
+
+
+def main():
+    if '--crash-worker' in sys.argv:
+        _, _, db, target, phase = sys.argv
+        with Journal(db) as journal, journal.exclusive():
+            journal.rehearse(target, fault=lambda stage, i: os._exit(73) if stage == phase else None)
+    elif '--self-test' in sys.argv:
+        import unittest
+        import test_bulk_importer
+        window = App()
+        window.update_idletasks()
+        window.destroy()
+        path = Path(os.environ.get('TEMP', '.')) / 'BibliotecaAI-bulk-self-test.txt'
+        with path.open('w', encoding='utf-8') as stream:
+            result = unittest.TextTestRunner(stream=stream, verbosity=2).run(
+                unittest.defaultTestLoader.loadTestsFromModule(test_bulk_importer))
+        sys.exit(0 if result.wasSuccessful() else 1)
+    else:
+        App().mainloop()
+
+
+if __name__ == '__main__':
+    main()
