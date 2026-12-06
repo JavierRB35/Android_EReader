@@ -473,8 +473,8 @@ object SharedLibrary {
         return BackupCodec.toJson(scoped, BuildConfig.VERSION_NAME, 0L)
     }
 
-    private fun inventory(store: SharedStore, downloadHash: String? = null): Inventory {
-        val files = store.list()
+    private fun inventory(store: SharedStore, downloadHash: String? = null,
+                          files: List<SharedDocumentStore.Item> = store.list()): Inventory {
         val items = files.groupBy { it.name }
         val states = mutableListOf<String>()
         val found = mutableListOf<Receipt>()
@@ -507,6 +507,109 @@ object SharedLibrary {
         }
         return Inventory(found.distinct().groupBy { it.hash }, items, states, errors, store)
     }
+
+    /**
+     * Prepare the migration of an existing named-folder catalogue, using the
+     * verified legacy reader, in a NEW private on-disk Room database. No live
+     * Room rows are changed and neither legacy states nor originals are retired.
+     *
+     * This is a migration candidate, not an active-generation switch. Older
+     * clients can still write; an unchanged listing is NOT distributed exclusion.
+     * If the source changes, refuse to return the candidate as current. Any
+     * already uploaded immutable pages remain harmless and reusable.
+     */
+    internal suspend fun publishLegacyMigrationCandidate(context: Context, store: SharedStore,
+                                                        privateParent: File,
+                                                        onProgress: (String) -> Unit = {}): String =
+        withContext(Dispatchers.IO) {
+            require(store.namedOriginals) { "La migración requiere una carpeta compartida." }
+            require(privateParent.isDirectory)
+            fun stateItems(listing: List<SharedDocumentStore.Item>): List<SharedDocumentStore.Item> {
+                require(store.readErrors.isEmpty()) { "Listado de origen incompleto." }
+                val matched = listing.mapNotNull { item ->
+                    stateName.matchEntire(item.name)?.let { match ->
+                        require(!item.directory && (match.groupValues[2].toLongOrNull() ?: 0L) > 0L)
+                        (match.groupValues[1] to match.groupValues[2].toLong()) to item
+                    }
+                }
+                require(matched.isNotEmpty()) { "No hay un catálogo previo que migrar." }
+                require(matched.map { it.first }.distinct().size == matched.size) {
+                    "Generaciones de origen ambiguas; conserva el catálogo anterior."
+                }
+                return matched.map { it.second }.sortedBy { it.name }
+            }
+            val listing = store.list()
+            val baseline = stateItems(listing)
+            val inv = inventory(store, files = listing)
+            require(inv.errors.isEmpty() && inv.states.isNotEmpty()) { "Catálogo anterior no verificado." }
+            val scratch = java.nio.file.Files.createTempDirectory(privateParent.toPath(), "bia-migration-").toFile()
+            try {
+                val db = androidx.room.Room.databaseBuilder(context.applicationContext, AppDatabase::class.java,
+                    File(scratch, "catalogue.db").absolutePath).build()
+                try {
+                    // There is no real device's filesDir: even an effective
+                    // tombstone is only reconciled inside the disposable Room.
+                    val manager = BackupManager(db, BuildConfig.VERSION_NAME)
+                    for (json in inv.states) {
+                        coroutineContext.ensureActive()
+                        manager.restoreJson(json, synchronize = true)
+                    }
+                    CatalogueReceiptIndex.create(scratch).use { receipts ->
+                        val batch = ArrayList<Receipt>(CataloguePages.MAX_ROWS)
+                        var after = ""
+                        var inclusive = true
+                        var count = 0L
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val books = db.backupDao().catalogueBooks(after, inclusive, 32)
+                            if (books.isEmpty()) break
+                            for (book in books) {
+                                coroutineContext.ensureActive()
+                                var verified = false
+                                for (receipt in inv.receipts[book.contentHash].orEmpty()) {
+                                    if (receipt.bytes != book.sizeBytes || inv.resolve(receipt) == null) continue
+                                    verified = true
+                                    batch.add(receipt)
+                                    if (batch.size == CataloguePages.MAX_ROWS) {
+                                        receipts.addBatch(batch)
+                                        batch.clear()
+                                    }
+                                }
+                                require(verified) {
+                                    "Original previo no verificado: " + book.title.take(80)
+                                }
+                                count++
+                                after = book.id
+                            }
+                            inclusive = false
+                            onProgress("Originales anteriores verificados: " + count)
+                        }
+                        if (batch.isNotEmpty()) receipts.addBatch(batch)
+                        require(stateItems(store.list()) == baseline) {
+                            "El catálogo anterior cambió durante la migración."
+                        }
+                        // History is deliberately outside catalogue pages. Reuse
+                        // its existing verified reconciliation rather than silently
+                        // discard embedded historical activity or invent a new format.
+                        val historyListing = store.list()
+                        require(stateItems(historyListing) == baseline)
+                        require(SharedReadingHistory.reconcile(store, db, historyListing)) {
+                            "Historial anterior pendiente de verificar."
+                        }
+                        CatalogueExporter(db).prepareWithReceipts(scratch, receipts.ordered()).use { prepared ->
+                            require(stateItems(store.list()) == baseline)
+                            val name = SharedPagedCatalogue.publish(store, prepared, scratch)
+                            // No pointer, retirement, or enablement follows this
+                            // check. A provider with stale listings cannot prove CAS.
+                            require(stateItems(store.list()) == baseline) {
+                                "El catálogo anterior cambió; el candidato no se activará."
+                            }
+                            name
+                        }
+                    }
+                } finally { db.close() }
+            } finally { scratch.deleteRecursively() }
+        }
 
     /**
      * A provider may have committed the original before a catalogue publication

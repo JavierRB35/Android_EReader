@@ -44,7 +44,7 @@ class SharedLibraryJourneyTest {
                 file.name == item.name && SharedDocumentStore.hash(file.readBytes()) == state.hash && file.delete()
         }
         override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): SharedDocumentStore.Item {
-            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name))) metadata.apply {
+            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name) || SharedPagedCatalogue.isDocumentName(name))) metadata.apply {
                 check(isDirectory || mkdirs())
             } else dir
             val file = File(target, name)
@@ -56,6 +56,98 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun legacyMigrationCandidatePreservesTwoWritersOriginalsAndHistory() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "legacy-paged-migration-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val recovered = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val epub = File(cloud, "Anterior.epub").apply { writeText("Original EPUB sintético anterior") }
+            val mobi = File(cloud, "Anterior.mobi").apply { writeText("Original MOBI sintético anterior") }
+            fun book(id: String, file: File, format: BookFormat) = BookEntity(id, "Título " + id, "Autor",
+                format, file.name, "", SharedDocumentStore.hash(file.readBytes()), file.length(), 1L)
+            val first = book("existing-epub", epub, BookFormat.EPUB)
+            val second = book("existing-mobi", mobi, BookFormat.MOBI)
+            a.bookDao().insert(first)
+            b.bookDao().insert(second)
+            val synopsis = BookSynopsisEntity(first.id, "Argumento escrito por el propietario", "user", 50L, true)
+            a.synopsisDao().save(synopsis)
+            val annotation = AnnotationEntity("old-note", first.id, "chapter:2", "Cita", "Nota", "NOTE", 1, 1L, 10L)
+            a.backupDao().insertAnnotationsIgnore(listOf(annotation))
+            a.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:4", .4f, 20L))
+            val history = ReadingActivityEntity("old-event", "old-session", second.contentHash, ownerB, 1000L, 3000L,
+                "Europe/Madrid", "VISUAL_ESTIMATED")
+            b.readingActivityDao().record(listOf(history))
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            val before = store.list().associate { it.name to SharedDocumentStore.hash(File(it.uri.path!!).readBytes()) }
+            assertTrue(before.keys.any { it.startsWith("bia-state-" + ownerA) })
+            assertTrue(before.keys.any { it.startsWith("bia-state-" + ownerB) })
+            assertTrue(before.keys.any { it.startsWith("bia-history-") })
+            val oldBytes = epub.readBytes()
+            // An equal-sized corrupt source must block the candidate before
+            // any catalogue pages are published.
+            epub.writeBytes(ByteArray(oldBytes.size))
+            try {
+                SharedLibrary.publishLegacyMigrationCandidate(context, store, staging)
+                fail("A corrupt previous original must block migration")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(store.catalogueDocuments().isEmpty())
+            assertTrue(staging.listFiles()!!.isEmpty())
+            epub.writeBytes(oldBytes)
+            // A second observation of the original listing cannot be treated
+            // as a distributed lock. Detect visible source changes and stop.
+            var changed = false
+            val unstable = object : SharedStore by store {
+                override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                    if (item.name == epub.name) changed = true
+                    return store.verify(item, hash, size)
+                }
+                override fun list(): List<SharedDocumentStore.Item> = store.list().map {
+                    if (changed && it.name.startsWith("bia-state-")) it.copy(modifiedAt = (it.modifiedAt ?: 0L) + 1L)
+                    else it
+                }
+            }
+            try {
+                SharedLibrary.publishLegacyMigrationCandidate(context, unstable, staging)
+                fail("A changing legacy listing must block migration")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(changed)
+            assertTrue(store.catalogueDocuments().isEmpty())
+            assertTrue(staging.listFiles()!!.isEmpty())
+            val name = SharedLibrary.publishLegacyMigrationCandidate(context, store, staging)
+            assertTrue(name.startsWith("bia-catalog-manifest-v4-"))
+            assertTrue(staging.listFiles()!!.isEmpty())
+            val after = store.list().associate { it.name to SharedDocumentStore.hash(File(it.uri.path!!).readBytes()) }
+            before.forEach { (file, hash) -> assertEquals("Preserve " + file, hash, after[file]) }
+            assertEquals(2L, SharedPagedCatalogue.restore(store, name, recovered, "test", staging).booksRestored)
+            assertEquals(setOf(first.contentHash, second.contentHash), recovered.backupDao().booksAll().map { it.contentHash }.toSet())
+            val restored = requireNotNull(recovered.bookDao().findByHash(first.contentHash))
+            assertEquals(synopsis.text, recovered.synopsisDao().byBook(restored.id)?.text)
+            assertEquals("chapter:4", recovered.readingDao().position(restored.id)?.locator)
+            assertEquals(annotation.copy(bookId = restored.id), recovered.readingDao().annotation(annotation.id))
+            assertEquals(listOf(SharedLibrary.Receipt(first.contentHash, epub.name, epub.length())),
+                SharedPagedCatalogue.receiptClaims(store, name, first.contentHash, first.sizeBytes))
+            assertEquals(listOf(SharedLibrary.Receipt(second.contentHash, mobi.name, mobi.length())),
+                SharedPagedCatalogue.receiptClaims(store, name, second.contentHash, second.sizeBytes))
+            assertTrue(SharedReadingHistory.reconcile(store, recovered, store.list()))
+            assertEquals(listOf(history), recovered.readingActivityDao().all())
+            assertEquals(0L, SharedPagedCatalogue.restore(store, name, recovered, "test", staging).booksRestored)
+            // Legacy readers still see both originals and recover their data;
+            // this candidate has not activated a new catalogue format.
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertEquals(2, a.backupDao().booksAll().size)
+            assertEquals(synopsis.text, a.synopsisDao().byBook(first.id)?.text)
+            assertTrue(staging.listFiles()!!.isEmpty())
+        } finally { a.close(); b.close(); recovered.close(); root.deleteRecursively() }
+    }
+
     @Test fun windowsMassImportDrains66HandoffsWithUnknownOriginalSizes() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "pc-bulk-" + UUID.randomUUID()).apply { mkdirs() }
