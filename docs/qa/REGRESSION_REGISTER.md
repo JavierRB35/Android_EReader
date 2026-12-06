@@ -487,3 +487,8 @@ su estado acreditado y marca exploración incompleta, sin inventar modificación
 Dos pruebas sintéticas nuevas: raíz Unicode/espacios, autores/_Otros y auxiliares,
 y proveedor inaccesible/reintento. Candidato Windows ahora .3; CI nueva pendiente.
 Benchmark Android preparado en10489f1/1fe63e4; ejecutar base y volúmenes progresivos.
+
+
+## #193 — regresión del cierre del diccionario automático (06/12/2026)
+- Run 47649370038, job de reintento 146087130426: 211/212, falla AutomaticDictionaryGestureDeviceTest.longPressShowsPanelAndBackDismissesItWithoutLosingNativeSelectionActions: panel permanece tras Back. No atribuir sin prueba definitiva al catálogo ni al emulador. Ruta susceptible: Back se entrega a ventana/menú nativo antes del OnKeyListener del TextView.
+- 88b046d añade interceptación acotada al diccionario nativo visible en ventana de Activity, con registro y restauración del callback al separar vistas; conserva dispatcher de gestos y acciones nativas. 8eedbc1 añade prueba de dispatch de ventana, reselección y restauración de callback, mantiene aserciones originales. CI de paridad ampliada a sub-PR de #195, pendiente. No cerrar incidencia ni publicar antes de pruebas reales.
