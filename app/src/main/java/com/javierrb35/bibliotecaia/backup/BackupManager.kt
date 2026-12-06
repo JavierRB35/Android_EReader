@@ -68,18 +68,22 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
         val report = db.withTransaction {
             val dao = db.backupDao()
             incomingSnapshot.deletedBooks.forEach { BookDeletion.apply(db, it)?.let(removed::add) }
-            val deletions = dao.deletedBooksAll().associate { it.contentHash to it.deletedAt }
+            val deletions = selected(incomingSnapshot.books.map { it.contentHash }, dao::deletedBooksByHashes)
+                .associate { it.contentHash to it.deletedAt }
             val snapshot = withoutDeletedBooks(incomingSnapshot, deletions)
             fun countInserted(ids: List<Long>) = ids.count { it != -1L }
 
             val identity = RestoreIdentityPlanner.plan(
-                snapshot, dao.booksAll(), dao.categoriesAll(), dao.tagsAll(),
+                snapshot, (selected(snapshot.books.map { it.id }, dao::booksByIds) +
+                    selected(snapshot.books.map { it.contentHash }, dao::booksByHashes)).distinctBy { it.id },
+                dao.categoriesAll(), dao.tagsAll(),
             )
             val booksRestored = countInserted(dao.insertBooksIgnore(snapshot.books))
             // La existencia previa del mismo original (mismo SHA-256) no impide
             // completar o corregir sus metadatos (Issue #155/#142): se reparan
             // solo valores genéricos, nunca ediciones reales del usuario.
-            val booksByHash = dao.booksAll().associateBy { it.contentHash }
+            val booksByHash = selected(snapshot.books.map { it.contentHash }, dao::booksByHashes)
+                .associateBy { it.contentHash }
             var booksRepaired = 0
             for (incoming in snapshot.books) {
                 val existing = booksByHash[incoming.contentHash] ?: continue
@@ -112,7 +116,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
             // A complete archive verified and materialized its originals BEFORE
             // this transaction. Link paths atomically together with all metadata.
             if (availableOriginals.isNotEmpty()) {
-                for (book in dao.booksAll()) {
+                for (book in selected(availableOriginals.keys, dao::booksByHashes)) {
                     val verifiedPath = availableOriginals[book.contentHash] ?: continue
                     val verified = File(verifiedPath)
                     require(matchesOriginal(verified, book)) {
@@ -130,7 +134,12 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                     }
                 }
             }
-            val knownBooks = dao.booksAll().map { it.id }.toSet()
+            val referencedBooks = snapshot.books.map { it.id } +
+                snapshot.bookCategories.map { it.bookId } + snapshot.bookTags.map { it.bookId } +
+                snapshot.collectionBooks.map { it.bookId } + snapshot.annotations.mapNotNull { it.bookId } +
+                snapshot.synopses.map { it.bookId } + snapshot.classifications.map { it.bookId } +
+                snapshot.positions.map { it.bookId }
+            val knownBooks = selected(referencedBooks.map(identity::book), dao::existingBookIds).toSet()
             val knownCategories = dao.categoriesAll().map { it.id }.toSet()
             val knownTags = dao.tagsAll().map { it.id }.toSet()
             val knownCollections = dao.collectionsAll().map { it.id }.toSet()
@@ -193,7 +202,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                     db.classificationDao().save(classification)
             }
 
-            val existingNotes = dao.annotationsAll().associateBy { it.id }
+            val existingNotes = selected(snapshot.annotations.map { it.id }, dao::annotationsByIds)
+                .associateBy { it.id }
             val remappedNotes = snapshot.annotations.map { note ->
                 val mappedId = note.bookId?.let { identity.book(it) }
                 val prior = existingNotes[note.id]
@@ -203,14 +213,14 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                 note.copy(bookId = mappedId)
             }
             val annotationsRestored = countInserted(dao.insertAnnotationsIgnore(remappedNotes))
-            val annotationIds = dao.annotationsAll().map { it.id }.toSet()
+            val annotationIds = selected(snapshot.versions.map { it.annotationId }, dao::existingAnnotationIds).toSet()
             require(snapshot.versions.all { it.annotationId in annotationIds }) {
                 "La copia contiene versiones de una anotación inexistente."
             }
             val snapshotVersionsRestored = countInserted(dao.insertVersionsIgnore(snapshot.versions))
             var conflictVersionsRestored = 0
             if (synchronize) {
-                val knownVersions = dao.versionsAll()
+                val knownVersions = selected(remappedNotes.map { it.id }, dao::versionsForAnnotations)
                     .mapTo(HashSet()) { VersionKey(it.annotationId, it.body, it.color) }
                 val conflictVersions = mutableListOf<AnnotationVersionEntity>()
                 for (note in remappedNotes) {
@@ -282,6 +292,15 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
             }
         }
         return report
+    }
+
+    /** Bound SQL parameters and fetch only identities touched by this publication.
+     * Restoring a small PC batch must not materialize the complete library repeatedly.
+     * Kept inside the existing Room transaction, including collision/rollback checks. */
+    private suspend fun <T> selected(ids: Collection<String>, query: suspend (List<String>) -> List<T>): List<T> {
+        val result = mutableListOf<T>()
+        for (page in ids.distinct().chunked(400)) result.addAll(query(page))
+        return result
     }
 
     /** Remove stale book-specific data before validation and identity mapping. */

@@ -21,6 +21,7 @@ from migrator import MAX_BOOK, MAX_JSON, BookMeta, CoverRef, Record, build_snaps
 from pc_importer import TECH, STATE, read_catalogue, digest_file, publish_new, is_link
 
 SCHEMA = 1
+APPLICATION_ID = 0x42494131
 STATES = ('pending', 'analysed', 'duplicate', 'existing', 'deleted', 'transferring',
           'original_verified', 'catalogue_pending', 'remote_pending', 'completed',
           'retryable_error', 'intervention', 'rejected')
@@ -44,9 +45,13 @@ class Journal:
         self.db = sqlite3.connect(self.path, timeout=1)
         self.db.row_factory = sqlite3.Row
         version = self.db.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (0, SCHEMA):
+        application = self.db.execute('PRAGMA application_id').fetchone()[0]
+        tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        expected = {'settings', 'files', 'events', 'inventory', 'receipts', 'deleted', 'issues', 'directories'}
+        if (version not in (0, SCHEMA) or application not in (0, APPLICATION_ID) or
+                (tables and not (version == SCHEMA and tables == expected))):
             self.db.close()
-            raise ValueError('Versión del diario no compatible')
+            raise ValueError('No es un diario compatible de BibliotecaAI; no se modificará')
         self.db.executescript('''
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=FULL;
@@ -75,6 +80,7 @@ class Journal:
             CREATE TABLE IF NOT EXISTS issues(kind TEXT NOT NULL,path TEXT NOT NULL,detail TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS directories(path TEXT PRIMARY KEY, scanned INTEGER NOT NULL DEFAULT 0);
             PRAGMA user_version=1;
+            PRAGMA application_id=1112097073;
         ''')
 
     def close(self):
@@ -358,6 +364,7 @@ class Journal:
         return result
 
     def export_csv(self, output):
+        self._check_output(output)
         with Path(output).open('w', encoding='utf-8-sig', newline='') as stream:
             writer = csv.writer(stream, delimiter=';')
             writer.writerow(('archivo', 'estado', 'sha256', 'bytes', 'titulo', 'autor', 'caratula', 'incidencia', 'destino', 'paquete'))
@@ -368,11 +375,20 @@ class Journal:
                                               row['error'] or row['cover_error'], row['target'], row['package'])))
 
     def export_issues(self, output):
+        self._check_output(output)
         with Path(output).open('w', encoding='utf-8-sig', newline='') as stream:
             writer = csv.writer(stream, delimiter=';')
             writer.writerow(('tipo', 'ruta_o_hash', 'detalle'))
             for row in self.db.execute('SELECT * FROM issues'):
                 writer.writerow(map(csv_safe, row))
+
+    def _check_output(self, output):
+        path = Path(output).resolve()
+        protected = [Path(p) for p in (self.setting('sources') or [])]
+        if self.setting('destination'):
+            protected.append(Path(self.setting('destination')))
+        if path == self.path or any(path == p or (p.is_dir() and path.is_relative_to(p)) for p in protected):
+            raise ValueError('El informe debe guardarse fuera del origen, destino y diario')
 
     def transfer(self):
         raise RuntimeError('Publicación de producción bloqueada: ' + ' '.join(self.production_blockers()))

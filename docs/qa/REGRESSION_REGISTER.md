@@ -366,3 +366,12 @@ en biblioteca real. 14 pruebas nuevas y 23 anteriores correctas localmente
 (Python 3.12/Pillow 13, Linux); CI Windows y aceptación física pendientes.
 No se cambia Android ni se habilita producción: catálogo 10k/16 MiB y coordinación
 remota pendientes. Ver `docs/qa/WINDOWS_BULK_ACCEPTANCE.md` y auditoría asociada.
+
+#193, incremento Android preparado: BackupManager conserva transacción/planificador
+pero consulta libros, bajas, notas y versiones por identidades afectadas en lotes
+SQL de 400 parámetros. Regresiones instrumentadas en la clase ya incluida en startup:
+`smallImportDoesNotReadUnrelatedBooksNotesOrVersions` (3.000 ajenos, nota, versión y
+posición conservadas; versión de nota existente sin libro en el paquete) y
+`importOverSqlParameterLimitKeepsIdentityChecksAndRollsBackCollisions` (1.001,
+idempotencia y rollback por colisión de UUID). No cambia esquema ni contrato de
+sincronización. Escritas, CI pendiente. El límite 10k/16 MiB sigue sin resolver.

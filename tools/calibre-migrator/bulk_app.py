@@ -264,12 +264,37 @@ def main():
         with Journal(db) as journal, journal.exclusive():
             journal.rehearse(target, fault=lambda stage, i: os._exit(73) if stage == phase else None)
     elif '--self-test' in sys.argv:
+        import tempfile
+        import time
         import unittest
         import test_bulk_importer
-        window = App()
-        window.update_idletasks()
-        window.destroy()
-        path = Path(os.environ.get('TEMP', '.')) / 'BibliotecaAI-bulk-self-test.txt'
+        evidence = Path(os.environ.get('BIBLIOTECA_TEST_OUTPUT', os.environ.get('TEMP', '.')))
+        evidence.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            for index in range(3):
+                test_bulk_importer.illustrated(base / 'source' / f'book-{index}.epub', index)
+            window = App()
+            window.journal.set(str(base / 'journal.sqlite'))
+            window.add([str(base / 'source')])
+            window.start('analyse')
+            deadline = time.monotonic() + 30
+            while window.busy and time.monotonic() < deadline:
+                window.update()
+                time.sleep(0.02)
+            assert not window.busy, 'GUI worker did not finish'
+            with Journal(base / 'journal.sqlite') as journal:
+                assert journal.summary()['states']['analysed'] == 3
+            window.update()
+            for button in window.controls:
+                assert button.winfo_ismapped(), 'A control is hidden'
+                assert button.winfo_rooty() + button.winfo_height() <= window.winfo_rooty() + window.winfo_height(), 'Control clipped'
+            if os.name == 'nt':
+                from PIL import ImageGrab
+                x, y = window.winfo_rootx(), window.winfo_rooty()
+                ImageGrab.grab(bbox=(x, y, x + window.winfo_width(), y + window.winfo_height())).save(evidence / 'BibliotecaAI-bulk-window.png')
+            window.destroy()
+        path = evidence / 'BibliotecaAI-bulk-self-test.txt'
         with path.open('w', encoding='utf-8') as stream:
             result = unittest.TextTestRunner(stream=stream, verbosity=2).run(
                 unittest.defaultTestLoader.loadTestsFromModule(test_bulk_importer))

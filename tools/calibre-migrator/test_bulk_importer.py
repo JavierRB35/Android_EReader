@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -251,6 +252,25 @@ with Journal(sys.argv[1]) as j:
         with Journal(self.journal) as journal:
             with self.assertRaises(ValueError):
                 journal.bind([self.base])
+
+    def test_foreign_database_is_rejected_without_writing(self):
+        foreign = self.base / 'other.sqlite'
+        with sqlite3.connect(foreign) as db:
+            db.execute('CREATE TABLE private_data(value TEXT)')
+            db.execute("INSERT INTO private_data VALUES('preserve')")
+        before = foreign.read_bytes()
+        with self.assertRaises(ValueError):
+            Journal(foreign)
+        self.assertEqual(foreign.read_bytes(), before)
+
+    def test_report_cannot_overwrite_source_or_journal(self):
+        path = illustrated(self.source / 'book.epub')
+        before = path.read_bytes()
+        with self.analysed() as journal:
+            for output in (path, self.journal, self.source / 'report.csv'):
+                with self.assertRaises(ValueError):
+                    journal.export_csv(output)
+        self.assertEqual(path.read_bytes(), before)
 
 
 if __name__ == '__main__':

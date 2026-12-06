@@ -759,3 +759,19 @@ El agente de diseño dejó pendiente la «revisión visual real… hasta dispone
 
 ## #172 — C11: entorno QA de la regresión general (04/12/2026)
 - HEAD `2cc5de82`: 6/7 workflows correctos, global 47215042425/job 144642219706, 189/191. WorkManager no llegó a ejecutarse: guardia de paquete `.qa` rechaza el debug ordinario del workflow. Se reutiliza `-PBIBLIOTECA_QA=true` en la suite completa, sin filtro ni exclusión, igual que startup/parity. Preserva aislamiento del trabajo programado; no cambia APK de producción. Se archivan ventanas, actividades y logcat ante fallo conservando el código de salida. El segundo fallo (`SavedAnnotationModalDeviceTest` no muestra «Tu anotación») no se reproduce en Scriptura QA del mismo SHA; `UpdateRuntime` activo fuera de QA puede robar foco (#100), hipótesis aún no demostrada. No relajar aserciones ni declarar corregido el modal hasta CI. C11 abierto 10/12. INICIO #7404616882. SIGUIENTE: acreditar ejecución real WorkManager y modal, después C11/C12; no publicar parcial.
+
+## #193 — candidato PC acreditado y restauración Android incremental preparada
+- PR #195 borrador, c66b538: Windows 47635826657, quality 47635826538 y startup
+  47635826456 SUCCESS. EXE candidato descargado, ZIP comprobado contra digest GitHub,
+  ejecutable 20.365.123 bytes, SHA256 03f0459ff448d965f76fd9c12ad8c00696dd5e021a816558fa6a6984cf18dea3.
+  No release estable, no aceptación física Windows 11/Drive.
+- Análisis local de 200.000 EPUB pequeños distintos completado, 200.000 hashes,
+  339.229.814 bytes originales, 158.416 portadas extraídas/40.000 ausentes/1.584 dañadas;
+  RSS máximo 42.876 KiB. Transferencia local con interrupción/reanudación en curso.
+- Nuevo incremento: consultas Android dirigidas en restauración, sin cambiar esquema,
+  identidades ni reconciliador. Dos nuevas regresiones en BackupRestoreInstrumentedTest;
+  CI aún pendiente. PC rechaza SQLite ajeno y exportaciones que sobrescriban origen;
+  16 pruebas nuevas correctas localmente. Self-test GUI real y captura añadidos a CI.
+- Prioridad autorizada expresamente por el propietario: #194 es un encargo anterior;
+  #193 tiene prioridad. Conservar lectura bajo demanda y coordinar cambios reales.
+  Corrección publicada en #194/#193. No reabrir ramas históricas.

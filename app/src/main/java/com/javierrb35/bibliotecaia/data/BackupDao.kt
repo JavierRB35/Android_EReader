@@ -14,6 +14,15 @@ interface BackupDao {
     @Query("SELECT * FROM books")
     suspend fun booksAll(): List<BookEntity>
 
+    @Query("SELECT * FROM books WHERE id IN (:ids)")
+    suspend fun booksByIds(ids: List<String>): List<BookEntity>
+
+    @Query("SELECT * FROM books WHERE contentHash IN (:hashes)")
+    suspend fun booksByHashes(hashes: List<String>): List<BookEntity>
+
+    @Query("SELECT id FROM books WHERE id IN (:ids)")
+    suspend fun existingBookIds(ids: List<String>): List<String>
+
     @Query("SELECT * FROM categories ORDER BY sortOrder")
     suspend fun categoriesAll(): List<CategoryEntity>
 
@@ -35,14 +44,26 @@ interface BackupDao {
     @Query("SELECT * FROM annotations")
     suspend fun annotationsAll(): List<AnnotationEntity>
 
+    @Query("SELECT * FROM annotations WHERE id IN (:ids)")
+    suspend fun annotationsByIds(ids: List<String>): List<AnnotationEntity>
+
+    @Query("SELECT id FROM annotations WHERE id IN (:ids)")
+    suspend fun existingAnnotationIds(ids: List<String>): List<String>
+
     @Query("SELECT * FROM reading_positions")
     suspend fun positionsAll(): List<ReadingPositionEntity>
 
     @Query("SELECT * FROM annotation_versions")
     suspend fun versionsAll(): List<AnnotationVersionEntity>
 
+    @Query("SELECT * FROM annotation_versions WHERE annotationId IN (:ids)")
+    suspend fun versionsForAnnotations(ids: List<String>): List<AnnotationVersionEntity>
+
     @Query("SELECT * FROM deleted_books")
     suspend fun deletedBooksAll(): List<DeletedBookEntity>
+
+    @Query("SELECT * FROM deleted_books WHERE contentHash IN (:hashes)")
+    suspend fun deletedBooksByHashes(hashes: List<String>): List<DeletedBookEntity>
     @Query("SELECT * FROM deleted_books WHERE contentHash = :hash")
     suspend fun deletedBook(hash: String): DeletedBookEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE)

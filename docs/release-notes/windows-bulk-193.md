@@ -1,3 +1,4 @@
 - Candidato de diagnóstico Windows con inventario persistente de EPUB, detección de duplicados y exportación CSV.
 - Ensayos locales aislados con pausa y recuperación; las copias locales no se presentan como disponibles en Drive.
 - La importación masiva de producción sigue bloqueada hasta resolver los límites del catálogo Android y acreditar la coordinación entre dispositivos.
+- La incorporación de metadatos Android consulta solo los libros, notas y versiones afectados por el lote; conserva los controles de identidad y la transacción de recuperación.

@@ -60,6 +60,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Build isolated bulk diagnostics candidate
+        env:
+          BIBLIOTECA_TEST_OUTPUT: ${{ runner.temp }}/bulk-evidence
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name BibliotecaAI-Importador-Masivo-Candidato bulk_app.py
           $exe = (Resolve-Path dist/BibliotecaAI-Importador-Masivo-Candidato.exe).Path
@@ -74,6 +76,13 @@ jobs:
             tools/calibre-migrator/dist/BibliotecaAI-Importador-Masivo-Candidato.exe
             tools/calibre-migrator/dist/BibliotecaAI-Importador-Masivo-Candidato.exe.sha256
           if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BibliotecaAI-bulk-windows-evidence
+          path: ${{ runner.temp }}/bulk-evidence/
+          if-no-files-found: warn
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
