@@ -839,3 +839,24 @@ Ocho pruebas de transporte reejecutadas tras adaptar Encoder: correctas localmen
 6,041s Xmx192m. EXPLAIN localSQLite confirma índices, no pruebaAndroid. Cinco nuevas
 pruebas JVM de filas y tres instrumentadas de exportación (1001 libros, todos los
 campos/relaciones, cancelación, escritura concurrente e índices) preparadas; CI pendiente.
+
+
+## #193 — resultados de exportación y partición estable (06/12/2026)
+1293364: quality47640317321 SUCCESS (compila queries Room con tuplas y pruebas JVM).
+Startup47640317348:128/129. XML descargado/verificado: transporte Android correcto
+0,278s, exportación frente a escritor concurrente correcta 0,602 s, cancelación correcta
+0,226s. Comparación de contenido se detuvo en línea91, antes de comparar datos:
+la guardia genérica SELECT * incluyó la consulta interna sin LIMIT de
+Room 2.6.1 InvalidationTracker (`room_table_modification_log`). Fuente de la dependencia
+inspeccionada. Se excluye únicamente ese registro interno y se exige consulta
+acotada para cada una de las 14tablas de metadatos; aserciones de contenido e índices
+conservadas. No afirmar todavía igualdad completa ni planes Android acreditados.
+
+Partición por prefijo preparada: el encoder corta también entre los primeros 5
+caracteres de la clave (k + 4 dígitos hex UTF-8, dos caracteres de SHA/UUID). Una inserción
+no desplaza páginas de otros prefijos. Regresión nueva verifica hashes invariables
+de seis páginas ajenas tras añadir un registro. Nueve pruebas JVM locales correctas,
+5,321s Xmx192m; 200k registros conservados. Catálogo todavía no activado.
+
+General 47640317320 terminado: 197/198, mismo único fallo de guardia SQL del test
+de exportación; sin errores adicionales. Todos los controles de 1293364 finalizaron.

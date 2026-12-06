@@ -136,3 +136,24 @@ acepta comparaciones de tuplas y EXPLAIN Android usa un índice. Encoder ahora p
 productor suspendido; ocho pruebas locales siguen correctas. Cinco pruebas JVM y tres Android
 nuevas pendientes de CI. No hay SDK Android local; pruebas de app en CI. Mantener todos los
 campos y contenido existentes, no activar v3 antes de remapeo global y rollback.
+
+
+## Siguiente corrección en preparación
+1293364: quality correcto; startup 128/129 por guardia SQL demasiado amplia,
+no fallo de datos demostrado. Fuente Room 2.6.1 InvalidationTracker hace SELECT *
+del registro interno de IDs sin LIMIT. Guardar toda comparación de datos/índices,
+excluir únicamente room_table_modification_log; ahora se exige cobertura de las 14
+tablas. Cancelación 0,226 s y escritor concurrente 0,602 s correctos en XML verificado.
+General 47640317320 terminó 197/198: mismo único fallo de guardia SQL en
+CatalogueExportDeviceTest. Ningún fallo adicional de gesto. Todos los workflows
+de 1293364 han terminado; publicar corrección y partición estable juntas.
+
+Encoder preparado con límites adicionales por prefijo (primeros 5 caracteres de
+clave); evita desplazar páginas de otros grupos al insertar una obra. Suite9/9
+local 5,321 s, incluido 200k. Cambio pendiente de CI. No repetir estrés de copias 200k.
+Para siguiente integración: no invocar restoreJson por página sin mapa global ni
+permitir borrados locales antes de commit global. BackupManager ejecuta limpieza
+tras su propia transacción; anidar sin diferir efectos rompería rollback. Índice
+local en disco para IDs/hashes/exclusiones, mapas de libros/categorías/etiquetas y
+notas de libros dados de baja. Reutilizar RestoreIdentityPlanner, resolución de
+conflictos y códecs, consultas dirigidas; conservar rutas privadas y tombstones.

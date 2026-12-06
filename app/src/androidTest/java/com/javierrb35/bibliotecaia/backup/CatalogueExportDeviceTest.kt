@@ -86,10 +86,20 @@ class CatalogueExportDeviceTest {
         val seen = mutableMapOf<Section, MutableSet<String>>()
         CatalogueExporter(db).prepare(root).use { prepared ->
             val exportQueries = queries.toList()
-            assertTrue(exportQueries.any { it.contains("FROM books WHERE contentHash >=") })
+            assertTrue("No indexed book export query was recorded", exportQueries.any { it.contains("FROM books WHERE contentHash >=") })
             assertFalse(exportQueries.any { it.contains("OFFSET", ignoreCase = true) })
-            assertTrue(exportQueries.filter { it.trimStart().startsWith("SELECT * FROM") }
-                .all { it.contains("LIMIT") })
+            // Room 2.6.1 InvalidationTracker reads its own modification log
+            // without LIMIT after a transaction. It contains table IDs, not
+            // library records. Keep every other SELECT * subject to this gate.
+            val reads = exportQueries.filter { it.trimStart().startsWith("SELECT * FROM") &&
+                !it.contains("FROM room_table_modification_log WHERE") }
+            assertTrue("Unbounded export reads: ${reads.filterNot { it.contains("LIMIT") }}",
+                reads.all { it.contains("LIMIT") })
+            val tables = listOf("books", "categories", "tags", "collections", "deleted_books",
+                "book_categories", "book_tags", "collection_books", "annotations", "annotation_versions",
+                "reading_positions", "book_synopses", "book_classifications", "reading_analytics_edits")
+            tables.forEach { table -> assertTrue("Missing bounded export query for $table",
+                reads.any { it.contains("FROM $table WHERE") && it.contains("LIMIT") }) }
             for (ref in prepared.references) {
                 assertTrue(ref.bytes <= CataloguePages.MAX_PAGE_BYTES)
                 val rows = CataloguePages.decodePage(ref, prepared.open(ref).use { it.readBytes() })

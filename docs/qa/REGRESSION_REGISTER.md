@@ -398,3 +398,13 @@ jerarquía y preferencias analíticas. Verifica consultas LIMIT/indexadas sin OF
 1.001 libros, 32 por consulta, cancelación sin tocar ajenos y snapshot frente a escritor
 concurrente. CatalogueRowsTest cubre claves/UTF8, campos privados excluidos y
 conservación de registros históricos. Nuevas pruebas aún pendientes de CI.
+
+
+#193, 1293364: startup 128/129. Comparación de contenido aún no ejecutada porque
+la guardia de SQL incluyó `SELECT * FROM room_table_modification_log WHERE
+invalidated = 1`, consulta interna de Room 2.6.1 (fuente verificada). Guardar XML
+local android-exporter-1293364.zip, digest 941928d428fb9a70dac4f460901d7f6f3f7613290dd9619d04dba66a58295078.
+Se excluye solo esa lectura de IDs internos; todas las 14tablas siguen obligadas a
+usar LIMIT y ninguna consulta puede usar OFFSET. Cancelación y snapshot concurrente
+sí pasaron. Transporte Android y quality correctos. Nueva prueba local de partición
+por prefijo: una alta mantiene hashes de páginas ajenas; suite 9/9, sin activar sync.

@@ -85,3 +85,14 @@ CatalogueExportDeviceTest compara todos los campos de1.001 libros y relaciones,
 conserva PDF histórico, bajas, datos analíticos y rutas locales; prueba cancelación,
 consistencia frente a escritor concurrente y planes de consulta indexados. Escrito,
 pendiente de ejecución. CatalogueRowsTest añade5 pruebas de campos/identidades.
+
+
+## Estabilidad de páginas al insertar
+El encoder también corta al cambiar los primeros 5 caracteres de clave. En las
+claves k+hex UTF-8 representan los dos primeros caracteres del SHA/UUID de origen.
+La inserción puede cambiar páginas de ese prefijo, no las de prefijos ajenos.
+No se cambia el formato ni se exige esta división al lector: estados anteriores
+siguen verificables. Regresión con 1.200 filas verifica que las 6 páginas de otros 3
+prefijos mantienen exactamente su SHA después de una alta. La relectura global
+Room y la reutilización/caché de páginas en publicación siguen pendientes de
+medir a 160k con metadatos representativos, junto con límites totales del manifiesto.

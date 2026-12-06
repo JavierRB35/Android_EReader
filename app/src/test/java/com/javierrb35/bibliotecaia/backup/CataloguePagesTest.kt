@@ -192,4 +192,24 @@ class CataloguePagesTest {
             }
         }
     }
+
+    @Test fun insertingOneRecordDoesNotRepublishUnrelatedPrefixes() {
+        val source = (0..3).flatMap { prefix -> (0 until 300).map { index ->
+            CataloguePages.Row("k" + prefix.toString().padStart(4, '0') + index.toString().padStart(5, '0'),
+                JSONObject().put("id", "$prefix-$index"))
+        } }
+        val before = CataloguePages.partition(Section.BOOKS, source.asSequence()).toList()
+        assertEquals(8, before.size)
+        val addition = CataloguePages.Row("k0000000050", JSONObject().put("id", "new"))
+        val after = CataloguePages.partition(Section.BOOKS,
+            (source + addition).sortedBy { it.key }.asSequence()).toList()
+        assertEquals(1201, after.sumOf { it.reference.count })
+        val unaffectedBefore = before.filterNot { it.reference.first.startsWith("k0000") }.map { it.reference.hash }
+        val unaffectedAfter = after.filterNot { it.reference.first.startsWith("k0000") }.map { it.reference.hash }
+        assertEquals(6, unaffectedBefore.size)
+        assertEquals(unaffectedBefore, unaffectedAfter)
+        after.forEach { page ->
+            assertEquals(page.reference.first.take(5), page.reference.last.take(5))
+        }
+    }
 }

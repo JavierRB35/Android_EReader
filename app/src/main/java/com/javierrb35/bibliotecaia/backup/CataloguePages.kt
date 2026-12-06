@@ -27,6 +27,10 @@ internal object CataloguePages {
     const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
     private val hashPattern = Regex("[a-f0-9]{64}")
     private val namePattern = Regex("bia-catalog-page-v1-([a-f0-9]{64})\\.json")
+    // CatalogueRows keys begin with 'k' then UTF-8 hex. Four hex digits cover
+    // two source ASCII characters (256 prefixes for SHA-256/UUID identities).
+    // An insertion cannot shift the page boundaries of unrelated prefixes.
+    private const val PREFIX_LENGTH = 5
 
     // Definition order is part of the wire contract, not arbitrary enum sorting.
     enum class Section(val wire: String) {
@@ -113,7 +117,9 @@ internal object CataloguePages {
             val json = "{\"key\":" + JSONObject.quote(row.key) + ",\"value\":" + canonical(row.value) + "}"
             val size = json.toByteArray(Charsets.UTF_8).size
             require(size + overhead <= MAX_PAGE_BYTES) { "Registro de catálogo demasiado grande." }
-            val ready = if (pending.isNotEmpty() && (pending.size == MAX_ROWS || byteCount + 1 + size > MAX_PAGE_BYTES)) {
+            val ready = if (pending.isNotEmpty() && (pending.size == MAX_ROWS ||
+                    byteCount + 1 + size > MAX_PAGE_BYTES ||
+                    row.key.take(PREFIX_LENGTH) != first.take(PREFIX_LENGTH))) {
                 val complete = page()
                 pending.clear()
                 byteCount = overhead
