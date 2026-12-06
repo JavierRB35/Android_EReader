@@ -84,6 +84,13 @@ class OnDemandReadingJourneyTest {
                 if (item.name == "Libro.epub") originalReads++
                 return delegate.open(item)
             }
+            // verifiedCopy lee el original a través de extract; su
+            // implementación por defecto despacha open sobre el delegado,
+            // por lo que el conteo debe hacerse también aquí.
+            override fun extract(item: SharedDocumentStore.Item, file: File, hash: String, size: Long) {
+                if (item.name == "Libro.epub") originalReads++
+                delegate.extract(item, file, hash, size)
+            }
         }
         val owner = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val reader = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
