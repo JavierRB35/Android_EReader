@@ -579,7 +579,8 @@ object SharedLibrary {
                                     "Original previo no verificado: " + book.title.take(80)
                                 }
                                 count++
-                                after = book.id
+                                // catalogueBooks is ordered by contentHash, not by the book UUID.
+                                after = book.contentHash
                             }
                             inclusive = false
                             onProgress("Originales anteriores verificados: " + count)
@@ -760,7 +761,8 @@ object SharedLibrary {
                                     }
                                     require(listed) { "Original anterior no listado: " + book.title.take(80) }
                                     count++
-                                    after = book.id
+                                    // catalogueBooks is ordered by contentHash, not by the book UUID.
+                                after = book.contentHash
                                 }
                                 inclusive = false
                                 onProgress("Originales catalogados y listados: " + count)
