@@ -369,8 +369,15 @@ internal object CataloguePages {
     }
 
     fun stage(manifestBytes: ByteArray, expectedHash: String, privateParent: File,
-              open: (Reference) -> InputStream): Staged {
+              open: (Reference) -> InputStream): Staged =
+        stage(manifestBytes, expectedHash, privateParent, null, open)
+
+    fun stage(manifestBytes: ByteArray, expectedHash: String, privateParent: File,
+              expectedVersion: Int?, open: (Reference) -> InputStream): Staged {
         val manifest = decodeManifest(manifestBytes, expectedHash)
+        require(expectedVersion == null || manifest.version == expectedVersion) {
+            "Versión del manifiesto distinta de su nombre."
+        }
         val directory = Files.createTempDirectory(privateParent.toPath(), "bia-catalog-").toFile()
         val staged = Staged(directory, manifest)
         try {
