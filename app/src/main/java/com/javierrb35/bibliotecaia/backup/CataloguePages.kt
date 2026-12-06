@@ -55,7 +55,7 @@ internal object CataloguePages {
         val name: String get() = "bia-catalog-page-v1-$hash.json"
     }
     data class Page(val reference: Reference, val bytes: ByteArray)
-    data class Manifest(val references: List<Reference>)
+    data class Manifest(val references: List<Reference>, val version: Int = 3)
     fun isName(name: String): Boolean = namePattern.matches(name)
     fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it) }
@@ -176,6 +176,55 @@ internal object CataloguePages {
             }
     }
 
+    /** V4 encodes ranges losslessly, without relaxing any existing byte, page,
+     * key, count or digest limits. Keep V3 decoding for existing candidates. */
+    private val wireKeyPattern = Regex("k(?:[0-9a-f]{2})*(?:/(?:[0-9a-f]{2})*)*")
+    private val base64Pattern = Regex("[A-Za-z0-9_-]*")
+    private fun hexBytes(hex: String): ByteArray = ByteArray(hex.length / 2) { i ->
+        ((hex[i * 2].digitToInt(16) shl 4) or hex[i * 2 + 1].digitToInt(16)).toByte()
+    }
+    private fun b64(bytes: ByteArray): String =
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    private fun unb64(value: String): ByteArray {
+        require(base64Pattern.matches(value))
+        return java.util.Base64.getUrlDecoder().decode(value).also { require(b64(it) == value) }
+    }
+    private fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+        val digits = "0123456789abcdef"
+        for (byte in bytes) {
+            val n = byte.toInt() and 255
+            append(digits[n ushr 4]); append(digits[n and 15])
+        }
+    }
+    private fun packKey(key: String): String =
+        if (wireKeyPattern.matches(key)) "h" + key.drop(1).split('/').joinToString(".") { b64(hexBytes(it)) }
+        else "r" + key
+    private fun unpackKey(value: String): String {
+        require(value.isNotEmpty() && value.length <= 1025)
+        val decoded = when (value.first()) {
+            'r' -> value.drop(1)
+            'h' -> "k" + value.drop(1).split('.').joinToString("/") { hex(unb64(it)) }
+            else -> throw IllegalArgumentException("Codificación de clave desconocida.")
+        }
+        require(validKey(decoded) && packKey(decoded) == value)
+        return decoded
+    }
+    fun encodeCompactManifest(references: List<Reference>): ByteArray {
+        validate(references)
+        val pages = JSONArray()
+        references.forEach { r ->
+            pages.put(JSONArray().put(r.section.wire).put(b64(hexBytes(r.hash)))
+                .put(r.bytes).put(r.count).put(packKey(r.first)).put(packKey(r.last)))
+        }
+        val counts = JSONObject()
+        Section.entries.forEach { section -> counts.put(section.wire,
+            references.filter { it.section == section }.sumOf { it.count.toLong() }) }
+        return canonical(JSONObject().put("app", "biblioteca-ia").put("version", 4)
+            .put("pages", pages).put("counts", counts)).toByteArray(Charsets.UTF_8).also {
+                require(it.size <= MAX_MANIFEST_BYTES) { "Manifiesto compacto demasiado grande." }
+            }
+    }
+
     private fun json(bytes: ByteArray): JSONObject {
         val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
@@ -219,22 +268,42 @@ internal object CataloguePages {
         require(bytes.size in 1..MAX_MANIFEST_BYTES && hash(bytes) == expectedHash)
         val root = json(bytes)
         root.fields("app", "version", "pages", "counts")
-        require(root.getString("app") == "biblioteca-ia" && root.integer("version") == 3L)
+        val version = root.integer("version")
+        require(root.getString("app") == "biblioteca-ia" && version in 3L..4L)
         val pages = root.getJSONArray("pages")
         require(pages.length() <= MAX_PAGES)
+        fun arrayInt(row: JSONArray, index: Int, maximum: Int): Int {
+            val value = row.get(index)
+            require(value is Int || value is Long)
+            val n = (value as Number).toLong()
+            require(n in 1L..maximum.toLong())
+            return n.toInt()
+        }
+        fun arrayString(row: JSONArray, index: Int): String =
+            (row.get(index) as? String) ?: throw IllegalArgumentException("Campo compacto no textual.")
         val refs = (0 until pages.length()).map { i ->
-            val row = pages.getJSONObject(i)
-            row.fields("section", "hash", "bytes", "count", "first", "last")
-            Reference(Section.parse(row.getString("section")), row.getString("hash"),
-                row.boundedInt("bytes", MAX_PAGE_BYTES), row.boundedInt("count", MAX_ROWS),
-                row.getString("first"), row.getString("last"))
+            if (version == 3L) {
+                val row = pages.getJSONObject(i)
+                row.fields("section", "hash", "bytes", "count", "first", "last")
+                Reference(Section.parse(row.getString("section")), row.getString("hash"),
+                    row.boundedInt("bytes", MAX_PAGE_BYTES), row.boundedInt("count", MAX_ROWS),
+                    row.getString("first"), row.getString("last"))
+            } else {
+                val row = pages.getJSONArray(i)
+                require(row.length() == 6)
+                val digest = unb64(arrayString(row, 1))
+                require(digest.size == 32)
+                Reference(Section.parse(arrayString(row, 0)), hex(digest),
+                    arrayInt(row, 2, MAX_PAGE_BYTES), arrayInt(row, 3, MAX_ROWS),
+                    unpackKey(arrayString(row, 4)), unpackKey(arrayString(row, 5)))
+            }
         }
         validate(refs)
         val counts = root.getJSONObject("counts")
         require(counts.length() == Section.entries.size)
         Section.entries.forEach { s -> require(counts.integer(s.wire) == refs
             .filter { it.section == s }.sumOf { it.count.toLong() }) { "Catálogo incompleto." } }
-        return Manifest(refs)
+        return Manifest(refs, version.toInt())
     }
 
     fun decodePage(ref: Reference, bytes: ByteArray): List<Row> {
