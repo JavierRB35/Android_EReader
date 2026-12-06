@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * No originals, historic states or pages are overwritten or retired here.
  */
 internal object SharedPagedCatalogue {
-    private val manifestPattern = Regex("bia-catalog-manifest-v3-([a-f0-9]{64})\\.json")
+    private val manifestPattern = Regex("bia-catalog-manifest-v([34])-([a-f0-9]{64})\\.json")
     fun isDocumentName(name: String): Boolean =
         CataloguePages.isName(name) || manifestPattern.matches(name)
 
@@ -78,9 +78,9 @@ internal object SharedPagedCatalogue {
     suspend fun publish(store: SharedStore, prepared: CatalogueExporter.PreparedMetadata,
                         privateParent: File): String = withContext(Dispatchers.IO) {
         val context = currentCoroutineContext()
-        val manifest = CataloguePages.encodeManifest(prepared.references)
+        val manifest = CataloguePages.encodeCompactManifest(prepared.references)
         val hash = CataloguePages.hash(manifest)
-        val name = "bia-catalog-manifest-v3-$hash.json"
+        val name = "bia-catalog-manifest-v4-$hash.json"
         val before = listing(store)
         for (ref in prepared.references) {
             context.ensureActive()
@@ -94,7 +94,7 @@ internal object SharedPagedCatalogue {
         }
         // Never announce a generation that cannot be read back in full.
         val after = listing(store)
-        CataloguePages.stage(manifest, hash, privateParent) { ref ->
+        CataloguePages.stage(manifest, hash, privateParent, 4) { ref ->
             context.ensureActive()
             openPage(store, after, ref)
         }.use { /* full byte/structure validation already performed by stage */ }
@@ -118,10 +118,12 @@ internal object SharedPagedCatalogue {
     suspend fun stage(store: SharedStore, manifestName: String,
                       privateParent: File): CataloguePages.Staged = withContext(Dispatchers.IO) {
         val context = currentCoroutineContext()
-        val hash = requireNotNull(manifestPattern.matchEntire(manifestName)).groupValues[1]
+        val match = requireNotNull(manifestPattern.matchEntire(manifestName))
+        val version = match.groupValues[1].toInt()
+        val hash = match.groupValues[2]
         val items = listing(store)
         val manifest = readManifest(store, requireNotNull(item(items, manifestName)))
-        CataloguePages.stage(manifest, hash, privateParent) { ref ->
+        CataloguePages.stage(manifest, hash, privateParent, version) { ref ->
             context.ensureActive()
             openPage(store, items, ref)
         }
@@ -144,10 +146,13 @@ internal object SharedPagedCatalogue {
         require(after.isEmpty() || (after.startsWith(prefix) &&
             after.removePrefix(prefix).matches(Regex("[a-f0-9]{128}"))))
         val upper = prefix + "~"
-        val manifestHash = requireNotNull(manifestPattern.matchEntire(manifestName)).groupValues[1]
+        val match = requireNotNull(manifestPattern.matchEntire(manifestName))
         val items = listing(store)
         val manifest = CataloguePages.decodeManifest(
-            readManifest(store, requireNotNull(item(items, manifestName))), manifestHash)
+            readManifest(store, requireNotNull(item(items, manifestName))), match.groupValues[2])
+        require(manifest.version == match.groupValues[1].toInt()) {
+            "Versión del manifiesto distinta de su nombre."
+        }
         val result = ArrayList<SharedLibrary.Receipt>(limit)
         val context = currentCoroutineContext()
         for (ref in manifest.references) {
