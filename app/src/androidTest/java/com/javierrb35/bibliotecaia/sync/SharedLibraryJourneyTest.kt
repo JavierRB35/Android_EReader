@@ -329,8 +329,49 @@ class SharedLibraryJourneyTest {
                 SharedDocumentStore.hash(existing.readBytes()), existing.length(), 1L)
             a.bookDao().insert(old)
             a.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:5", .4f, 20L))
-            a.synopsisDao().save(BookSynopsisEntity(old.id, "Argumento del usuario", "gemini", 50L, true))
+            val savedSynopsis = BookSynopsisEntity(old.id, "Argumento del usuario", "gemini", 50L, true)
+            a.synopsisDao().save(savedSynopsis)
+            val baselineOriginal = existing.readBytes()
+            val category = CategoryEntity("old-category", "Categoría previa")
+            val tag = TagEntity("old-tag", "Etiqueta previa")
+            val collection = CollectionEntity("old-collection", "Colección previa", 1L)
+            val dao = a.backupDao()
+            dao.insertCategoriesIgnore(listOf(category))
+            dao.insertTagsIgnore(listOf(tag))
+            dao.insertCollectionsIgnore(listOf(collection))
+            dao.insertBookCategoriesIgnore(listOf(BookCategoryCrossRef(old.id, category.id)))
+            dao.insertBookTagsIgnore(listOf(BookTagCrossRef(old.id, tag.id)))
+            dao.insertCollectionBooksIgnore(listOf(CollectionBookCrossRef(collection.id, old.id)))
+            val marks = listOf(
+                AnnotationEntity("old-note", old.id, "chapter:5", "Texto de nota", "Nota anterior", "NOTE", 1, 1L, 10L),
+                AnnotationEntity("old-highlight", old.id, "chapter:6", "Texto subrayado", "", "HIGHLIGHT", 2, 1L, 10L),
+                AnnotationEntity("old-bookmark", old.id, "chapter:7", "", "", "BOOKMARK", 0, 1L, 10L))
+            val version = AnnotationVersionEntity("old-version", "old-note", "Versión anterior", 2, 5L)
+            dao.insertAnnotationsIgnore(marks)
+            dao.insertVersionsIgnore(listOf(version))
+            val bitmap = android.graphics.Bitmap.createBitmap(20, 30, android.graphics.Bitmap.Config.ARGB_8888)
+            val oldCover = try { requireNotNull(com.javierrb35.bibliotecaia.ui.BookCoverLoader.jpeg(bitmap)) }
+                finally { bitmap.recycle() }
+            assertTrue(SharedCoverArt.publish(store, old.contentHash, oldCover))
+            suspend fun assertPreserved(db: AppDatabase, position: String = "chapter:5") {
+                val prior = requireNotNull(db.bookDao().findByHash(old.contentHash))
+                assertEquals(old.title, prior.title)
+                assertEquals(savedSynopsis.text, db.synopsisDao().byBook(prior.id)?.text)
+                assertEquals(position, db.readingDao().position(prior.id)?.locator)
+                assertTrue(db.backupDao().bookCategoryPairs().any { it.bookId == prior.id && it.categoryId == category.id })
+                assertTrue(db.backupDao().bookTagPairs().any { it.bookId == prior.id && it.tagId == tag.id })
+                assertTrue(db.backupDao().collectionBookPairs().any { it.bookId == prior.id && it.collectionId == collection.id })
+                marks.forEach { original ->
+                    assertEquals(original.copy(bookId = prior.id), db.readingDao().annotation(original.id))
+                }
+                assertTrue(db.backupDao().versionsAll().contains(version))
+                assertArrayEquals(baselineOriginal, existing.readBytes())
+                assertArrayEquals(oldCover, SharedCoverArt.read(store, store.list(), old.contentHash))
+            }
             assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, "b".repeat(32)).errors.isEmpty())
+            assertPreserved(a)
+            assertPreserved(b)
             val bytes = "Verified new PC original".toByteArray()
             val hash = SharedDocumentStore.hash(bytes)
             val book = BookEntity("pc-id", "Título PC", "Autor PC", BookFormat.EPUB,
@@ -395,6 +436,24 @@ class SharedLibraryJourneyTest {
             assertEquals("", peer.localPath)
             assertEquals("Argumento PC", b.synopsisDao().byBook(peer.id)?.text)
             assertTrue(b.refsDao().tagNamesForBook(peer.id).contains("Historia"))
+            assertPreserved(a)
+            assertPreserved(b)
+            // Submit the already-present original under another id with conflicting
+            // bibliographic metadata: a PC import is not a user metadata edit.
+            val duplicate = old.copy(id = "pc-duplicate-old", title = "No sustituir", authors = "Otro autor", addedAt = 999L)
+            val duplicateTag = TagEntity("duplicate-pc-tag", "No incorporar")
+            val duplicateSnapshot = snapshot.copy(books = listOf(duplicate),
+                tags = listOf(duplicateTag), bookTags = listOf(BookTagCrossRef(duplicate.id, duplicateTag.id)),
+                synopses = listOf(BookSynopsisEntity(duplicate.id, "Argumento no autorizado", "calibre", 999L, false)))
+            val duplicateHandoff = content.copy(json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(duplicateSnapshot, "WindowsImporter-1", 999L),
+                setOf(old.contentHash)), missingHashes = setOf(old.contentHash))
+            assertTrue(SharedLibrary.migrateZipStore(store, b, "b".repeat(32), duplicateHandoff, strictExternal = true).errors.isEmpty())
+            assertEquals(2, b.backupDao().booksAll().size)
+            assertFalse(b.refsDao().tagNamesForBook(old.id).contains(duplicateTag.name))
+            assertPreserved(b)
+            assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            assertPreserved(a)
             // A stale PC package must not reintroduce removed tags or change
             // an existing synopsis, reading position or successful IA marker.
             b.synopsisDao().save(BookSynopsisEntity(peer.id, "Argumento editado", "gemini", 100L, true))
@@ -416,6 +475,7 @@ class SharedLibraryJourneyTest {
             assertEquals(classified, b.classificationDao().byBook(peer.id))
             assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
             assertEquals(2, cloud.listFiles()!!.count { it.extension == "epub" })
+            assertPreserved(b)
             // The PC may have been offline through a permanent deletion.
             // A late verified original must not resurrect the deleted hash.
             assertNotNull(BookDeletion.remove(b, peer.id))

@@ -487,3 +487,9 @@ su estado acreditado y marca exploración incompleta, sin inventar modificación
 Dos pruebas sintéticas nuevas: raíz Unicode/espacios, autores/_Otros y auxiliares,
 y proveedor inaccesible/reintento. Candidato Windows ahora .3; CI nueva pendiente.
 Benchmark Android preparado en10489f1/1fe63e4; ejecutar base y volúmenes progresivos.
+
+
+## #193 — aceptación acumulativa de envíos Windows (06/12/2026)
+- Causa de riesgo: un envío de PC puede contener un SHA que otro dispositivo ya importó y editó; no es una orden para sobrescribir datos ni una restauración global. Repetir y reconciliar preservando datos previos, con bajas históricas respetadas.
+- `SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges` ampliada: dos bases Room vinculadas a carpeta sintética preexistente; comparar bytes de original y miniatura previa, argumento, categoría, etiqueta, colección, nota, subrayado, marcador, versión de nota y posición en ambos antes y después de importar. Repetir un SHA existente bajo otro id, título, autor, argumento y etiqueta incompatibles, comprobar cero altas, conservación y reconciliación; se mantienen pruebas originales de corrupción, recepción previa a originales, repetición y baja histórica.
+- CI pendiente para este incremento. La prueba usa el receptor actual de paquetes Windows y un SharedStore de archivos locales; no acredita el futuro receptor paginado en producción, ni SAF/Drive físico, ni importación real de 160k originales. Exigir prueba integrada final y aceptación física separada antes de desbloquear `Journal.transfer()`; no tocar biblioteca del propietario.
