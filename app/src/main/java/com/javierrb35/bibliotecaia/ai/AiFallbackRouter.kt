@@ -1,58 +1,79 @@
 package com.javierrb35.bibliotecaia.ai
 
+import android.content.Context
 import java.io.IOException
+import java.util.concurrent.CancellationException
 
-/**
- * Scriptura Android parity: Gemini first; a single Groq backup attempt only
- * for quota, temporary server unavailability or timeout, and only while
- * the reader's separate consent for the second provider remains active.
- *
- * Never retries configuration, permission, model, parsing or moderation errors.
- * The caller closes over one immutable request and never records failed calls
- * as completed conversation turns or saved book synopses.
- */
+/** One bounded request per authorized provider; no retries on permissions, bad
+ * keys, model/parse errors or cancellation. All callers share the same router. */
 internal object AiFallbackRouter {
-
-    class BothUnavailableException(cause: Throwable) : IOException(
-        "Gemini no ha podido responder y el respaldo Groq tampoco está disponible. " +
-            "Comprueba las cuotas, la conexión y las claves en Ajustes.", cause)
+    class BothUnavailableException(cause: Throwable, attempted: List<String> = listOf(AiClients.GEMINI, AiClients.GROQ)) :
+        IOException("No han respondido los proveedores: " +
+            attempted.joinToString(" → ") { AiClients.providerName(it) } +
+            ". Comprueba las cuotas y las claves en Ajustes.", cause)
 
     fun eligible(error: AiClients.AiException): Boolean = when (error.kind) {
-        AiClients.AiErrorKind.QUOTA,
-        AiClients.AiErrorKind.SERVER,
-        AiClients.AiErrorKind.TIMEOUT -> true
+        AiClients.AiErrorKind.QUOTA, AiClients.AiErrorKind.SERVER, AiClients.AiErrorKind.TIMEOUT -> true
         else -> false
     }
 
-    /**
-     * A configured Groq-only app keeps its existing direct-provider behavior.
-     * Gemini+Groq always starts at Gemini; backup requires explicit consent.
-     * [fallbackAllowed] is re-evaluated immediately before the second request.
-     */
-    fun ask(
-        geminiConfigured: Boolean,
-        groqConfigured: Boolean,
-        fallbackAllowed: () -> Boolean,
-        generate: (String) -> AiClients.Answer
-    ): AiClients.Answer {
-        if (!geminiConfigured) {
-            if (!groqConfigured) throw AiClients.AiException(
-                AiClients.AiErrorKind.INVALID_KEY,
-                "Configura una clave Gemini o Groq en Ajustes.")
-            return generate(AiClients.GROQ)
-        }
-        try {
-            return generate(AiClients.GEMINI)
-        } catch (original: AiClients.AiException) {
-            if (!eligible(original) || !groqConfigured || !fallbackAllowed()) throw original
+    /** Pure routing policy; checks availability/authorization immediately before each call. */
+    fun askOrdered(providers: List<String>, permitted: (String) -> Boolean,
+                   generate: (String) -> AiClients.Answer): AiClients.Answer {
+        val failures = mutableListOf<Exception>()
+        val attempted = mutableListOf<String>()
+        for (provider in providers.distinct()) {
+            if (!permitted(provider)) continue
+            attempted += provider
             try {
-                return generate(AiClients.GROQ)
-            } catch (backup: Exception) {
-                if (backup is java.util.concurrent.CancellationException) throw backup
-                val combined = BothUnavailableException(backup)
-                combined.addSuppressed(original)
-                throw combined
+                return generate(provider)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failures += error
+                if (error !is AiClients.AiException || !eligible(error)) break
             }
+        }
+        val last = failures.lastOrNull() ?: throw AiClients.AiException(
+            AiClients.AiErrorKind.INVALID_KEY, "Configura y autoriza un proveedor de IA en Ajustes.")
+        if (failures.size == 1) throw last
+        val combined = BothUnavailableException(last, attempted)
+        failures.dropLast(1).forEach { combined.addSuppressed(it) }
+        throw combined
+    }
+
+    /** Legacy contract kept for callers/tests: Groq-only remains a direct provider. */
+    fun ask(geminiConfigured: Boolean, groqConfigured: Boolean, fallbackAllowed: () -> Boolean,
+            generate: (String) -> AiClients.Answer): AiClients.Answer =
+        askOrdered(listOf(AiClients.GEMINI, AiClients.GROQ), { provider ->
+            if (provider == AiClients.GEMINI) geminiConfigured
+            else groqConfigured && (!geminiConfigured || fallbackAllowed())
+        }, generate)
+
+    private fun permitted(context: Context, provider: String, geminiConfigured: Boolean): Boolean {
+        if (AiKeyStore.getKey(context, provider).isNullOrBlank()) return false
+        return when (provider) {
+            AiClients.GEMINI -> true
+            AiClients.GROQ -> !geminiConfigured || AiFallbackConsent.enabled(context)
+            else -> AiFallbackConsent.extraEnabled(context, provider)
+        }
+    }
+
+    fun hasConfigured(context: Context): Boolean {
+        val geminiConfigured = !AiKeyStore.getKey(context, AiClients.GEMINI).isNullOrBlank()
+        return AiKeyStore.providers().any { permitted(context, it, geminiConfigured) }
+    }
+
+    fun askConfigured(context: Context, question: String, fragments: List<String>,
+                      history: List<Pair<String, String>>,
+                      systemInstruction: String = AiClients.SYSTEM_INSTRUCTION): AiClients.Answer {
+        // A disappearing Gemini key must not turn a previously revoked Groq backup into a direct provider.
+        val geminiConfigured = !AiKeyStore.getKey(context, AiClients.GEMINI).isNullOrBlank()
+        return askOrdered(AiKeyStore.providers(), { permitted(context, it, geminiConfigured) }) { provider ->
+            val key = AiKeyStore.getKey(context, provider) ?: throw AiClients.AiException(
+                AiClients.AiErrorKind.INVALID_KEY, "La clave del proveedor ya no está disponible.")
+            AiClients.ask(provider, key, question, fragments, history,
+                geminiModel = AiModelSettings.current(context), systemInstruction = systemInstruction)
         }
     }
 }

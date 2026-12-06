@@ -12,6 +12,8 @@ import com.javierrb35.bibliotecaia.data.BookTagCrossRef
 import com.javierrb35.bibliotecaia.data.CategoryEntity
 import com.javierrb35.bibliotecaia.data.CollectionBookCrossRef
 import com.javierrb35.bibliotecaia.data.CollectionEntity
+import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
+import com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit
 import com.javierrb35.bibliotecaia.data.ReadingPositionEntity
 import com.javierrb35.bibliotecaia.data.ReadingStatus
 import com.javierrb35.bibliotecaia.data.TagEntity
@@ -34,6 +36,8 @@ data class LibrarySnapshot(
     val deletedBooks: List<DeletedBookEntity> = emptyList(),
     /** Estado de catalogación automática (#142). Sección opcional del formato v2. */
     val classifications: List<BookClassificationEntity> = emptyList(),
+    val readingActivity: List<ReadingActivityEntity> = emptyList(),
+    val analyticsEdits: List<ReadingAnalyticsEdit> = emptyList(),
 )
 
 object BackupCodec {
@@ -77,6 +81,22 @@ object BackupCodec {
                 put(JSONObject().put("hash", it.contentHash).put("deletedAt", it.deletedAt))
             }
         })
+        if (snapshot.readingActivity.isNotEmpty()) {
+            val history = ReadingHistoryCodec.union(snapshot.readingActivity)
+            root.getJSONObject("manifest").getJSONObject("counts").put("readingActivity", history.size)
+            root.put("readingActivity", ReadingHistoryCodec.encode(history))
+        }
+        if (snapshot.analyticsEdits.isNotEmpty()) {
+            require(snapshot.analyticsEdits.map { it.id }.distinct().size == snapshot.analyticsEdits.size)
+            root.getJSONObject("manifest").getJSONObject("counts").put("analyticsEdits", snapshot.analyticsEdits.size)
+            root.put("analyticsEdits", JSONArray().apply {
+                snapshot.analyticsEdits.sortedBy { it.id }.forEach {
+                    it.validate()
+                    put(JSONObject().put("id", it.id).put("kind", it.kind).put("payload", it.payload)
+                        .put("revision", it.revision).put("writer", it.writer))
+                }
+            })
+        }
         return root.toString(2)
     }
 
@@ -91,6 +111,10 @@ object BackupCodec {
         .put("added_at", b.addedAt)
         .put("last_opened_at", b.lastOpenedAt ?: JSONObject.NULL)
         .put("reading_status", b.readingStatus.name)
+        .put("reading_status_updated_at", b.readingStatusUpdatedAt)
+        .put("original_publication_year", b.originalPublicationYear ?: JSONObject.NULL)
+        .put("publication_year", b.publicationYear ?: JSONObject.NULL)
+        .put("publication_year_checked", b.publicationYearChecked)
         .put("favorite", b.favorite)
         .put("progress", b.progress.toDouble())
 
@@ -178,6 +202,21 @@ object BackupCodec {
                 throw IllegalArgumentException("La copia está incompleta (anotaciones declaradas: $expectedAnnotations).")
             }
         }
+        val historyDeclared = counts?.has("readingActivity") == true
+        require(historyDeclared == root.has("readingActivity")) { "La copia contiene historial lector incompleto." }
+        val history = if (historyDeclared) ReadingHistoryCodec.decode(
+            root.getJSONObject("readingActivity"), requireNotNull(counts).getInt("readingActivity")) else emptyList()
+        val editsDeclared = counts?.has("analyticsEdits") == true
+        require(editsDeclared == root.has("analyticsEdits")) { "Ediciones analíticas incompletas." }
+        val edits = if (editsDeclared) {
+            val arr = root.getJSONArray("analyticsEdits")
+            require(arr.length() == requireNotNull(counts).getInt("analyticsEdits"))
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                ReadingAnalyticsEdit(o.getString("id"), o.getString("kind"), o.getString("payload"),
+                    o.getLong("revision"), o.getString("writer")).also { it.validate() }
+            }.also { require(it.map { e -> e.id }.distinct().size == it.size) }
+        } else emptyList()
         return LibrarySnapshot(
             books = root.optJSONArray("books").mapList { bookFrom(it) },
             categories = root.optJSONArray("categories").mapList { categoryFrom(it) },
@@ -201,6 +240,8 @@ object BackupCodec {
             },
             // Sección opcional del formato v2: las copias antiguas no la incluyen.
             classifications = root.optJSONArray("bookClassifications").mapList { classificationFrom(it) },
+            readingActivity = history,
+            analyticsEdits = edits,
         )
     }
 
@@ -234,6 +275,14 @@ object BackupCodec {
             .getOrDefault(ReadingStatus.PENDING),
         favorite = o.optBoolean("favorite", false),
         progress = o.optDouble("progress", 0.0).toFloat(),
+        // Legacy snapshots (and unknown future status values) have no authority
+        // to overwrite a locally versioned reading status.
+        readingStatusUpdatedAt = o.optLong("reading_status_updated_at", 0L)
+            .takeIf { it in 1L until Long.MAX_VALUE &&
+                ReadingStatus.values().any { status -> status.name == o.optString("reading_status") } } ?: 0L,
+        originalPublicationYear = o.optInt("original_publication_year", 0).takeIf { it in 1..9999 },
+        publicationYear = o.optInt("publication_year", 0).takeIf { it in 1..9999 },
+        publicationYearChecked = o.optBoolean("publication_year_checked", false),
     )
 
     private fun categoryFrom(o: JSONObject): CategoryEntity = CategoryEntity(

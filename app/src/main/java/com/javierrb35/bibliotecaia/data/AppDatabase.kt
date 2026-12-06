@@ -28,8 +28,10 @@ import java.util.UUID
         SyncQueueEntry::class,
         DeletedBookEntity::class,
         BookClassificationEntity::class,
+        ReadingActivityEntity::class,
+        ReadingAnalyticsEdit::class,
     ],
-    version = 7,
+    version = 10,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,6 +40,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun classificationDao(): ClassificationDao
 
     abstract fun readingDao(): ReadingDao
+    abstract fun readingActivityDao(): ReadingActivityDao
+    abstract fun readingAnalyticsEditDao(): ReadingAnalyticsEditDao
 
     abstract fun bookDao(): BookDao
     abstract fun categoryDao(): CategoryDao
@@ -58,6 +62,52 @@ abstract class AppDatabase : RoomDatabase() {
             "Economía", "Finanzas", "Empresa", "Psicología", "Biografías",
             "Formación", "Referencia", "Otros"
         )
+
+        /** v7→v8: published reading status revision, unchanged from v0.1.260. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN readingStatusUpdatedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v8→v9: preserve the published bibliographic-year migration from main. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN originalPublicationYear INTEGER")
+                db.execSQL("ALTER TABLE books ADD COLUMN publicationYear INTEGER")
+                db.execSQL("ALTER TABLE books ADD COLUMN publicationYearChecked INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v9→v10: unite the published catalogue schema and the former analytics
+         * preview. Preview installations may already have analytical tables but
+         * lack bibliographic columns. Never recreate tables or discard rows. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(books)").use { cursor ->
+                    val name = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) columns.add(cursor.getString(name))
+                }
+                if ("originalPublicationYear" !in columns)
+                    db.execSQL("ALTER TABLE books ADD COLUMN originalPublicationYear INTEGER")
+                if ("publicationYear" !in columns)
+                    db.execSQL("ALTER TABLE books ADD COLUMN publicationYear INTEGER")
+                if ("publicationYearChecked" !in columns)
+                    db.execSQL("ALTER TABLE books ADD COLUMN publicationYearChecked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS reading_activity (" +
+                    "id TEXT NOT NULL PRIMARY KEY, sessionId TEXT NOT NULL, " +
+                    "bookHash TEXT NOT NULL, deviceKey TEXT NOT NULL, " +
+                    "startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, " +
+                    "zoneId TEXT NOT NULL, modality TEXT NOT NULL, advance TEXT)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_reading_activity_bookHash ON reading_activity (bookHash)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_reading_activity_sessionId ON reading_activity (sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_reading_activity_startMs_endMs ON reading_activity (startMs, endMs)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS reading_analytics_edits (" +
+                    "id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL, " +
+                    "revision INTEGER NOT NULL, writer TEXT NOT NULL)")
+            }
+        }
 
         /** v6→v7: estado de la catalogación automática (#142), una fila por ficha. */
         private val MIGRATION_6_7 = object : Migration(6, 7) {
@@ -128,7 +178,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         private fun build(appContext: Context): AppDatabase =
             Room.databaseBuilder(appContext, AppDatabase::class.java, DB_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

@@ -14,7 +14,8 @@ data class CatalogSearchDocument(
     val tags: String?,
     val collections: String?,
     val collectionIds: String?,
-    val synopsis: String?
+    val synopsis: String?,
+    val readingProfile: String? = null
 )
 
 @Dao
@@ -29,7 +30,8 @@ interface BookDao {
             JOIN collections c ON c.id=cb.collectionId WHERE cb.bookId=b.id) AS collections,
           (SELECT group_concat(cb.collectionId, char(10)) FROM collection_books cb
             WHERE cb.bookId=b.id) AS collectionIds,
-          (SELECT s.text FROM book_synopses s WHERE s.bookId=b.id) AS synopsis
+          (SELECT s.text FROM book_synopses s WHERE s.bookId=b.id) AS synopsis,
+          (SELECT e.payload FROM reading_analytics_edits e WHERE e.id='book-profile:' || b.contentHash AND e.kind='BOOK_PROFILE') AS readingProfile
         FROM books b
     """)
     fun searchDocuments(): Flow<List<CatalogSearchDocument>>
@@ -85,6 +87,16 @@ interface BookDao {
 
     @Update
     suspend fun update(book: BookEntity)
+
+    // Avoid rewriting stale reading status, progress or other metadata during independent edits.
+    @Query("UPDATE books SET localPath = :path WHERE id = :bookId AND contentHash = :hash")
+    suspend fun setLocalPath(bookId: String, hash: String, path: String): Int
+
+    @Query("UPDATE books SET favorite = NOT favorite WHERE id = :bookId")
+    suspend fun toggleFavorite(bookId: String): Int
+
+    @Query("UPDATE books SET title = :title, authors = :authors WHERE id = :bookId")
+    suspend fun setBibliographicMetadata(bookId: String, title: String, authors: String?): Int
 
     /** Clear only the removed file reference, without overwriting book metadata. */
     @Query("UPDATE books SET localPath = '' WHERE id = :bookId AND localPath = :expectedPath")

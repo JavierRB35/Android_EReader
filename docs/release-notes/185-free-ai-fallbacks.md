@@ -1,0 +1,2 @@
+- Se añaden OpenRouter y Cloudflare Workers AI como respaldos opcionales de Gemini y Groq, con claves independientes, consentimiento, diagnóstico y selección limitada a las condiciones gratuitas.
+- Se aplica la misma secuencia a consultas, argumentos, definiciones y catalogación; no se modifican los libros ni la sincronización.

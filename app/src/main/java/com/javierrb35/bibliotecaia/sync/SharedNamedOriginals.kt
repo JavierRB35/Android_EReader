@@ -39,11 +39,25 @@ internal object SharedNamedOriginals {
             !(it.name in excludedNames && counts[it.name] == 1) && validName(it.name) && extension(it.name) == book.format.name.lowercase(Locale.ROOT) &&
                 (it.size == -1L || it.size == book.sizeBytes)
         }
-        val match = files.sortedBy { it.name }.firstOrNull {
-            try { store.verify(it, book.contentHash, book.sizeBytes) }
-            catch (_: DocumentTooLargeException) { false }
-        } ?: return null
-        return match
+        // Drive can omit sizes for streamed originals. Always try the actual
+        // filename first; otherwise a large import may open hundreds of unrelated
+        // remote files per book. Hash and byte count remain mandatory.
+        val ordered = files.sortedWith(compareBy<SharedDocumentStore.Item>(
+            { if (it.name == book.fileName) 0 else if (it.name.equals(book.fileName, ignoreCase = true)) 1 else 2 },
+            { if (it.size == book.sizeBytes) 0 else 1 }, { it.name }))
+        var inaccessible: Exception? = null
+        for (item in ordered) {
+            try {
+                if (store.verify(item, book.contentHash, book.sizeBytes)) return item
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: InterruptedException) { throw e }
+            catch (_: DocumentTooLargeException) { /* Not the original. */ }
+            catch (e: IOException) { if (inaccessible == null) inaccessible = e }
+        }
+        // Never upload a duplicate just because an inaccessible candidate
+        // could not be verified. Other readable candidates were still tried.
+        inaccessible?.let { throw IOException("No se pudo verificar el original central.", it) }
+        return null
     }
 
     fun ensure(store: SharedStore, book: BookEntity, source: File,

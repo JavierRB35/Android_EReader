@@ -135,6 +135,136 @@ class MobiReadingJourneyDeviceTest {
                 .any { text.getSpanStart(it) <= start && text.getSpanEnd(it) >= end }
     }
 
+    @Test fun automaticHistoryPersistsOnClosingVisibleMobi() {
+        val id = UUID.randomUUID().toString()
+        val hash = id.replace("-", "") + UUID.randomUUID().toString().replace("-", "")
+        val file = fixture("Historial MOBI")
+        runBlocking {
+            database.bookDao().insert(BookEntity(id = id, title = "Historial MOBI", authors = null,
+                format = BookFormat.MOBI, fileName = file.name, localPath = file.absolutePath,
+                contentHash = hash, sizeBytes = file.length(), addedAt = System.currentTimeMillis()))
+        }
+        var reader: MobiReaderActivity? = null
+        try {
+            val opened = open(id)
+            reader = opened
+            waitUntil("MOBI must be focused") { opened.hasWindowFocus() }
+            instrumentation.runOnMainSync {
+                val scroller = requireNotNull(findScroll(opened))
+                val textView = scroller.getChildAt(0) as TextView
+                val oldScroll = scroller.scrollY
+                val oldStart = textView.selectionStart
+                val oldEnd = textView.selectionEnd
+                val window = requireNotNull(
+                    com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(textView, "mobi"))
+                assertTrue(window.units > 0)
+                assertTrue(window.end > window.start)
+                assertTrue(window.end - window.start <= 16_384)
+                assertEquals(oldScroll, scroller.scrollY)
+                assertEquals(oldStart, textView.selectionStart)
+                assertEquals(oldEnd, textView.selectionEnd)
+                opened.onUserInteraction()
+            }
+            Thread.sleep(400)
+            finish(opened)
+            waitUntil("Visible MOBI activity must persist") {
+                runBlocking { database.readingActivityDao().forBook(hash).any { it.modality == "VISUAL_ESTIMATED" } }
+            }
+        } finally {
+            reader?.let { if (!it.isFinishing) finish(it) }
+            file.delete()
+        }
+    }
+
+    @Test fun realEditorAndHorizontalGesturePersistSeparateActivityWithoutPassiveDialogTime() {
+        val id = UUID.randomUUID().toString()
+        val file = fixture("Historial de modalidades " + "capítulo de lectura ".repeat(9))
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        runBlocking {
+            database.bookDao().insert(BookEntity(id = id, title = "Modalidades MOBI", authors = null,
+                format = BookFormat.MOBI, fileName = file.name, localPath = file.absolutePath,
+                contentHash = hash, sizeBytes = file.length(), addedAt = System.currentTimeMillis()))
+        }
+        var activity: MobiReaderActivity? = null
+        try {
+            val reader = open(id)
+            activity = reader
+            waitUntil("Reader must have focus before opening editor") { reader.hasWindowFocus() }
+            val scroll = requireNotNull(findScroll(reader))
+            val quote = "anotaciones verificables"
+            val offset = (scroll.getChildAt(0) as TextView).text.indexOf(quote)
+            assertTrue(offset >= 0)
+            val locator = JSONObject().put("format", "MOBI").put("textVersion", 1)
+                .put("offset", offset).toString()
+            fun showEditor() {
+                instrumentation.runOnMainSync {
+                    AnnotationEditor.show(reader, id, locator, quote, "NOTE")
+                }
+                onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+                    .inRoot(isDialog()).check(matches(isDisplayed()))
+            }
+            showEditor()
+            val passiveStart = System.currentTimeMillis()
+            SystemClock.sleep(650)
+            val passiveEnd = System.currentTimeMillis()
+            onView(withText("Cancelar")).inRoot(isDialog()).perform(click())
+            waitUntil("Reader must regain focus after cancelling editor") { reader.hasWindowFocus() }
+            assertTrue("Untouched editor must not create annotation activity",
+                runBlocking { database.readingActivityDao().forBook(hash).none { it.modality == "ANNOTATION" } })
+
+            showEditor()
+            val typingStart = System.currentTimeMillis()
+            onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+                .inRoot(isDialog()).perform(replaceText("Reflexión de prueba de actividad"), closeSoftKeyboard())
+            SystemClock.sleep(500)
+            onView(withText("Guardar")).inRoot(isDialog()).perform(click())
+            waitUntil("Editing a note must produce actual persisted ANNOTATION activity") {
+                runBlocking { database.readingActivityDao().forBook(hash).any { it.modality == "ANNOTATION" } }
+            }
+            waitUntil("Reader must regain focus before horizontal navigation") { reader.hasWindowFocus() }
+            val bounds = android.graphics.Rect()
+            instrumentation.runOnMainSync { assertTrue(scroll.getGlobalVisibleRect(bounds)) }
+            val y = bounds.exactCenterY()
+            val downX = bounds.left + bounds.width() * .82f
+            val moveX = bounds.left + bounds.width() * .50f
+            val upX = bounds.left + bounds.width() * .18f
+            val downTime = SystemClock.uptimeMillis()
+            fun pointer(action: Int, x: Float) {
+                val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+                try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
+            }
+            pointer(MotionEvent.ACTION_DOWN, downX)
+            SystemClock.sleep(80)
+            pointer(MotionEvent.ACTION_MOVE, moveX)
+            SystemClock.sleep(350)
+            pointer(MotionEvent.ACTION_UP, upX)
+            waitUntil("Recognized horizontal gesture must produce actual persisted NAVIGATION activity") {
+                runBlocking { database.readingActivityDao().forBook(hash).any { it.modality == "NAVIGATION" } }
+            }
+            finish(reader)
+            activity = null
+            val rows = runBlocking { database.readingActivityDao().forBook(hash) }
+            val annotations = rows.filter { it.modality == "ANNOTATION" }
+            val navigation = rows.filter { it.modality == "NAVIGATION" }
+            assertTrue(annotations.isNotEmpty())
+            assertTrue(navigation.isNotEmpty())
+            assertTrue(annotations.all { it.startMs >= typingStart - 100 && it.advance == null })
+            assertTrue(navigation.all { it.advance == null })
+            assertTrue("No passive dialog interior may be credited as reading or annotation",
+                rows.none { it.startMs < passiveEnd - 100 && it.endMs > passiveStart + 100 })
+            assertTrue("Modalities must not overlap",
+                rows.sortedBy { it.startMs }.zipWithNext().all { (a, b) -> a.endMs <= b.startMs })
+            assertTrue("Note itself must still be stored",
+                runBlocking { database.readingDao().allNotes().any {
+                    it.bookId == id && it.body == "Reflexión de prueba de actividad" && it.deletedAt == null
+                } })
+        } finally {
+            activity?.let { if (!it.isFinishing) finish(it) }
+            file.delete()
+        }
+    }
+
     @Test fun adjustsFontRepeatedlyWithoutReopeningMenu() {
         val id = UUID.randomUUID().toString()
         val file = fixture("Tamaño de lectura")

@@ -3,6 +3,8 @@ package com.javierrb35.bibliotecaia.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.room.withTransaction
+import com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.replayHistoryBlocks
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookEntity
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +46,7 @@ class CompleteBackupManager(
                 "Hay una copia anterior pendiente de recuperación. Recupérala antes de guardar otra."
             }
             val manager = BackupManager(database, appVersion)
-            val json = manager.exportJson()
+            val json = manager.exportJson(includeReadingActivity = false)
             // BackupCodec deliberately clears localPath for safe *restoration*.
             // Export must read the original private paths from Room instead.
             val described = BackupCodec.fromJson(json).books
@@ -70,12 +72,29 @@ class CompleteBackupManager(
                 // Never replace a central catalogue with only a subset of its books.
                 if (replaceExisting) safeguardPreviousCopy(uri)
                 val previous = if (replaceExisting) recoveryFile.inputStream().use {
-                    CompleteBackupArchive.read(it, stage, missing)
+                    CompleteBackupArchive.readStaged(it, stage, missing)
                 } else null
-                val priorMetadata = previous?.let { BackupCodec.fromJson(it.json).books }.orEmpty()
+                val priorSnapshot = previous?.let { BackupCodec.fromJson(it.json) }
+                val priorMetadata = priorSnapshot?.books.orEmpty()
                 val priorBooks = priorMetadata.filter { it.contentHash !in previous?.missingHashes.orEmpty() }
                 require(priorMetadata.all { prior -> books.any { it.contentHash == prior.contentHash } }) {
                     "Hay libros centrales que aún no están en este catálogo. Abre Biblioteca completa antes de guardar."
+                }
+                // Import the verified previous history without loading the local
+                // history into a second collection. Room rejects collisions and
+                // rolls back prior rows and edits together if staging fails.
+                val (history, mergedJson) = database.withTransaction {
+                    val dao = database.readingActivityDao()
+                    dao.record(priorSnapshot?.readingActivity.orEmpty())
+                    previous?.replayHistoryBlocks { page -> dao.record(page) }
+                    database.readingAnalyticsEditDao().merge(priorSnapshot?.analyticsEdits.orEmpty())
+                    val blocks = CompleteBackupArchive.stageHistory(File(stage, "history-export")) { after, limit ->
+                        dao.pageAfter(after, limit)
+                    }
+                    val metadata = BackupCodec.toJson(BackupCodec.fromJson(json).copy(
+                        analyticsEdits = database.readingAnalyticsEditDao().all()), appVersion,
+                        org.json.JSONObject(json).getJSONObject("manifest").getLong("exportedAt"))
+                    blocks to metadata
                 }
                 val byHash = priorBooks.associateBy { it.contentHash }
                 val fromShared = books.filter { it.contentHash in missing && it.contentHash !in byHash }
@@ -108,9 +127,9 @@ class CompleteBackupManager(
                     }
                 }
                 val bytes = archive.outputStream().use { output ->
-                    val backupJson = if (unavailable.isEmpty()) json else
-                        CompleteBackupArchive.withMissingOriginals(json, unavailable.map { it.contentHash }.toSet())
-                    CompleteBackupArchive.write(output, backupJson, sources)
+                    val backupJson = if (unavailable.isEmpty()) mergedJson else
+                        CompleteBackupArchive.withMissingOriginals(mergedJson, unavailable.map { it.contentHash }.toSet())
+                    CompleteBackupArchive.writeStaged(output, backupJson, sources, history)
                 }
                 if (replaceExisting) {
                     val currentHash = context.contentResolver.openInputStream(uri)?.use(::sha256)
@@ -249,6 +268,52 @@ class CompleteBackupManager(
         recoverPreviousCopyInternal(Uri.parse(text))
     }
 
+    /**
+     * Recuperación bajo demanda para lectura desde un archivo de copia conectado:
+     * prepara el original seleccionado con su SHA-256 verificado por la lectura,
+     * lo publica en la caché temporal mediante renombrado atómico y fusiona los
+     * metadatos de lectura del archivo. No vincula ninguna ruta permanente ni
+     * altera la identidad del libro.
+     */
+    suspend fun readForTemp(uri: Uri, book: BookEntity,
+                           onPhase: suspend (String) -> Unit = {}) = withContext(Dispatchers.IO) {
+        val stage = File(context.cacheDir, "read-stage-" + UUID.randomUUID())
+            .apply { check(mkdirs()) { "No se puede preparar la recuperación." } }
+        try {
+            onPhase("Abriendo la biblioteca central…")
+            val content = context.contentResolver.openInputStream(uri)?.use {
+                CompleteBackupArchive.readStaged(it, stage, setOf(book.contentHash))
+            } ?: throw IllegalArgumentException("No se puede leer el archivo de copia.")
+            coroutineContext.ensureActive()
+            val snapshot = BackupCodec.fromJson(content.json)
+            val incoming = snapshot.books.firstOrNull { it.contentHash == book.contentHash }
+                ?: throw IllegalArgumentException("El libro no está en esta biblioteca central.")
+            require(incoming.contentHash !in content.missingHashes) {
+                "El original no está guardado en la biblioteca central."
+            }
+            require(incoming.sizeBytes == book.sizeBytes) {
+                "El original central no coincide con el libro de esta biblioteca."
+            }
+            onPhase("Recuperando y verificando el original…")
+            val staged = content.staged[CompleteBackupArchive.entryName(incoming.id)]
+                ?: throw IllegalArgumentException("Falta un original verificado.")
+            kotlinx.coroutines.runInterruptible {
+                TempReadingCache.publish(context.cacheDir, book.contentHash, book.sizeBytes) { part ->
+                    staged.inputStream().use { source ->
+                        part.outputStream().use { sink -> source.copyTo(sink, 64 * 1024) }
+                    }
+                }
+            }
+            onPhase("Actualizando los datos de lectura…")
+            // Fusión de metadatos del archivo (posiciones, notas, categorías…)
+            // sin vincular originales: la copia temporal no es permanente.
+            BackupManager(database, appVersion, context.filesDir)
+                .restoreArchive(content, synchronize = true)
+        } finally {
+            stage.deleteRecursively()
+        }
+    }
+
     suspend fun restoreFrom(uri: Uri, wantedHashes: Set<String>? = null): ImportResult = withContext(Dispatchers.IO) {
         val stage = File(context.cacheDir, "restore-books-" + UUID.randomUUID()).apply {
             check(mkdirs()) { "No se puede preparar la restauración." }
@@ -257,7 +322,7 @@ class CompleteBackupManager(
         var committed = false
         try {
             val content = context.contentResolver.openInputStream(uri)?.use { input ->
-                CompleteBackupArchive.read(input, stage, wantedHashes)
+                CompleteBackupArchive.readStaged(input, stage, wantedHashes)
             } ?: throw IllegalArgumentException("No se puede leer el archivo de copia.")
             coroutineContext.ensureActive()
             val snapshot = BackupCodec.fromJson(content.json)
@@ -303,7 +368,10 @@ class CompleteBackupManager(
                     "No hay una ubicación segura para recuperar este libro."
                 }
                 if (!validExisting) {
+                    // Prefer a verified temporary reading copy over re-opening the
+                    // whole archive: the bytes are identical and already checked.
                     val staged = content.staged[CompleteBackupArchive.entryName(incoming.id)]
+                        ?: TempReadingCache.cached(context.cacheDir, incoming)
                         ?: throw IllegalArgumentException("Falta un original verificado.")
                     val tmp = File.createTempFile(".restore-", ".tmp", dir)
                     try {
@@ -334,8 +402,11 @@ class CompleteBackupManager(
             // Room transaction restores metadata and file paths together.
             // Staged originals are verified/materialized before any DB mutation.
             val report = BackupManager(database, appVersion, context.filesDir)
-                .restoreJson(content.json, finalPaths)
+                .restoreArchive(content, finalPaths)
             committed = true
+            // The temporary reading copies of permanently placed originals are
+            // redundant now; retire them unless a live reader still uses one.
+            TempReadingCache.retire(context.cacheDir, finalPaths.keys)
             ImportResult(report, finalPaths.size, content.bytes, included.map { it.contentHash }.toSet(),
                 fromArchive.filter { it.contentHash in content.missingHashes }.map { it.title })
         } finally {

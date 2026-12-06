@@ -1,0 +1,2 @@
+- Idioma y época opcionales por obra, editables desde Cartografía, con conservación de cambios entre dispositivos mediante la sincronización existente.
+- Filtros, vistas guardadas, cartografía e informes comparten esos datos; lo desconocido permanece sin clasificar.

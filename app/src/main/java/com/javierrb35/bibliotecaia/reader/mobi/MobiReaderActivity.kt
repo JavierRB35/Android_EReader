@@ -36,6 +36,7 @@ import com.javierrb35.bibliotecaia.ai.AiKeyStore
 import com.javierrb35.bibliotecaia.study.DefinitionUi
 import com.javierrb35.bibliotecaia.study.SelectionAnchors
 import com.javierrb35.bibliotecaia.ui.AnnotationEditor
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,10 +50,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 
 /** Native, network-free text view for the supported MOBI 6 subset. */
-class MobiReaderActivity : AppCompatActivity() {
+class MobiReaderActivity : AppCompatActivity(),
+    com.javierrb35.bibliotecaia.analytics.ReadingAnnotationCaptureOwner {
     companion object {
         fun start(context: Context, bookId: String, locatorJson: String? = null) {
             context.startActivity(Intent(context, MobiReaderActivity::class.java)
@@ -65,6 +66,9 @@ class MobiReaderActivity : AppCompatActivity() {
         private val positionMutex = Mutex()
     }
     private lateinit var bookId: String
+    // Lectura bajo demanda: copia temporal pineada y su procedencia.
+    private var tempPinnedHash: String? = null
+    private var openedFromTemp = false
     private lateinit var root: LinearLayout
     private lateinit var content: TextView
     private lateinit var scroll: SavedMarkScrollView
@@ -79,10 +83,50 @@ class MobiReaderActivity : AppCompatActivity() {
     private var loaded = false
     private val speech = ReaderSpeech()
     private lateinit var speechButton: com.google.android.material.button.MaterialButton
+    private var audioReading = false
+    private val activityCapture by lazy {
+        com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this, visibleContent = {
+            if (loaded && ::content.isInitialized && fontReflowAnchor == null)
+                com.javierrb35.bibliotecaia.analytics.VisibleReadingContent.from(
+                    content, "mobi", offset) else null
+        }) { activityModality() }
+    }
+
+    override fun observeReadingAnnotationEditor(dialog: androidx.appcompat.app.AlertDialog, input: android.widget.EditText) {
+        activityCapture.observeAnnotationEditor(dialog, input)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityCapture.resume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        activityCapture.stateChanged()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        activityCapture.interaction()
+    }
+
+    private fun activityModality(): String? {
+        if (!loaded || !::content.isInitialized || !content.isShown ||
+            content.layout == null || fontReflowAnchor != null || selectionActive) return null
+        if (audioReading) return "LISTENING"
+        return if (!speech.active()) "VISUAL_ESTIMATED" else null
+    }
+
     private var automaticSpeechAdvance = false
     private val speechListener = object : ReaderSpeech.Listener {
         override fun onSpeaking(active: Boolean) {
             if (::speechButton.isInitialized) speechButton.text = if (active) "Detener" else "Escuchar"
+            activityCapture.stateChanged()
+        }
+        override fun onAudioActivity(active: Boolean) {
+            audioReading = active
+            activityCapture.stateChanged()
         }
         override fun onError(message: String) {
             Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
@@ -176,9 +220,10 @@ class MobiReaderActivity : AppCompatActivity() {
         }, object : DefinitionUi.SelectionLifecycle {
             override fun onSelectionChanged(start: Int, end: Int) {
                 selectionActive = start >= 0 && end > start
+                activityCapture.stateChanged()
                 if (selectionActive) selectedAbsoluteOffset = offset + start
             }
-            override fun onSelectionFinished() { selectionActive = false }
+            override fun onSelectionFinished() { selectionActive = false; activityCapture.stateChanged() }
         }, object : DefinitionUi.SavedMarkHandler {
             override fun hasSavedMark(start: Int, end: Int) =
                 savedMarksWithin(start, end).isNotEmpty()
@@ -211,9 +256,10 @@ class MobiReaderActivity : AppCompatActivity() {
                 if (direction < 0 && offset > 0) showChunk((offset - CHUNK).coerceAtLeast(0))
                 if (direction > 0 && endOffset < text.length) showChunk(endOffset)
             }
-        }, maySwipe = { !selectionActive })
+        }, maySwipe = { !selectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (loaded && fontReflowAnchor == null) {
+                activityCapture.movement()
                 pendingPosition?.cancel()
                 pendingPosition = lifecycleScope.launch {
                     delay(850)
@@ -235,15 +281,23 @@ class MobiReaderActivity : AppCompatActivity() {
             try {
                 val book = AppDatabase.get(this@MobiReaderActivity).bookDao().findById(bookId)
                     ?: error("El libro ya no está en la biblioteca.")
+                // Lectura bajo demanda: protege la copia temporal mientras el
+                // lector viva; el original permanente tiene prioridad.
+                TempReadingCache.pin(book.contentHash)
+                tempPinnedHash = book.contentHash
+                val source = TempReadingCache.resolve(applicationContext, book)
+                    ?: error("El original de este MOBI no está disponible en este dispositivo.")
+                openedFromTemp = source.parentFile == TempReadingCache.directory(applicationContext.cacheDir)
                 val saved = savedInstanceState?.getInt("offset") ?: parseOffset(
                     intent.getStringExtra("locator") ?: repository.position(bookId)?.locator)
                 text = withContext(Dispatchers.Default) {
                     // Html's parser creates no browser and cannot execute scripts or fetch images.
-                    Html.fromHtml(MobiDocument.readHtml(File(book.localPath)), Html.FROM_HTML_MODE_LEGACY)
+                    Html.fromHtml(MobiDocument.readHtml(source), Html.FROM_HTML_MODE_LEGACY)
                         .toString().trim()
                 }
                 if (text.isBlank()) error("No se encontró texto legible en este MOBI.")
                 title = book.title
+                activityCapture.bind(book.contentHash)
                 loaded = true
                 repository.markOpened(bookId)
                 // Opening alone must not publish a synthetic offset while a
@@ -258,6 +312,11 @@ class MobiReaderActivity : AppCompatActivity() {
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
+                // Una copia temporal ilegible se descarta para recuperar un
+                // original fresco en el próximo intento.
+                if (openedFromTemp) tempPinnedHash?.let {
+                    TempReadingCache.invalidate(applicationContext, it)
+                }
                 status.text = error.message ?: "No se pudo abrir el MOBI."
             }
         }
@@ -295,6 +354,7 @@ class MobiReaderActivity : AppCompatActivity() {
 
     private fun showChunk(at: Int, recordPosition: Boolean = true) {
         if (!loaded) return
+        activityCapture.navigationBoundary()
         fontReflowAnchor = null
         if (speech.active() && !automaticSpeechAdvance) speech.stop()
         offset = at.coerceIn(0, text.lastIndex)
@@ -307,6 +367,7 @@ class MobiReaderActivity : AppCompatActivity() {
         paintMarks()
         status.text = "${title} · MOBI texto · ${(offset * 100L / text.length)} %"
         if (recordPosition) savePosition(offset)
+        content.post { activityCapture.stateChanged() }
     }
 
     private fun aiConfigured() = AiKeyStore.providers().any { AiKeyStore.getKey(this, it) != null }
@@ -396,15 +457,20 @@ class MobiReaderActivity : AppCompatActivity() {
         }
     }
     override fun onPause() {
+        activityCapture.pause()
         speech.stop()
         pendingPosition?.cancel()
         if (loaded) savePosition(visibleOffset(), publishExit = true)
         super.onPause()
     }
     override fun onDestroy() {
+        activityCapture.pause()
         speech.shutdown()
         pendingPosition?.cancel()
         super.onDestroy()
+        // El lector ya no usa la copia temporal; la limpieza puede retirarla.
+        tempPinnedHash?.let(TempReadingCache::unpin)
+        tempPinnedHash = null
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("offset", visibleOffset()); super.onSaveInstanceState(outState)
@@ -448,7 +514,9 @@ class MobiReaderActivity : AppCompatActivity() {
     /** Resize the current chunk in place: annotations, speech and absolute text offsets survive. */
     private fun applyFontSizeAt(anchor: Int) {
         if (loaded && fontReflowAnchor == null) {
+            activityCapture.navigationBoundary()
             fontReflowAnchor = anchor
+            activityCapture.stateChanged()
             pendingPosition?.cancel()
             val chunkStart = offset
             scroll.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -463,6 +531,7 @@ class MobiReaderActivity : AppCompatActivity() {
                     val local = (anchor - chunkStart).coerceIn(0, content.length())
                     scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(local)) + content.totalPaddingTop)
                     fontReflowAnchor = null
+                    activityCapture.stateChanged()
                     return true
                 }
             })

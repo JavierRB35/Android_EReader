@@ -66,6 +66,23 @@ class LibraryHomeUxDeviceTest {
     }
 
     @Test
+    fun newReadingShelfLabelsAndSelectionSurviveRecreation() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                assertEquals("En Biblioteca", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipPending).text.toString())
+                assertEquals("Quiero leer", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipWantToRead).text.toString())
+                assertEquals("Leído", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipFinished).text.toString())
+                activity.findViewById<ChipGroup>(R.id.chipShelves).check(R.id.chipWantToRead)
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertEquals(R.id.chipWantToRead, activity.findViewById<ChipGroup>(R.id.chipShelves).checkedChipId)
+            }
+        } finally { scenario.close() }
+    }
+
+    @Test
     fun selectionUsesCardShadingAndRecycledCardsResetInBothLayouts() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
@@ -105,6 +122,42 @@ class LibraryHomeUxDeviceTest {
         } finally { scenario.close() }
     }
 
+
+    @Test
+    fun cardsShowOriginalYearEditionFallbackAndUnknownInEveryView() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val base = com.javierrb35.bibliotecaia.data.BookEntity("year-a", "Libro A", "Autor",
+                    com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "a.epub", "", "a".repeat(64), 1, 1)
+                val dated = base.copy(originalPublicationYear = 1605, publicationYear = 2024)
+                val edition = base.copy(id = "year-b", publicationYear = 1984, favorite = true)
+                val unknown = base.copy(id = "year-c")
+                val adapter = BookAdapter {}
+                val parent = androidx.recyclerview.widget.RecyclerView(activity)
+                val availability = " · " + activity.getString(R.string.central_not_downloaded)
+                for (mode in LibraryViewMode.entries) {
+                    parent.layoutManager = if (mode == LibraryViewMode.GRID)
+                        androidx.recyclerview.widget.GridLayoutManager(activity, 2)
+                    else androidx.recyclerview.widget.LinearLayoutManager(activity)
+                    adapter.mode = mode
+                    adapter.submit(listOf(dated, edition, unknown))
+                    val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0))
+                    adapter.onBindViewHolder(holder, 0)
+                    assertEquals("1605" + availability, holder.format.text.toString())
+                    org.junit.Assert.assertFalse(holder.itemView.contentDescription.toString().contains("EPUB"))
+                    adapter.onBindViewHolder(holder, 1)
+                    assertEquals("1984  ★" + availability, holder.format.text.toString())
+                    adapter.onBindViewHolder(holder, 2)
+                    assertEquals(activity.getString(R.string.library_card_unknown_year) + availability, holder.format.text.toString())
+                    adapter.submit(listOf(dated, edition, unknown.copy(publicationYear = 1900)))
+                    adapter.onBindViewHolder(holder, 2)
+                    assertEquals("1900" + availability, holder.format.text.toString())
+                    adapter.onViewRecycled(holder)
+                }
+            }
+        } finally { scenario.close() }
+    }
 
     @Test
     fun catalogueAndCoverUpdatesPreserveCardClickAndDoNotInvalidateAllRows() {

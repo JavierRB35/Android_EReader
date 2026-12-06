@@ -319,6 +319,63 @@ class EpubReaderLaunchTest {
         }
     }
 
+    @Test fun automaticHistoryPersistsOnClosingVisibleEpubWithoutPositionChange() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val epub = File.createTempFile("analytics-epub-", ".epub", context.filesDir)
+        instrumentation.context.assets.open("reader-sample.epub").use { input ->
+            epub.outputStream().use { input.copyTo(it) }
+        }
+        val id = UUID.randomUUID().toString()
+        val hash = id.replace("-", "") + UUID.randomUUID().toString().replace("-", "")
+        val db = AppDatabase.get(context)
+        runBlocking {
+            db.bookDao().insert(BookEntity(id = id, title = "Historial EPUB", authors = null,
+                format = BookFormat.EPUB, fileName = epub.name, localPath = epub.absolutePath,
+                contentHash = hash, sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
+        }
+        val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
+        val previous = prefs.getBoolean("native_selection", true)
+        prefs.edit().putBoolean("native_selection", true).commit()
+        var reader: EpubReaderActivity? = null
+        try {
+            val opened = instrumentation.startActivitySync(Intent(context, EpubReaderActivity::class.java)
+                .putExtra("book_id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                as EpubReaderActivity
+            reader = opened
+            var visible = false
+            for (step in 0 until 100) {
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
+                    visible = text != null && text.isShown && text.text.isNotBlank() && opened.hasWindowFocus()
+                }
+                if (visible) break
+                Thread.sleep(100)
+            }
+            assertTrue("EPUB must be visible and focused", visible)
+            instrumentation.runOnMainSync { opened.onUserInteraction() }
+            Thread.sleep(400)
+            instrumentation.runOnMainSync { opened.finish() }
+            instrumentation.waitForIdleSync()
+            val events = runBlocking {
+                var result = db.readingActivityDao().forBook(hash)
+                repeat(50) {
+                    if (result.isNotEmpty()) return@runBlocking result
+                    kotlinx.coroutines.delay(100)
+                    result = db.readingActivityDao().forBook(hash)
+                }
+                result
+            }
+            assertTrue("Visible EPUB activity must persist", events.any { it.modality == "VISUAL_ESTIMATED" })
+            runBlocking { assertTrue("Capture must not write a position", db.readingDao().position(id) == null) }
+        } finally {
+            instrumentation.runOnMainSync { reader?.finish() }
+            prefs.edit().putBoolean("native_selection", previous).commit()
+            epub.delete()
+        }
+    }
+
     private fun assertReaderLaunches(epub: File) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

@@ -21,6 +21,10 @@ internal interface SharedStore : java.io.Closeable {
     val namedOriginals: Boolean get() = false
     fun commit() {}
     fun retireManagedState(item: SharedDocumentStore.Item, owner: String): Boolean = false
+    fun catalogRecoveries(): List<SharedDocumentStore.Item> = emptyList()
+    fun retireCatalogRecovery(item: SharedDocumentStore.Item): Boolean = false
+    fun pcImports(): List<SharedDocumentStore.Item> = emptyList()
+    fun retirePcImport(item: SharedDocumentStore.Item): Boolean = false
     fun canDeleteOriginal(item: SharedDocumentStore.Item): Boolean = false
     fun deleteVerifiedOriginal(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean = false
     override fun close() {}
@@ -55,7 +59,8 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
     private val resolver = context.contentResolver
     private val root = DocumentsContract.buildDocumentUriUsingTree(tree,
         DocumentsContract.getTreeDocumentId(tree))
-    data class Item(val name: String, val uri: Uri, val size: Long, val directory: Boolean = false)
+    data class Item(val name: String, val uri: Uri, val size: Long, val directory: Boolean = false,
+                    val modifiedAt: Long? = null)
     private fun sameDocument(a: Uri, b: Uri): Boolean =
         a.authority == b.authority && DocumentsContract.getDocumentId(a) == DocumentsContract.getDocumentId(b)
     private val technicalName = "_Sincronizacion"
@@ -63,7 +68,7 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,
             DocumentsContract.getDocumentId(parent))
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE,
-            Document.COLUMN_MIME_TYPE)
+            Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED)
         return resolver.query(children, columns, null, null, null)?.use { c ->
             // A cloud provider may return an empty placeholder while loading.
             // Never treat this as proof that a previously saved file was deleted.
@@ -73,7 +78,8 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
             buildList {
                 while (c.moveToNext()) add(Item(c.getString(1),
                     DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)),
-                    if (c.isNull(2)) -1L else c.getLong(2), c.getString(3) == Document.MIME_TYPE_DIR))
+                    if (c.isNull(2)) -1L else c.getLong(2), c.getString(3) == Document.MIME_TYPE_DIR,
+                    if (c.isNull(4)) null else c.getLong(4).takeIf { it > 0L }))
             }
         } ?: throw IOException("El proveedor no permite listar esta carpeta.")
     }
@@ -101,14 +107,56 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
         // New metadata is isolated; unrelated nested files are not scanned.
         val metadata = if (namedOriginals) technicalFolder(false, rootItems)?.let { folder ->
             childrenOf(folder).filter { !it.directory &&
-                ((it.name.startsWith("bia-state-") && it.name.endsWith(".json")) || SharedCoverArt.isName(it.name)) }
+                ((it.name.startsWith("bia-state-") && it.name.endsWith(".json")) || SharedCoverArt.isName(it.name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(it.name)) }
         }.orEmpty() else emptyList()
         return files + metadata
+    }
+    override fun catalogRecoveries(): List<Item> {
+        if (!namedOriginals) return emptyList()
+        val parent = technicalFolder(false) ?: return emptyList()
+        return childrenOf(parent).filter { !it.directory && SharedCatalogRecovery.hash(it.name) != null }
+    }
+
+    override fun retireCatalogRecovery(item: Item): Boolean {
+        require(namedOriginals && !item.directory)
+        val hash = requireNotNull(SharedCatalogRecovery.hash(item.name))
+        val parent = technicalFolder(false) ?: return false
+        val exact = childrenOf(parent).singleOrNull {
+            it.name == item.name && !it.directory && sameDocument(it.uri, item.uri)
+        } ?: return false
+        if (!SharedCatalogRecovery.validSize(exact.size) || !SharedCatalogRecovery.validSize(item.size)) return false
+        val (actualHash, actualSize) = open(exact).use { digest(it, SharedCatalogRecovery.MAX_BYTES) }
+        if (actualHash != hash || actualSize <= 0 ||
+            (exact.size >= 0 && exact.size != actualSize) ||
+            (item.size >= 0 && item.size != actualSize)) return false
+        return DocumentsContract.deleteDocument(resolver, exact.uri)
+    }
+
+    override fun pcImports(): List<Item> {
+        if (!namedOriginals) return emptyList()
+        val parent = technicalFolder(false) ?: return emptyList()
+        return childrenOf(parent).filter { !it.directory && SharedPcImports.hash(it.name) != null }
+    }
+
+    override fun retirePcImport(item: Item): Boolean {
+        require(namedOriginals && !item.directory)
+        val hash = requireNotNull(SharedPcImports.hash(item.name))
+        val parent = technicalFolder(false) ?: return false
+        val exact = childrenOf(parent).singleOrNull {
+            it.name == item.name && !it.directory && sameDocument(it.uri, item.uri)
+        } ?: return false
+        if (!SharedPcImports.validAdvertisedSize(exact.size) ||
+            !SharedPcImports.validAdvertisedSize(item.size)) return false
+        // Recheck identity AND exact bytes, including providers with no size.
+        val (actualHash, actualSize) = open(exact).use { digest(it, SharedPcImports.MAX_BYTES) }
+        if (actualHash != hash || !SharedPcImports.matchesVerifiedSize(exact.size, actualSize) ||
+            !SharedPcImports.matchesVerifiedSize(item.size, actualSize)) return false
+        return DocumentsContract.deleteDocument(resolver, exact.uri)
     }
     override fun open(item: Item): InputStream = resolver.openInputStream(item.uri)
         ?: throw IOException("No se puede leer " + item.name)
     override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): Item {
-        val parent = if (namedOriginals && ((name.startsWith("bia-state-") && name.endsWith(".json")) || SharedCoverArt.isName(name)))
+        val parent = if (namedOriginals && ((name.startsWith("bia-state-") && name.endsWith(".json")) || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name)))
             requireNotNull(technicalFolder(true)) else root
         val before = childrenOf(parent)
         require(before.none { it.name.equals(name, ignoreCase = true) }) {

@@ -11,6 +11,7 @@ import com.javierrb35.bibliotecaia.data.BookEntity
 import com.javierrb35.bibliotecaia.data.BookFormat
 import com.javierrb35.bibliotecaia.data.CategoryEntity
 import com.javierrb35.bibliotecaia.data.ReadingPositionEntity
+import com.javierrb35.bibliotecaia.data.ReadingStatus
 import com.javierrb35.bibliotecaia.data.TagEntity
 import com.javierrb35.bibliotecaia.data.BookTagCrossRef
 import kotlinx.coroutines.runBlocking
@@ -165,6 +166,144 @@ class BackupRestoreInstrumentedTest {
                 mgrA.restoreJson(exportB, synchronize = true)
                 assertEquals(beforeCount, dbA.readingDao().versions("note-conflict").size)
             }
+        }
+    }
+
+    @Test fun readingStatusesMergeByHashAndVersionWithoutReplacingOtherFields() = withDb { db ->
+        runBlocking {
+            val original = book("local-book", "/offline/book.epub").copy(
+                favorite = true, readingStatus = ReadingStatus.FINISHED)
+            db.bookDao().insert(original)
+            val manager = BackupManager(db, "0.1.0")
+            val base = snapshot()
+            val wanted = base.books.single().copy(readingStatus = ReadingStatus.WANT_TO_READ, readingStatusUpdatedAt = 100L)
+            manager.restoreJson(BackupCodec.toJson(base.copy(books = listOf(wanted)), "0.1.0", 1), synchronize = true)
+            val updated = db.bookDao().findById(original.id)!!
+            assertEquals(ReadingStatus.WANT_TO_READ, updated.readingStatus)
+            assertEquals(100L, updated.readingStatusUpdatedAt)
+            assertEquals(original.localPath, updated.localPath)
+            // Independent actions must never write the stale BookEntity captured before sync.
+            db.bookDao().setLocalPath(original.id, original.contentHash, "/offline/new.epub")
+            db.bookDao().toggleFavorite(original.id)
+            db.bookDao().setBibliographicMetadata(original.id, "Título editado", "Autor")
+            val edited = db.bookDao().findById(original.id)!!
+            assertEquals(ReadingStatus.WANT_TO_READ, edited.readingStatus)
+            assertEquals(100L, edited.readingStatusUpdatedAt)
+            assertEquals("/offline/new.epub", edited.localPath)
+            assertFalse(edited.favorite)
+            assertEquals("Título editado", edited.title)
+            assertEquals(.75f, edited.progress, 0f)
+            assertTrue(updated.favorite)
+            assertEquals(.75f, updated.progress, 0f)
+            assertEquals(1, db.backupDao().annotationsAll().size)
+            // Older or unversioned copies must not replace the new status.
+            manager.restoreJson(BackupCodec.toJson(base, "0.1.0", 999), synchronize = true)
+            assertEquals(ReadingStatus.WANT_TO_READ, db.bookDao().findById(original.id)!!.readingStatus)
+            db.readingDao().markOpened(original.id, 101L)
+            assertEquals(ReadingStatus.READING, db.bookDao().findById(original.id)!!.readingStatus)
+            assertEquals(101L, db.bookDao().findById(original.id)!!.readingStatusUpdatedAt)
+            db.readingDao().setReadingStatus(original.id, "FINISHED", 102L)
+            db.readingDao().updateBookProgress(original.id, .5f, 103L)
+            assertEquals(ReadingStatus.FINISHED, db.bookDao().findById(original.id)!!.readingStatus)
+            assertEquals(102L, db.bookDao().findById(original.id)!!.readingStatusUpdatedAt)
+            db.readingDao().setReadingStatus(original.id, "WANT_TO_READ", 104L)
+            db.readingDao().updateBookProgress(original.id, .6f, 105L)
+            assertEquals(ReadingStatus.READING, db.bookDao().findById(original.id)!!.readingStatus)
+            assertEquals(105L, db.bookDao().findById(original.id)!!.readingStatusUpdatedAt)
+            // Restore a new, explicit state even from a portable backup, not only peer sync.
+            val abandoned = wanted.copy(readingStatus = ReadingStatus.ABANDONED, readingStatusUpdatedAt = 106L)
+            manager.restoreJson(BackupCodec.toJson(base.copy(books = listOf(abandoned)), "0.1.0", 1))
+            assertEquals(ReadingStatus.ABANDONED, db.bookDao().findById(original.id)!!.readingStatus)
+            db.readingDao().markOpened(original.id, 107L)
+            assertEquals(106L, db.bookDao().findById(original.id)!!.readingStatusUpdatedAt)
+        }
+    }
+
+    @Test fun equalTimestampReadingStatusConvergesRegardlessOfOrder() = withDb { dbA ->
+        withDb { dbB ->
+            runBlocking {
+                val snapshot = snapshot()
+                val original = snapshot.books.single()
+                dbA.bookDao().insert(original.copy(readingStatus = ReadingStatus.FINISHED, readingStatusUpdatedAt = 10L))
+                dbB.bookDao().insert(original.copy(readingStatus = ReadingStatus.WANT_TO_READ, readingStatusUpdatedAt = 10L))
+                val a = BackupManager(dbA, "0.1.0")
+                val b = BackupManager(dbB, "0.1.0")
+                val aJson = a.exportJson(20L)
+                val bJson = b.exportJson(20L)
+                a.restoreJson(bJson, synchronize = true)
+                b.restoreJson(aJson, synchronize = true)
+                assertEquals(ReadingStatus.WANT_TO_READ, dbA.bookDao().findById(original.id)!!.readingStatus)
+                assertEquals(ReadingStatus.WANT_TO_READ, dbB.bookDao().findById(original.id)!!.readingStatus)
+            }
+        }
+    }
+
+    @Test fun migration7To8PreservesHistoricalStatusesAndLocalData() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = instrumentation.targetContext
+        val name = "status-migration-" + java.util.UUID.randomUUID() + ".db"
+        val schema = org.json.JSONObject(
+            instrumentation.context.assets.open("com.javierrb35.bibliotecaia.data.AppDatabase/7.json")
+                .bufferedReader().use { it.readText() }).getJSONObject("database")
+        val path = ctx.getDatabasePath(name)
+        path.parentFile?.mkdirs()
+        try {
+            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null).use { sql ->
+                val entities = schema.getJSONArray("entities")
+                for (i in 0 until entities.length()) {
+                    val entity = entities.getJSONObject(i)
+                    val table = entity.getString("tableName")
+                    sql.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                    val indices = entity.getJSONArray("indices")
+                    for (j in 0 until indices.length()) sql.execSQL(
+                        indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+                val setup = schema.getJSONArray("setupQueries")
+                for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
+                for ((i, status) in listOf("PENDING", "READING", "FINISHED", "ABANDONED").withIndex()) {
+                    sql.execSQL("INSERT INTO books (id,title,format,fileName,localPath,contentHash,sizeBytes,addedAt,readingStatus,favorite,progress) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        arrayOf("b$i", "Libro $i", "EPUB", "libro.epub", "/offline/$i", "hash$i", 10L, 1L, status, 1, .25f))
+                }
+                sql.version = 7
+            }
+            val migrated = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
+                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
+            try {
+                val rows = migrated.backupDao().booksAll().sortedBy { it.id }
+                assertEquals(listOf("PENDING","READING","FINISHED","ABANDONED"),
+                    rows.map { it.readingStatus.name })
+                assertTrue(rows.all { it.readingStatusUpdatedAt == 0L && it.favorite && it.progress == .25f })
+                assertTrue(rows.all { it.originalPublicationYear == null && it.publicationYear == null && !it.publicationYearChecked })
+                assertEquals(listOf("/offline/0","/offline/1","/offline/2","/offline/3"), rows.map { it.localPath })
+                migrated.readingDao().setReadingStatus("b0", "WANT_TO_READ", 200L)
+                assertEquals("WANT_TO_READ", migrated.bookDao().findById("b0")!!.readingStatus.name)
+            } finally { migrated.close() }
+        } finally { ctx.deleteDatabase(name) }
+    }
+
+    @Test fun publicationYearsSurviveMetadataSyncAndOldSnapshots() = withDb { db ->
+        runBlocking {
+            val original = book("local-book", "/offline/book.epub").copy(
+                favorite = true, readingStatus = ReadingStatus.FINISHED)
+            db.bookDao().insert(original)
+            val manager = BackupManager(db, "0.1.0")
+            val base = snapshot()
+            val dated = base.books.single().copy(originalPublicationYear = 1605,
+                publicationYear = 2024, publicationYearChecked = true)
+            manager.restoreJson(BackupCodec.toJson(base.copy(books = listOf(dated)), "0.1.0", 1), synchronize = true)
+            val updated = db.bookDao().findById(original.id)!!
+            assertEquals(1605, updated.originalPublicationYear)
+            assertEquals(2024, updated.publicationYear)
+            assertTrue(updated.publicationYearChecked)
+            manager.restoreJson(BackupCodec.toJson(base, "0.1.0", 2), synchronize = true)
+            val restored = db.bookDao().findById(original.id)!!
+            assertEquals(1605, restored.originalPublicationYear)
+            assertEquals(2024, restored.publicationYear)
+            assertEquals(original.localPath, restored.localPath)
+            assertEquals(original.readingStatus, restored.readingStatus)
+            assertTrue(restored.favorite)
+            assertEquals(.75f, restored.progress, 0f)
+            assertEquals(1, db.backupDao().annotationsAll().size)
         }
     }
 

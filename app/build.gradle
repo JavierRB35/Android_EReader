@@ -38,6 +38,13 @@ android {
         buildConfigField 'boolean', 'QA_BUILD', 'false'
     }
 
+    // Use the committed historical Room schemas as instrumentation migration fixtures.
+    sourceSets {
+        androidTest {
+            assets.srcDir "$projectDir/schemas"
+        }
+    }
+
     buildFeatures { buildConfig true }
 
     buildTypes {

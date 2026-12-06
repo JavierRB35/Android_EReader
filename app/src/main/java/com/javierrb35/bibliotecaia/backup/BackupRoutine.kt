@@ -170,6 +170,10 @@ object BackupRoutine {
                 if (com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(context)) {
                     val shared = com.javierrb35.bibliotecaia.sync.SharedLibrary
                     if (shared.namedFolderMode(context)) {
+                        // Explicit Biblioteca completa access must also discover
+                        // new PC handoffs; metadata refresh alone cannot adopt them.
+                        // Enqueue outside the catalogue read, without blocking UI.
+                        shared.schedulePcImports(context)
                         val result = shared.refreshCatalogue(context, database)
                         require(result.errors.isEmpty()) { result.errors.joinToString(" · ") }
                     } else shared.sync(context, database)
@@ -182,17 +186,41 @@ object BackupRoutine {
             }
         }
 
-    suspend fun downloadBook(context: Context, database: AppDatabase, version: String, hash: String) =
+    suspend fun downloadBook(context: Context, database: AppDatabase, version: String, hash: String,
+                             onPhase: suspend (String) -> Unit = {}) =
         withContext(Dispatchers.IO) {
+            val waitingAt = android.os.SystemClock.elapsedRealtime()
+            onPhase("Esperando el acceso a la biblioteca…")
             lock.withLock {
+                android.util.Log.d("BiaDownload", "backup_lock_ms=" +
+                    (android.os.SystemClock.elapsedRealtime() - waitingAt))
                 if (com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(context)) {
-                    com.javierrb35.bibliotecaia.sync.SharedLibrary.download(context, database, hash)
+                    com.javierrb35.bibliotecaia.sync.SharedLibrary.download(context, database, hash, onPhase)
                     return@withLock
                 }
                 val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                onPhase("Recuperando el original de la copia…")
                 val result = CompleteBackupManager(context.applicationContext, database, version)
                     .restoreFrom(uri, setOf(hash))
                 rememberCentral(context, uri, result.catalogueHashes)
+            }
+        }
+
+    /**
+     * Recuperación bajo demanda desde una biblioteca central conectada en modo
+     * lectura de ZIP: el original verificado se materializa en la caché temporal
+     * y se fusionan los metadatos de lectura, sin vincular ninguna ruta permanente.
+     */
+    suspend fun fetchTemp(context: Context, database: AppDatabase, version: String,
+                          book: com.javierrb35.bibliotecaia.data.BookEntity,
+                          onPhase: suspend (String) -> Unit = {}) =
+        withContext(Dispatchers.IO) {
+            onPhase("Esperando el acceso a la biblioteca…")
+            lock.withLock {
+                val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                onPhase("Recuperando el original de la copia…")
+                CompleteBackupManager(context.applicationContext, database, version)
+                    .readForTemp(uri, book, onPhase)
             }
         }
 

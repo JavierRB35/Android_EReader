@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.data.*
 import com.javierrb35.bibliotecaia.importer.BatchImport
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitAll
@@ -27,7 +28,7 @@ class SharedLibraryJourneyTest {
         private val metadata get() = File(dir, "_Sincronizacion")
         override fun list() = (dir.listFiles().orEmpty().toList() +
             if (namedOriginals) metadata.listFiles().orEmpty().toList() else emptyList()).filter { it.isFile }.map {
-            SharedDocumentStore.Item(it.name, Uri.fromFile(it), it.length())
+            SharedDocumentStore.Item(it.name, Uri.fromFile(it), it.length(), modifiedAt = it.lastModified().takeIf { t -> t > 0 })
         }
         override fun open(item: SharedDocumentStore.Item): InputStream = File(item.uri.path!!).inputStream()
         override fun canDeleteOriginal(item: SharedDocumentStore.Item): Boolean =
@@ -43,17 +44,589 @@ class SharedLibraryJourneyTest {
                 file.name == item.name && SharedDocumentStore.hash(file.readBytes()) == state.hash && file.delete()
         }
         override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): SharedDocumentStore.Item {
-            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name))) metadata.apply {
+            val target = if (namedOriginals && (name.startsWith("bia-state-") || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name))) metadata.apply {
                 check(isDirectory || mkdirs())
             } else dir
             val file = File(target, name)
             check(file.createNewFile())
             source.use { input -> file.outputStream().use { input.copyTo(it) } }
-            val item = SharedDocumentStore.Item(name, Uri.fromFile(file), file.length())
+            val item = SharedDocumentStore.Item(name, Uri.fromFile(file), file.length(),
+                modifiedAt = file.lastModified().takeIf { it > 0 })
             check(verify(item, hash, size))
             return item
         }
     }
+    @Test fun windowsMassImportDrains66HandoffsWithUnknownOriginalSizes() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "pc-bulk-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val tech = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val delegate = TestStore(cloud, namedOriginals = true)
+        var originalReads = 0
+        val store = object : SharedStore by delegate {
+            override fun list() = delegate.list().map {
+                if (it.name.endsWith(".epub")) it.copy(size = -1L) else it
+            }
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                if (item.name.endsWith(".epub")) originalReads++
+                return delegate.verify(item, hash, size)
+            }
+        }
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val books = (1..526).map { index ->
+                val name = "Libro-%04d.epub".format(java.util.Locale.ROOT, index)
+                val bytes = "Original sintético verificable $index".toByteArray()
+                File(cloud, name).writeBytes(bytes)
+                BookEntity("pc-$index", "Título $index", "Autor $index", BookFormat.EPUB,
+                    name, "", SharedDocumentStore.hash(bytes), bytes.size.toLong(), index.toLong())
+            }
+            val batches = books.chunked(8)
+            assertEquals(66, batches.size)
+            assertEquals(SharedLibrary.CatalogRepairOutcome.RETRY,
+                SharedLibrary.pcImportContinuation(pending = true, progressed = false))
+            for ((index, batch) in batches.withIndex()) {
+                val snapshot = com.javierrb35.bibliotecaia.backup.LibrarySnapshot(
+                    books = batch, categories = emptyList(), tags = emptyList(),
+                    collections = emptyList(), bookCategories = emptyList(), bookTags = emptyList(),
+                    collectionBooks = emptyList(), annotations = emptyList(), versions = emptyList(),
+                    positions = emptyList(), synopses = emptyList())
+                val json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                    com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot, "WindowsImporter-1", 1L),
+                    batch.map { it.contentHash }.toSet())
+                val output = java.io.ByteArrayOutputStream()
+                java.util.zip.ZipOutputStream(output).use { zip ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("biblioteca.json"))
+                    zip.write(json.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+                val bytes = output.toByteArray()
+                val handoff = File(tech, "bia-pc-import-v1-" + SharedDocumentStore.hash(bytes) + ".zip")
+                    .apply { writeBytes(bytes) }
+                val stage = File(root, "stage-$index").apply { mkdirs() }
+                try {
+                    val item = SharedDocumentStore.Item(handoff.name, Uri.fromFile(handoff), -1L)
+                    val content = SharedPcImports.read(store, item, stage)
+                    val result = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+                    assertTrue(result.errors.toString(), result.errors.isEmpty())
+                    assertEquals(batch.map { it.contentHash }.toSet(), result.verifiedNow)
+                    assertTrue(handoff.delete())
+                    assertEquals(
+                        if (index == batches.lastIndex) SharedLibrary.CatalogRepairOutcome.DONE else SharedLibrary.CatalogRepairOutcome.CONTINUE,
+                        SharedLibrary.pcImportContinuation(index != batches.lastIndex, true))
+                } finally { stage.deleteRecursively() }
+            }
+            assertEquals(526, originalReads) // exact filename avoids a scan of 526 unknown-size streams per book
+            assertEquals(526, a.backupDao().booksAll().size)
+            val peer = SharedLibrary.readCatalogueStore(store, b)
+            assertTrue(peer.errors.toString(), peer.errors.isEmpty())
+            assertEquals(books.map { it.contentHash }.toSet(), peer.hashes)
+            assertEquals(books.map { it.title to it.authors }.toSet(),
+                b.backupDao().booksAll().map { it.title to it.authors }.toSet())
+            assertEquals(526, cloud.listFiles()!!.count { it.extension == "epub" })
+            assertEquals(0, tech.listFiles()!!.count { it.name.startsWith("bia-pc-import-") })
+            assertEquals(526, originalReads) // catalogue read on second device never downloads originals
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun windowsHandoffKeepsRequestUntilClassificationIsDurablyQueued() = runBlocking {
+        var queued = false
+        var attempts = 0
+        var retireCalls = 0
+        try {
+            SharedPcImports.finish(queued, enqueue = {
+                attempts++
+                error("Queue unavailable")
+            }, markQueued = { queued = true }, retire = { retireCalls++; true })
+            fail("A failed enqueue must propagate")
+        } catch (_: IllegalStateException) { }
+        assertFalse(queued)
+        assertEquals(0, retireCalls)
+        assertFalse(SharedPcImports.finish(queued, enqueue = { attempts++ },
+            markQueued = { queued = true }, retire = { retireCalls++; false }))
+        assertTrue(queued)
+        assertEquals(2, attempts)
+        assertTrue(SharedPcImports.finish(queued, enqueue = { attempts++ },
+            markQueued = { queued = true }, retire = { retireCalls++; true }))
+        assertEquals(2, attempts)
+        assertEquals(2, retireCalls)
+    }
+
+    @Test fun windowsProducerFixtureIsAcceptedByAndroidWithoutConversion() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val assets = instrumentation.context.assets
+        val fixture = "pc-import-fixture/"
+        val root = File(context.cacheDir, "pc-cross-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val technical = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val name = assets.open(fixture + "name.txt").bufferedReader().use { it.readText().trim() }
+            val payload = assets.open(fixture + "handoff.zip").use { it.readBytes() }
+            val bytes = assets.open(fixture + "original.epub").use { it.readBytes() }
+            val hash = SharedDocumentStore.hash(bytes)
+            assertEquals(SharedPcImports.hash(name), SharedDocumentStore.hash(payload))
+            val handoff = File(technical, name).apply { writeBytes(payload) }
+            val stage = File(root, "stage").apply { mkdirs() }
+            val item = SharedDocumentStore.Item(name, Uri.fromFile(handoff), handoff.length())
+            val content = SharedPcImports.read(store, item, stage)
+            // Cloud DocumentsProvider may omit COLUMN_SIZE although the
+            // immutable handoff is fully available. Exact hash remains required.
+            val noSize = File(root, "no-size").apply { mkdirs() }
+            val unknown = SharedPcImports.read(store, item.copy(size = -1L), noSize)
+            assertEquals(content.json, unknown.json)
+            val bad = File(root, "bad-size").apply { mkdirs() }
+            try {
+                SharedPcImports.read(store, item.copy(size = item.size + 1), bad)
+                fail("A wrong advertised size must not be accepted")
+            } catch (_: IllegalArgumentException) { }
+            val corrupt = File(root, "corrupt-handoff").apply { writeBytes(payload.copyOf().also {
+                it[0] = (it[0].toInt() xor 1).toByte()
+            }) }
+            val corruptStage = File(root, "corrupt-stage").apply { mkdirs() }
+            try {
+                SharedPcImports.read(store, item.copy(uri = Uri.fromFile(corrupt), size = -1L), corruptStage)
+                fail("An unknown-size corrupt handoff must not be accepted")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(SharedPcImports.matchesVerifiedSize(-1L, item.size))
+            assertFalse(SharedPcImports.matchesVerifiedSize(item.size + 1, item.size))
+            assertFalse(SharedPcImports.matchesVerifiedSize(-1L, 0L))
+            assertFalse(SharedPcImports.matchesVerifiedSize(-1L, SharedPcImports.MAX_BYTES + 1))
+            assertEquals(setOf(hash), content.missingHashes)
+            assertEquals("a".repeat(32), SharedPcImports.catalogOwner(content))
+            assertTrue(SharedPcImports.shouldEnqueue(content, "a".repeat(32)))
+            assertFalse(SharedPcImports.shouldEnqueue(content, "b".repeat(32)))
+            assertTrue(SharedPcImports.mayRetire(content, "a".repeat(32)))
+            assertFalse(SharedPcImports.mayRetire(content, "b".repeat(32)))
+            val original = File(cloud, "Libro.epub").apply { writeBytes(bytes) }
+            // Non-recipient B can publish first, even with A offline.
+            val result = SharedLibrary.migrateZipStore(store, b, "b".repeat(32), content, strictExternal = true)
+            assertTrue(result.errors.toString(), result.errors.isEmpty())
+            assertTrue(hash in result.verifiedNow)
+            assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            val accepted = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+            assertTrue(accepted.errors.toString(), accepted.errors.isEmpty())
+            assertEquals(1, a.backupDao().booksAll().size)
+            val book = b.backupDao().booksAll().single()
+            assertEquals(hash, book.contentHash)
+            assertEquals("Título PC", book.title)
+            assertEquals("Autor PC", book.authors)
+            assertEquals("", book.localPath)
+            assertEquals("Argumento", b.synopsisDao().byBook(book.id)?.text)
+            assertTrue(b.refsDao().tagNamesForBook(book.id).contains("Historia"))
+            assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
+            assertEquals(1, cloud.listFiles()!!.count { it.extension == "epub" })
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "pc-import-182-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val tech = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val existing = File(cloud, "existing.epub").apply { writeText("Existing user original") }
+            val old = BookEntity("existing", "Edición del usuario", "Autor", BookFormat.EPUB, existing.name, "",
+                SharedDocumentStore.hash(existing.readBytes()), existing.length(), 1L)
+            a.bookDao().insert(old)
+            a.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:5", .4f, 20L))
+            a.synopsisDao().save(BookSynopsisEntity(old.id, "Argumento del usuario", "gemini", 50L, true))
+            assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            val bytes = "Verified new PC original".toByteArray()
+            val hash = SharedDocumentStore.hash(bytes)
+            val book = BookEntity("pc-id", "Título PC", "Autor PC", BookFormat.EPUB,
+                "pc.epub", "", hash, bytes.size.toLong(), 2L)
+            val snapshot = com.javierrb35.bibliotecaia.backup.LibrarySnapshot(
+                books = listOf(book), categories = emptyList(),
+                tags = listOf(TagEntity("pc-tag", "Historia")), collections = emptyList(),
+                bookCategories = emptyList(), bookTags = listOf(BookTagCrossRef(book.id, "pc-tag")),
+                collectionBooks = emptyList(), annotations = emptyList(), versions = emptyList(),
+                positions = emptyList(), synopses = listOf(BookSynopsisEntity(book.id, "Argumento PC", "calibre", 2L, false)))
+            val json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot, "WindowsImporter-1", 2L), setOf(hash))
+            val output = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("biblioteca.json"))
+                zip.write(json.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            val payload = output.toByteArray()
+            val handoff = File(tech, "bia-pc-import-v1-" + SharedDocumentStore.hash(payload) + ".zip")
+                .apply { writeBytes(payload) }
+            val stage = File(root, "stage").apply { mkdirs() }
+            val item = SharedDocumentStore.Item(handoff.name, Uri.fromFile(handoff), handoff.length())
+            val content = SharedPcImports.read(store, item, stage)
+            assertEquals(setOf(hash), content.missingHashes)
+            // A PC handoff must not import history through the expanded archive schema.
+            val injected = com.javierrb35.bibliotecaia.data.ReadingActivityEntity(
+                "pc-injected", "pc-session", hash, "pc", 1L, 2L, "UTC", "MANUAL")
+            val invalidHandoffs = listOf(content.copy(readingActivity = listOf(injected)),
+                content.copy(json = com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(
+                    snapshot.copy(readingActivity = listOf(injected)), "WindowsImporter-1", 2L)))
+            for (invalid in invalidHandoffs) {
+                try {
+                    SharedLibrary.migrateZipStore(store, a, "a".repeat(32), invalid, strictExternal = true)
+                    fail("A PC handoff must never inject reading activity")
+                } catch (_: IllegalArgumentException) { }
+            }
+            assertTrue(a.readingActivityDao().all().isEmpty())
+            // Metadata can arrive before Drive's original: no phantom catalogue entry.
+            try {
+                SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+                fail("An absent original must not be accepted")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals(1, a.backupDao().booksAll().size)
+            val original = File(cloud, "pc.epub").apply { writeBytes(ByteArray(bytes.size) { 0 }) }
+            try {
+                SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+                fail("A corrupt original of equal size must not be accepted")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals(1, a.backupDao().booksAll().size)
+            original.writeBytes(bytes)
+            val result = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+            assertTrue(result.errors.toString(), result.errors.isEmpty())
+            assertTrue(hash in result.verifiedNow)
+            assertEquals(2, cloud.listFiles()!!.count { it.extension == "epub" })
+            assertEquals("chapter:5", a.readingDao().position(old.id)?.locator)
+            assertEquals("Argumento del usuario", a.synopsisDao().byBook(old.id)?.text)
+            assertEquals("Título PC", a.backupDao().booksAll().single { it.contentHash == hash }.title)
+            assertTrue(SharedLibrary.syncStore(store, b, "b".repeat(32)).errors.isEmpty())
+            val peer = b.backupDao().booksAll().single { it.contentHash == hash }
+            assertEquals("Autor PC", peer.authors)
+            assertEquals("", peer.localPath)
+            assertEquals("Argumento PC", b.synopsisDao().byBook(peer.id)?.text)
+            assertTrue(b.refsDao().tagNamesForBook(peer.id).contains("Historia"))
+            // A stale PC package must not reintroduce removed tags or change
+            // an existing synopsis, reading position or successful IA marker.
+            b.synopsisDao().save(BookSynopsisEntity(peer.id, "Argumento editado", "gemini", 100L, true))
+            b.readingDao().savePosition(ReadingPositionEntity(peer.id, "chapter:3", .3f, 100L))
+            val classified = BookClassificationEntity(peer.id, BookClassificationEntity.STATUS_CLASSIFIED,
+                BookClassificationEntity.BASIS_AI, "gemini", 100L)
+            b.classificationDao().save(classified)
+            val staleTag = TagEntity("late-pc-tag", "Etiqueta PC tardía")
+            val stale = content.copy(json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot.copy(
+                    tags = listOf(staleTag), bookTags = listOf(BookTagCrossRef(book.id, staleTag.id))),
+                    "WindowsImporter-1", 200L), setOf(hash)))
+            val retry = SharedLibrary.migrateZipStore(store, b, "b".repeat(32), stale, strictExternal = true)
+            assertTrue(retry.errors.toString(), retry.errors.isEmpty())
+            assertEquals(2, b.backupDao().booksAll().size)
+            assertFalse(b.refsDao().tagNamesForBook(peer.id).contains(staleTag.name))
+            assertEquals("Argumento editado", b.synopsisDao().byBook(peer.id)?.text)
+            assertEquals("chapter:3", b.readingDao().position(peer.id)?.locator)
+            assertEquals(classified, b.classificationDao().byBook(peer.id))
+            assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
+            assertEquals(2, cloud.listFiles()!!.count { it.extension == "epub" })
+            // The PC may have been offline through a permanent deletion.
+            // A late verified original must not resurrect the deleted hash.
+            assertNotNull(BookDeletion.remove(b, peer.id))
+            assertTrue(SharedLibrary.syncStore(store, b, "b".repeat(32)).errors.isEmpty())
+            val late = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
+            assertTrue(late.errors.toString(), late.errors.isEmpty())
+            assertNull(a.bookDao().findByHash(hash))
+            assertTrue(a.backupDao().deletedBooksAll().any { it.contentHash == hash })
+            // Restrict the handoff contract: no backup/reading state from a PC.
+            val modified = content.copy(json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot.copy(positions =
+                    listOf(ReadingPositionEntity(book.id, "chapter:9", .9f, 200L))), "WindowsImporter-1", 2L), setOf(hash)))
+            try {
+                SharedPcImports.validate(modified)
+                fail("Reading state is not allowed in a PC handoff")
+            } catch (_: IllegalArgumentException) { }
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun readingStatusReconcilesAcrossExistingDevicesAndOfflineEdits() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "status-sync-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val original = File(cloud, "fixture.epub").apply { writeText("Original fixture") }
+            val hash = SharedDocumentStore.hash(original.readBytes())
+            val base = BookEntity("book-a", "Libro", null, BookFormat.EPUB, original.name, "",
+                hash, original.length(), 1L)
+            a.bookDao().insert(base)
+            b.bookDao().insert(base.copy(id = "book-b", favorite = true))
+            suspend fun sync(db: AppDatabase, owner: String) {
+                val result = SharedLibrary.syncStore(store, db, owner.repeat(32))
+                assertTrue(result.errors.toString(), result.errors.isEmpty())
+            }
+            sync(a, "a")
+            sync(b, "b")
+            a.readingDao().setReadingStatus("book-a", "WANT_TO_READ", 100L)
+            sync(a, "a")
+            sync(b, "b")
+            assertEquals(ReadingStatus.WANT_TO_READ, b.bookDao().findById("book-b")!!.readingStatus)
+            assertTrue(b.bookDao().findById("book-b")!!.favorite)
+            // Both devices modify their own copy while disconnected.
+            a.readingDao().setReadingStatus("book-a", "ABANDONED", 200L)
+            b.readingDao().setReadingStatus("book-b", "FINISHED", 300L)
+            sync(a, "a")
+            sync(b, "b")
+            sync(a, "a")
+            assertEquals(ReadingStatus.FINISHED, a.bookDao().findById("book-a")!!.readingStatus)
+            assertEquals(ReadingStatus.FINISHED, b.bookDao().findById("book-b")!!.readingStatus)
+            // Explicitly resetting to library is a newer choice, not a legacy default.
+            b.readingDao().setReadingStatus("book-b", "PENDING", 400L)
+            sync(b, "b")
+            sync(a, "a")
+            assertEquals(ReadingStatus.PENDING, a.bookDao().findById("book-a")!!.readingStatus)
+            assertEquals(400L, a.bookDao().findById("book-a")!!.readingStatusUpdatedAt)
+            assertEquals(hash, SharedDocumentStore.hash(original.readBytes()))
+            assertEquals(1, a.backupDao().booksAll().size)
+            assertEquals(1, b.backupDao().booksAll().size)
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun readingHistoryConvergesAfterOfflineReadingWithoutNewFilesPerEvent() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "history-sync-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val hash = "c".repeat(64)
+        val first = ReadingActivityEntity("event-a", "session-a", hash, "a", 1000, 3000,
+            "Europe/Madrid", "VISUAL_ESTIMATED", com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 100, 200).encode())
+        val second = ReadingActivityEntity("event-b", "session-b", hash, "b", 2000, 4000,
+            "Europe/Madrid", "VISUAL_ESTIMATED")
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            // Both devices have offline activity before either publishes.
+            // No catalogue row: history must survive even a removed book.
+            a.readingActivityDao().record(listOf(first))
+            b.readingActivityDao().record(listOf(second))
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            val expected = setOf(first, second)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals(expected, b.readingActivityDao().all().toSet())
+            assertEquals(3000L, com.javierrb35.bibliotecaia.analytics.ReadingTimeAnalytics.totalMs(
+                a.readingActivityDao().all().map { it.interval() }, 0, 5000))
+            val previous = store.list().map { it.name }.toSet()
+            repeat(3) {
+                assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+                assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            }
+            assertEquals(previous, store.list().map { it.name }.toSet())
+            var historyReads = 0
+            val counted = object : SharedStore by store {
+                override fun open(item: SharedDocumentStore.Item): java.io.InputStream {
+                    if (item.name.startsWith("bia-history-")) historyReads++
+                    return store.open(item)
+                }
+            }
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertEquals("Unchanged verified history must not be downloaded again", 0, historyReads)
+            // Simulate a restore that removes a local row while retaining the
+            // same Room instance. Verified cached bytes must replay it, not
+            // merely mark its ID as already synchronized.
+            a.openHelper.writableDatabase.execSQL("DELETE FROM reading_activity WHERE id = ?", arrayOf(first.id))
+            assertNull(a.readingActivityDao().find(first.id))
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals("Verified cached rows must replay without remote reads", 0, historyReads)
+            val damaged = File(root, "_Sincronizacion").listFiles()!!.first { it.name.startsWith("bia-history-") }
+            val original = damaged.readBytes()
+            damaged.appendText("damaged")
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isNotEmpty())
+            assertTrue(historyReads > 0)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            damaged.writeBytes(original)
+            assertTrue(SharedLibrary.syncStore(counted, a, ownerA).errors.isEmpty())
+            assertTrue(previous.all { it.startsWith("bia-state-") || it.startsWith("bia-history-") })
+            assertEquals(2, previous.count { it.startsWith("bia-history-") })
+            assertTrue(previous.size <= 6)
+            // An installation using the old catalogue format sees no history in the
+            // state itself. A fresh new installation recovers it from technical blocks.
+            val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+            try {
+                assertTrue(SharedLibrary.syncStore(store, fresh, "c".repeat(32)).errors.isEmpty())
+                assertEquals(expected, fresh.readingActivityDao().all().toSet())
+                assertTrue(File(root, "_Sincronizacion").listFiles()!!.any { it.name.startsWith("bia-history-") })
+            } finally { fresh.close() }
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun multipageHistoryReconcilesAndConflictPreventsUnverifiedPublication() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "history-volume-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val hash = "d".repeat(64)
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        val ownerC = "c".repeat(32)
+        val count = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.MAX_ROWS + 1
+        fun event(owner: String, n: Int) = ReadingActivityEntity(
+            owner + "-" + n.toString().padStart(6, '0'), "session-" + owner, hash, owner,
+            1_000L + n * 2_000L, 2_000L + n * 2_000L, "UTC", "VISUAL_ESTIMATED")
+        val left = (0 until count).map { event(ownerA, it) }
+        val right = (0 until count).map { event(ownerB, it) }
+        val expected = (left + right).toSet()
+        fun blocks() = store.list().filter {
+            com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(it.name)
+        }.map { it.name }.toSet()
+        suspend fun sync(db: AppDatabase, owner: String) {
+            val result = SharedLibrary.syncStore(store, db, owner)
+            assertTrue(result.errors.toString(), result.errors.isEmpty())
+        }
+        try {
+            a.readingActivityDao().record(left)
+            b.readingActivityDao().record(right)
+            sync(a, ownerA)
+            sync(b, ownerB)
+            sync(a, ownerA)
+            assertEquals(expected, a.readingActivityDao().all().toSet())
+            assertEquals(expected, b.readingActivityDao().all().toSet())
+            assertEquals(count * 1_000L, com.javierrb35.bibliotecaia.analytics.ReadingTimeAnalytics.totalMs(
+                a.readingActivityDao().all().map { it.interval() }, 0, Long.MAX_VALUE))
+            val published = blocks()
+            assertTrue("History spans multiple bounded blocks, not one file per event", published.size in 3..6)
+            sync(a, ownerA)
+            sync(b, ownerB)
+            assertEquals(published, blocks())
+
+            // A valid content-addressed block can still conflict with a stable
+            // ID in Room. Keep its remote bytes and local original, and do not
+            // publish unrelated pending history until verification is complete.
+            val collision = left.first().copy(endMs = left.first().endMs + 1)
+            val bad = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.partition(listOf(collision)).single()
+            val badItem = store.create(bad.name, "application/json", bad.bytes.inputStream(),
+                SharedDocumentStore.hash(bad.bytes), bad.bytes.size.toLong())
+            val pending = event(ownerB, count)
+            b.readingActivityDao().record(listOf(pending))
+            val beforeConflict = blocks()
+            val failure = SharedLibrary.syncStore(store, b, ownerB)
+            assertTrue("Conflict must be reported", failure.errors.isNotEmpty())
+            assertEquals("No history publication with incomplete remote proof", beforeConflict, blocks())
+            assertEquals(expected + pending, b.readingActivityDao().all().toSet())
+            assertArrayEquals(bad.bytes, store.open(badItem).use { it.readBytes() })
+
+            // Test fixture only: remove the injected conflicting remote block.
+            // Production does not silently delete conflicting history.
+            assertTrue(File(badItem.uri.path!!).delete())
+            sync(b, ownerB)
+            sync(a, ownerA)
+            sync(fresh, ownerC)
+            assertEquals(expected + pending, a.readingActivityDao().all().toSet())
+            assertEquals(expected + pending, fresh.readingActivityDao().all().toSet())
+            val recovered = blocks()
+            sync(fresh, ownerC)
+            assertEquals(recovered, blocks())
+        } finally { a.close(); b.close(); fresh.close(); root.deleteRecursively() }
+    }
+
+    @Test fun analyticEditsConvergeAndPreserveRawHistory() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "analytic-edits-" + UUID.randomUUID()).apply { mkdirs() }
+        val store = TestStore(root, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val event = ReadingActivityEntity("event-a", "session-a", "a".repeat(64), ownerA,
+                1000, 2000, "UTC", "VISUAL_ESTIMATED")
+            a.readingActivityDao().record(listOf(event))
+            val day = java.time.LocalDate.of(2026, 11, 30)
+            val goal = ReadingGoalSettings(300, day, day.plusDays(7), 150, setOf(day.minusWeeks(1)))
+            val edit = a.readingAnalyticsEditDao().change("goal", "GOAL", goal.encode(), ownerA, null)
+            val relation = ReadingBookRelation.between("a".repeat(64), "b".repeat(64), "Historia")
+            a.readingAnalyticsEditDao().change(relation.id, "BOOK_RELATION", relation.encode(), ownerA, null)
+            val n1 = AnnotationEntity("note-a", null, null, "", "Reflexión A", "NOTE", 0, 1, 1)
+            val n2 = n1.copy(id = "note-b", body = "Reflexión B")
+            a.readingDao().insertAnnotation(n1); a.readingDao().insertAnnotation(n2)
+            val link = AnnotationRelation.between(n1.id, n2.id, "Tema común")
+            val linkEdit = a.readingAnalyticsEditDao().change(link.id, "ANNOTATION_RELATION", link.encode(), ownerA, null)
+            val profile = com.javierrb35.bibliotecaia.data.ReadingBibliographicProfile(event.bookHash, "Español", "Siglo XIX")
+            val profileEdit = a.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE", profile.encode(), ownerA, null)
+            val memory = HistoricalReading("12345678-1234-1234-1234-123456789abc", event.bookHash, null, "Recuerdo sin fecha")
+            val memoryEdit = a.readingAnalyticsEditDao().change(memory.id, "HISTORICAL", memory.encode(), ownerA, null)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(edit, b.readingAnalyticsEditDao().find("goal"))
+            assertEquals(goal.confirmed, ReadingGoalSettings.decode(edit.payload).confirmed)
+            assertEquals(event, b.readingActivityDao().find(event.id))
+            assertEquals(memoryEdit, b.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(null, HistoricalReading.decode(memoryEdit.payload).date)
+            assertEquals(listOf(event), b.readingActivityDao().all())
+            val datedMemory = memory.copy(date = day, note = "Fecha confirmada")
+            val datedEdit = b.readingAnalyticsEditDao().change(memory.id, "HISTORICAL",
+                datedMemory.encode(), ownerB, memoryEdit)
+            val manualStart = java.time.LocalDateTime.of(2026, 11, 29, 12, 0)
+            val manualZone = java.time.ZoneId.of("UTC")
+            val manual = com.javierrb35.bibliotecaia.analytics.ManualReading.event("manual-fixture", event.bookHash,
+                ownerB, manualStart, 17, manualZone,
+                manualStart.toInstant(java.time.ZoneOffset.UTC).toEpochMilli() + 18 * 60_000L)
+            b.readingActivityDao().record(listOf(manual))
+            assertEquals(profileEdit, b.readingAnalyticsEditDao().find(profile.id))
+            val profileDeleted = b.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE",
+                profile.copy(deleted = true).encode(), ownerB, profileEdit)
+            assertEquals(linkEdit, b.readingAnalyticsEditDao().find(link.id))
+            assertTrue(link.visible(b.readingDao().allNotes().map { it.id }.toSet()))
+            b.readingDao().updateAnnotation(n1.copy(deletedAt = 2, updatedAt = 2))
+            assertFalse(link.visible(b.readingDao().allNotes().map { it.id }.toSet()))
+            b.readingDao().updateAnnotation(n1.copy(updatedAt = 3))
+            assertTrue(link.visible(b.readingDao().allNotes().map { it.id }.toSet()))
+            val correction = ReadingActivityCorrection(ReadingActivityCorrection.Action.REPLACE, 5000, 7000, "UTC")
+            b.readingAnalyticsEditDao().change("event:" + event.id, "CORRECTION", correction.encode(), ownerB, null)
+            val revisedGoal = goal.copy(target = 420, pace = 90, confirmed = goal.confirmed + day.minusWeeks(2))
+            val updatedGoal = b.readingAnalyticsEditDao().change("goal", "GOAL", revisedGoal.encode(), ownerB, edit)
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertEquals(updatedGoal, a.readingAnalyticsEditDao().find("goal"))
+            assertEquals(revisedGoal, ReadingGoalSettings.decode(updatedGoal.payload))
+            assertEquals(profileDeleted, a.readingAnalyticsEditDao().find(profile.id))
+            assertEquals(datedEdit, a.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(datedMemory, HistoricalReading.decode(datedEdit.payload))
+            assertEquals(manual, a.readingActivityDao().find(manual.id))
+            assertEquals(17 * 60_000L, manual.endMs - manual.startMs)
+            assertEquals(a.readingAnalyticsEditDao().all(), b.readingAnalyticsEditDao().all())
+            assertEquals(event, a.readingActivityDao().find(event.id))
+            assertTrue(com.javierrb35.bibliotecaia.analytics.EffectiveReadingHistory.between(a, 0, 3000).isEmpty())
+            assertEquals(5000L, com.javierrb35.bibliotecaia.analytics.EffectiveReadingHistory.between(a, 5000, 7000).single().startMs)
+            val deleted = a.readingAnalyticsEditDao().change("goal", "GOAL", revisedGoal.copy(deleted = true).encode(), ownerA, updatedGoal)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(deleted, b.readingAnalyticsEditDao().find("goal"))
+            assertTrue(ReadingGoalSettings.decode(deleted.payload).deleted)
+            try {
+                a.readingAnalyticsEditDao().change("goal", "GOAL", goal.encode(), ownerA, edit)
+                fail("Stale goal must not overwrite tombstone")
+            } catch (_: IllegalStateException) {}
+            assertEquals(deleted, a.readingAnalyticsEditDao().find("goal"))
+            val memoryDeleted = a.readingAnalyticsEditDao().change(memory.id, "HISTORICAL",
+                datedMemory.copy(deleted = true).encode(), ownerA, datedEdit)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertEquals(memoryDeleted, b.readingAnalyticsEditDao().find(memory.id))
+            assertTrue(HistoricalReading.decode(memoryDeleted.payload).deleted)
+            try {
+                b.readingAnalyticsEditDao().change(memory.id, "HISTORICAL", memory.encode(), ownerB, memoryEdit)
+                fail("A stale recollection must not resurrect its tombstone")
+            } catch (_: IllegalStateException) {}
+            assertTrue(SharedLibrary.syncStore(store, b, ownerB).errors.isEmpty())
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            assertEquals(memoryDeleted, a.readingAnalyticsEditDao().find(memory.id))
+            assertEquals(setOf(event, manual), a.readingActivityDao().all().toSet())
+            assertEquals(setOf(event, manual), b.readingActivityDao().all().toSet())
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun largeNamedCatalogueReusesInventoryAndAuditsEachOriginalOnce() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "setup-progress-" + UUID.randomUUID()).apply { mkdirs() }
@@ -189,6 +762,73 @@ class SharedLibraryJourneyTest {
         } finally { db.close(); root.deleteRecursively() }
     }
 
+    @Test fun singleKnownDownloadMergesSelectedMetadataAndDefersUnrelatedChanges() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "download-selective-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val local = File(root, "local").apply { mkdirs() }
+        val cache = File(root, "cache").apply { mkdirs() }
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val base = TestStore(cloud, namedOriginals = true)
+        val reads = mutableListOf<String>()
+        val phases = mutableListOf<String>()
+        val store = object : SharedStore by base {
+            override fun open(item: SharedDocumentStore.Item): InputStream {
+                if (item.name.endsWith(".epub")) reads.add(item.name)
+                return base.open(item)
+            }
+            override fun extract(item: SharedDocumentStore.Item, file: File, hash: String, size: Long) {
+                reads.add(item.name)
+                base.extract(item, file, hash, size)
+            }
+        }
+        try {
+            val books = (1..100).map { index ->
+                val file = File(cloud, "selective-$index.epub").apply { writeText("Original $index") }
+                BookEntity("selective-$index", "Libro $index", "Autor", BookFormat.EPUB,
+                    file.name, "", SharedDocumentStore.hash(file.readBytes()), file.length(), index.toLong())
+            }
+            books.forEach { a.bookDao().insert(it) }
+            val selected = books.first()
+            val unrelated = books.last()
+            assertTrue(SharedLibrary.syncStore(base, a, "a".repeat(32), root).errors.isEmpty())
+            assertTrue(SharedLibrary.readCatalogueStore(base, b).errors.isEmpty())
+            a.readingDao().savePosition(ReadingPositionEntity(selected.id, "chapter:2", .2f, 1000L))
+            a.readingDao().savePosition(ReadingPositionEntity(unrelated.id, "chapter:3", .3f, 1000L))
+            val note = AnnotationEntity("selected-download-note", selected.id, "chapter:2",
+                "quote", "note from A", "NOTE", 0, 1L, 1001L)
+            val unrelatedNote = note.copy(id = "unrelated-download-note", bookId = unrelated.id)
+            a.readingDao().insertAnnotation(note)
+            a.readingDao().insertAnnotation(unrelatedNote)
+            assertTrue(SharedLibrary.syncStore(base, a, "a".repeat(32), root, verifyOriginals = false).errors.isEmpty())
+
+            val result = SharedLibrary.downloadBatchStore(store, b, listOf(selected.contentHash), local, cache,
+                onPhase = { phases.add(it); Unit })
+            assertEquals(1, result.completed)
+            assertTrue(result.failures.toString(), result.failures.isEmpty())
+            assertEquals(listOf(selected.fileName), reads)
+            assertEquals(selected.contentHash, SharedDocumentStore.hash(
+                File(b.bookDao().findByHash(selected.contentHash)!!.localPath).readBytes()))
+            assertEquals("chapter:2", b.readingDao().position(selected.id)?.locator)
+            assertEquals(note.body, b.readingDao().annotation(note.id)?.body)
+            assertNull(b.readingDao().position(unrelated.id))
+            assertNull(b.readingDao().annotation(unrelatedNote.id))
+            assertEquals(100, b.backupDao().booksAll().size)
+            assertEquals(listOf("Localizando el original en la biblioteca…", "Actualizando los datos de lectura…",
+                "Descargando y verificando el original…", "Guardando el libro en el dispositivo…"), phases)
+            assertTrue(cache.listFiles()!!.isEmpty())
+
+            // Normal catalogue reconciliation still retrieves deferred changes;
+            // it must not download another original or lose the local link.
+            assertTrue(SharedLibrary.readCatalogueStore(store, b, local).errors.isEmpty())
+            assertEquals("chapter:3", b.readingDao().position(unrelated.id)?.locator)
+            assertEquals(unrelatedNote.body, b.readingDao().annotation(unrelatedNote.id)?.body)
+            assertTrue(File(b.bookDao().findByHash(selected.contentHash)!!.localPath).isFile)
+            assertEquals(listOf(selected.fileName), reads)
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun importingOneBookDoesNotReadExistingOriginals() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "import-incremental-" + UUID.randomUUID()).apply { mkdirs() }
@@ -259,10 +899,32 @@ class SharedLibraryJourneyTest {
             originals.forEach { source.bookDao().insert(it) }
             val first = originals.first()
             source.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 10L))
-            val json = com.javierrb35.bibliotecaia.backup.BackupManager(source, "test").exportJson()
-            val zip = java.io.ByteArrayOutputStream()
-            com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.write(zip, json, originals)
-            val content = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.read(zip.toByteArray().inputStream(), stage)
+            val count = com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.MAX_ROWS + 3
+            val rows = (0 until count).map { n ->
+                ReadingActivityEntity("zip-event-" + n.toString().padStart(6, '0'), "s",
+                    first.contentHash, "device-a", 1000L + n * 1000L, 2000L + n * 1000L,
+                    "UTC", "VISUAL_ESTIMATED")
+            }
+            val localEvent = rows.first().copy(id = "local-before-zip", deviceKey = "device-b")
+            source.readingActivityDao().record(rows)
+            a.readingActivityDao().record(listOf(localEvent))
+            val expectedHistory = (rows + localEvent).toSet()
+            val json = com.javierrb35.bibliotecaia.backup.BackupManager(source, "test")
+                .exportJson(includeReadingActivity = false)
+            val zip = File(root, "migration.zip")
+            val blocks = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive
+                .stageHistory(File(root, "history-export")) { after, limit ->
+                    source.readingActivityDao().pageAfter(after, limit)
+                }
+            zip.outputStream().use {
+                com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.writeStaged(it, json, originals, blocks)
+            }
+            val content = zip.inputStream().use {
+                com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.readStaged(it, stage)
+            }
+            assertTrue(content.readingActivity.isEmpty())
+            assertTrue(content.stagedHistory.size >= 2)
+            assertEquals(count, content.stagedHistory.sumOf { it.count })
             val local = File(files, "books/${first.id}/${first.fileName}").apply {
                 parentFile!!.mkdirs()
                 writeBytes(File(first.localPath).readBytes())
@@ -270,6 +932,7 @@ class SharedLibraryJourneyTest {
             a.bookDao().insert(first.copy(localPath = local.absolutePath))
             val result = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, files)
             assertTrue(result.errors.toString(), result.errors.isEmpty())
+            assertEquals(expectedHistory, a.readingActivityDao().all().toSet())
             assertEquals(15, result.hashes.size)
             assertEquals(15, a.bookDao().count())
             assertEquals(1, a.backupDao().booksAll().count { it.localPath.isNotBlank() })
@@ -300,6 +963,10 @@ class SharedLibraryJourneyTest {
             assertEquals(result.hashes, remote.hashes)
             assertTrue(b.backupDao().booksAll().all { it.localPath.isBlank() })
             assertEquals("chapter:2", b.readingDao().position(first.id)?.locator)
+            val recovered = SharedLibrary.syncStore(store, b, "b".repeat(32))
+            assertTrue(recovered.errors.toString(), recovered.errors.isEmpty())
+            assertEquals(expectedHistory, b.readingActivityDao().all().toSet())
+            assertEquals(expectedHistory, a.readingActivityDao().all().toSet())
         } finally { source.close(); a.close(); b.close(); root.deleteRecursively() }
     }
 
@@ -791,6 +1458,125 @@ class SharedLibraryJourneyTest {
         } finally { db.close(); receiver.close(); root.deleteRecursively() }
     }
 
+    @Test fun localEvictionChecksOnlySelectionDespiteUnrelatedErrors() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "selected-eviction-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val base = TestStore(cloud, namedOriginals = true)
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val owner = "a".repeat(32)
+        val verified = mutableListOf<String>()
+        var warning = false
+        var denyWrites = false
+        val store = object : SharedStore by base {
+            override val readErrors: List<String>
+                get() = if (warning) listOf("Incidencia técnica ajena a los originales") else emptyList()
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                if (item.name.endsWith(".epub")) {
+                    verified.add(item.name)
+                    check(item.name != "unselected.epub") { "Original ajeno inaccesible" }
+                }
+                return base.verify(item, hash, size)
+            }
+            override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): SharedDocumentStore.Item {
+                check(!denyWrites) { "Escritura no disponible" }
+                return base.create(name, mime, source, hash, size)
+            }
+        }
+        fun original(id: String): BookEntity {
+            val file = File(root, "books/$id/$id.epub").apply {
+                parentFile!!.mkdirs()
+                writeText("original $id")
+            }
+            return BookEntity(id, id, null, BookFormat.EPUB, file.name, file.absolutePath,
+                SharedDocumentStore.hash(file.readBytes()), file.length(), 1L)
+        }
+        try {
+            val first = original("first")
+            val second = original("second")
+            val other = original("unselected")
+            listOf(first, second, other).forEach { db.bookDao().insert(it) }
+            val savedHistory = ReadingActivityEntity("eviction-history-saved", "session-before-eviction",
+                first.contentHash, owner, 1000L, 2000L, "UTC", "VISUAL_ESTIMATED")
+            val pendingHistory = savedHistory.copy(id = "eviction-history-offline",
+                startMs = 3000L, endMs = 4000L)
+            db.readingActivityDao().record(listOf(savedHistory))
+            assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            // This event is still offline when the selected original is removed.
+            db.readingActivityDao().record(listOf(pendingHistory))
+            db.readingDao().savePosition(ReadingPositionEntity(first.id, "chapter:2", .2f, 100L))
+            val note = AnnotationEntity("selected-note", first.id, "chapter:2", "quote", "retained note", "NOTE", 0, 1L, 101L)
+            db.readingDao().insertAnnotation(note)
+            // Even a provider that cannot write metadata may safely release a
+            // verified local copy. Other originals must never be opened.
+            warning = true
+            denyWrites = true
+            verified.clear()
+            assertEquals(1, SharedLibrary.evictVerifiedBatch(store, db, root, listOf(first), repairOwner = owner))
+            assertEquals(listOf(first.fileName), verified)
+            assertFalse(File(first.localPath).exists())
+            assertTrue(File(second.localPath).isFile)
+            assertTrue(File(other.localPath).isFile)
+            assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
+            assertEquals(setOf(savedHistory, pendingHistory),
+                db.readingActivityDao().forBook(first.contentHash).toSet())
+            assertEquals(first.contentHash, SharedDocumentStore.hash(File(cloud, first.fileName).readBytes()))
+
+            // Missing selected remote original, with no safe publication:
+            // the entire selected batch stays on the device.
+            val fourth = original("fourth")
+            db.bookDao().insert(fourth)
+            warning = false
+            assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            val remoteFourth = File(cloud, fourth.fileName)
+            remoteFourth.writeBytes(ByteArray(fourth.sizeBytes.toInt()))
+            try {
+                SharedLibrary.evictVerifiedBatch(store, db, root, listOf(second, fourth), repairOwner = owner)
+                fail("Same-size selected corruption must prevent local deletion")
+            } catch (_: IllegalStateException) {
+            } catch (_: IllegalArgumentException) {}
+            assertTrue(File(second.localPath).isFile)
+            assertTrue(File(fourth.localPath).isFile)
+            assertTrue(remoteFourth.delete())
+            verified.clear()
+            try {
+                SharedLibrary.evictVerifiedBatch(store, db, root, listOf(second, fourth), repairOwner = owner)
+                fail("Missing selected original must prevent local deletion")
+            } catch (_: IllegalStateException) {
+            } catch (_: IllegalArgumentException) {}
+            assertTrue(File(second.localPath).isFile)
+            assertTrue(File(fourth.localPath).isFile)
+            assertFalse(verified.contains(other.fileName))
+
+            // Reattempt publishes only the absent selected original and
+            // independently verifies the selected batch before removing it.
+            denyWrites = false
+            verified.clear()
+            assertEquals(2, SharedLibrary.evictVerifiedBatch(store, db, root, listOf(second, fourth), repairOwner = owner))
+            assertFalse(verified.contains(other.fileName))
+            assertTrue(verified.containsAll(listOf(second.fileName, fourth.fileName)))
+            assertFalse(File(second.localPath).exists())
+            assertFalse(File(fourth.localPath).exists())
+            assertTrue(File(other.localPath).isFile)
+            assertEquals(fourth.contentHash, SharedDocumentStore.hash(File(cloud, fourth.fileName).readBytes()))
+            val recovered = File(root, "recovered.epub")
+            SharedLibrary.stageFromStore(base, db.bookDao().findById(first.id)!!, recovered)
+            assertEquals(first.contentHash, SharedDocumentStore.hash(recovered.readBytes()))
+            assertEquals("chapter:2", db.readingDao().position(first.id)!!.locator)
+            assertEquals("retained note", db.readingDao().annotation(note.id)!!.body)
+            assertTrue(SharedLibrary.syncStore(base, db, owner, root).errors.isEmpty())
+            assertEquals(setOf(savedHistory, pendingHistory),
+                db.readingActivityDao().forBook(first.contentHash).toSet())
+            val fresh = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+            try {
+                assertTrue(SharedLibrary.syncStore(base, fresh, "c".repeat(32)).errors.isEmpty())
+                assertEquals("Offline history must survive local eviction and reach another installation",
+                    setOf(savedHistory, pendingHistory),
+                    fresh.readingActivityDao().forBook(first.contentHash).toSet())
+            } finally { fresh.close() }
+        } finally { db.close(); root.deleteRecursively() }
+    }
+
     @Test fun batchCentralEvictionVerifiesAllBeforeRemovingAnyLocalOriginal() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "batch-" + UUID.randomUUID()).apply { mkdirs() }
@@ -815,9 +1601,15 @@ class SharedLibraryJourneyTest {
             assertTrue(books.all { File(it.localPath).isFile })
             assertTrue(SharedLibrary.syncStore(store, db, "a".repeat(32), root).errors.isEmpty())
             val progress = mutableListOf<Int>()
+            val verifiedProgress = mutableListOf<Int>()
             assertEquals(1, SharedLibrary.evictVerifiedBatch(store, db, root, books,
                 onProgress = { done, total -> assertEquals(2, total); progress.add(done) },
-                cancelled = { progress.isNotEmpty() }))
+                onVerification = { checked, total ->
+                    assertEquals(2, total)
+                    assertTrue(books.all { File(it.localPath).isFile })
+                    verifiedProgress.add(checked)
+                }, cancelled = { progress.isNotEmpty() }))
+            assertEquals(listOf(0, 2), verifiedProgress)
             assertEquals(listOf(1), progress)
             assertFalse(File(books.first().localPath).exists())
             assertTrue(File(books.last().localPath).isFile)
@@ -849,7 +1641,7 @@ class SharedLibraryJourneyTest {
             assertEquals(537, snapshot.books.size)
             assertEquals(books.map { it.id }, snapshot.books.map { it.id })
             assertEquals(wrongFolder.toString(), snapshot.uri)
-            suspend fun awaitResult(id: UUID): androidx.work.WorkInfo {
+             suspend fun awaitResult(id: UUID): androidx.work.WorkInfo {
                 repeat(150) {
                     val info = manager.getWorkInfoById(id).get(5, TimeUnit.SECONDS)
                     if (info != null && info.state.isFinished) return info
@@ -867,6 +1659,63 @@ class SharedLibraryJourneyTest {
         } finally {
             queue.clean(context, first)
             queue.clean(context, second)
+        }
+    }
+
+    @Test fun pendingLocalRemovalHidesOnlyExactCopyAcrossQueueReloadAndPreservesOriginal() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val queue = com.javierrb35.bibliotecaia.ui.LibraryBatchQueue
+        val search = com.javierrb35.bibliotecaia.ui.LibrarySearch
+        val manager = androidx.work.WorkManager.getInstance(context)
+        val root = File(context.cacheDir, "pending-removal-" + UUID.randomUUID()).apply { mkdirs() }
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val file = File(root, "first.epub").apply { writeText("protected original") }
+        val book = BookEntity("pending-first", "Protected", null, BookFormat.EPUB,
+            file.name, file.absolutePath, SharedDocumentStore.hash(file.readBytes()), file.length(), 1L)
+        val otherFile = File(root, "second.epub").apply { writeText("unselected original") }
+        val other = book.copy(id = "pending-second", title = "Other", fileName = otherFile.name,
+            localPath = otherFile.absolutePath, contentHash = SharedDocumentStore.hash(otherFile.readBytes()),
+            sizeBytes = otherFile.length())
+        val folder = Uri.parse("content://invalid.test/tree/" + UUID.randomUUID())
+        var requestId: UUID? = null
+        try {
+            db.bookDao().insert(book)
+            db.bookDao().insert(other)
+            val note = AnnotationEntity("pending-note", book.id, "chapter:2", "quote", "retained", "NOTE", 0, 1L, 101L)
+            db.readingDao().insertAnnotation(note)
+            val entries = db.bookDao().searchDocuments().first().map {
+                search.index(it, true)
+            }
+            val id = queue.enqueue(context, com.javierrb35.bibliotecaia.ui.LibraryBatchAction.REMOVE,
+                folder, listOf(book), initialDelayMillis = 3_600_000L)
+            requestId = id
+            val info = requireNotNull(manager.getWorkInfoById(id).get(5, TimeUnit.SECONDS))
+            assertFalse(info.state.isFinished)
+            repeat(2) { // Rebuild projection from persisted WorkManager request (no in-memory selection).
+                val pending = queue.pendingRemovals(context, listOf(info))
+                assertEquals(setOf(com.javierrb35.bibliotecaia.ui.LibraryBatchQueue.PendingCopy.of(book)), pending)
+                val visible = queue.visibleEntries(entries, false, pending)
+                assertEquals(listOf(other.id), visible.map { it.book.id })
+                assertEquals(entries, queue.visibleEntries(entries, true, pending))
+                assertEquals(2, queue.visibleEntries(entries.map {
+                    if (it.book.id == book.id) it.copy(book = book.copy(localPath = book.localPath + ".new")) else it
+                }, false, pending).size)
+                assertTrue(file.isFile)
+                assertEquals(book.localPath, db.bookDao().findById(book.id)!!.localPath)
+                assertEquals("retained", db.readingDao().annotation(note.id)!!.body)
+            }
+            manager.cancelWorkById(id).result.get(5, TimeUnit.SECONDS)
+            val cancelled = requireNotNull(manager.getWorkInfoById(id).get(5, TimeUnit.SECONDS))
+            assertTrue(cancelled.state.isFinished)
+            assertEquals(entries, queue.visibleEntries(entries, false, queue.pendingRemovals(context, listOf(cancelled))))
+            assertTrue(file.isFile)
+        } finally {
+            requestId?.let {
+                manager.cancelWorkById(it).result.get(5, TimeUnit.SECONDS)
+                queue.clean(context, it)
+            }
+            db.close()
+            root.deleteRecursively()
         }
     }
 
@@ -920,6 +1769,15 @@ class SharedLibraryJourneyTest {
             } catch (_: IllegalArgumentException) {}
             assertTrue(began)
             assertNull(a.bookDao().findById(book.id))
+            // A stale peer must not download a deleted generation even if the
+            // provider has not yet physically removed its original.
+            val peerLocal = File(root, "peer-local").apply { mkdirs() }
+            val peerCache = File(root, "peer-cache").apply { mkdirs() }
+            val blocked = SharedLibrary.downloadBatchStore(base, b, listOf(book.contentHash), peerLocal, peerCache)
+            assertEquals(0, blocked.completed)
+            assertEquals(1, blocked.failures.size)
+            assertNull(b.bookDao().findByHash(book.contentHash))
+            assertTrue(peerCache.listFiles()!!.isEmpty())
             // Resume even though the Room row was already removed.
             SharedLibrary.deletePermanentStore(base, a, "a".repeat(32), root, book)
             assertFalse(original.exists())

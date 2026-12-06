@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Required only for user-approved updates via Android's package installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Optional notifications on Android 13+; in-app checks work even if denied. -->
@@ -15,6 +18,9 @@
         android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.BibliotecaIA">
+
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync" tools:node="merge" />
 
         <!-- Only the private updates/ cache directory is shared with Android's installer. -->
         <provider
@@ -48,6 +54,7 @@
             android:name=".ui.OrganizeActivity"
             android:exported="false" />
         <activity android:name=".ui.KnowledgeActivity" android:exported="false" />
+        <activity android:name=".analytics.ReadingDashboardActivity" android:exported="false" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".ai.AiSetupActivity" android:exported="false" />
         <activity android:name=".ai.AiChatActivity" android:exported="false" />

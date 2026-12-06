@@ -61,6 +61,9 @@ class MainActivity : AppCompatActivity() {
     private var queuedBatch: androidx.work.WorkInfo? = null
     private var dismissedBatch: String? = null
     private var batchHistory = emptyList<androidx.work.WorkInfo>()
+    private val pendingRemovalCopies = MutableStateFlow<Set<LibraryBatchQueue.PendingCopy>?>(null)
+    private var pendingRemovalRead: kotlinx.coroutines.Job? = null
+    private var recentCopy: LibraryBatchQueue.PendingCopy? = null
     private var catalogSubmitting = false
     private var queuedCatalog: androidx.work.WorkInfo? = null
     private var dismissedCatalog: String? = null
@@ -365,6 +368,9 @@ class MainActivity : AppCompatActivity() {
             findViewById<HorizontalScrollView>(R.id.scrollShelves).smoothScrollTo(0, 0)
         }
         findViewById<ImageButton>(R.id.btnViewMode).setOnClickListener { toggleViewMode() }
+        findViewById<View>(R.id.btnReadingAnalytics).setOnClickListener {
+            startActivity(Intent(this, com.javierrb35.bibliotecaia.analytics.ReadingDashboardActivity::class.java))
+        }
         findViewById<View>(R.id.btnOrganize).setOnClickListener {
             startActivity(Intent(this, OrganizeActivity::class.java))
         }
@@ -426,6 +432,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Queue PC adoption before waiting for any remote catalogue or position refresh.
+        SharedLibrary.schedulePcImports(applicationContext)
         findViewById<View>(R.id.btnStorageSetup).visibility =
             if (StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
         setCentralMode(centralFlow.value.first)
@@ -459,9 +467,11 @@ class MainActivity : AppCompatActivity() {
         // Retomar lectura is local UI; it must not await a remote pull.
         lifecycleScope.launch {
             val latest = db.backupDao().booksAll().filter {
-                it.lastOpenedAt != null && it.localPath.isNotBlank() && java.io.File(it.localPath).isFile
+                it.lastOpenedAt != null && it.localPath.isNotBlank() && java.io.File(it.localPath).isFile &&
+                    LibraryBatchQueue.PendingCopy.of(it) !in pendingRemovalCopies.value.orEmpty()
             }.maxByOrNull { it.lastOpenedAt ?: 0L }
             val card = findViewById<View>(R.id.recentBookCard)
+            recentCopy = latest?.let { LibraryBatchQueue.PendingCopy.of(it) }
             // Collection pages stay focused on their own content.
             if (latest == null || collectionFlow.value.isNotEmpty()) {
                 card.visibility = View.GONE
@@ -507,6 +517,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateShelfFilter(checked: Int) {
         statusFlow.value = when (checked) {
             R.id.chipPending -> "PENDING"
+            R.id.chipWantToRead -> "WANT_TO_READ"
             R.id.chipReading -> "READING"
             R.id.chipFinished -> "FINISHED"
             R.id.chipAbandoned -> "ABANDONED"
@@ -524,16 +535,18 @@ class MainActivity : AppCompatActivity() {
                 val request = combine(queryFlow, statusFlow, favoriteOnlyFlow, collectionFlow, centralFlow) { q, st, f, c, m ->
                     SearchRequest(q, st, f, c, m, LibrarySearch.Filters())
                 }
-                combine(documents, request, advancedFilters) { docs, req, filters ->
-                    docs to req.copy(filters = filters)
-                }.mapLatest { (docs, req) ->
+                combine(documents, request, advancedFilters, pendingRemovalCopies) { docs, req, filters, pending ->
+                    Triple(docs, req.copy(filters = filters), pending)
+                }.mapLatest { (allDocs, req, pending) ->
+                    val docs = LibraryBatchQueue.visibleEntries(allDocs, req.mode.first, pending.orEmpty())
                     val found = withContext(Dispatchers.Default) {
                         LibrarySearch.search(docs, req.query, req.status, req.favorite, req.collection,
                             req.mode.first, req.mode.second, req.filters)
                     }
-                    Triple(docs, req, found)
-                }.collect { (docs, req, found) ->
-                    if (req != currentSearch()) return@collect
+                    Triple(docs, req, found) to pending
+                }.collect { (result, pending) ->
+                    val (docs, req, found) = result
+                    if (pending == null || pending != pendingRemovalCopies.value || req != currentSearch()) return@collect
                     indexedBooks = docs
                     displayedSearch = req
                     suggestions = found.suggestions
@@ -712,8 +725,17 @@ class MainActivity : AppCompatActivity() {
                     ?: active.firstOrNull() ?: jobs.lastOrNull()
                 queuedBatch = work
                 val app = applicationContext
-                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    jobs.filter { it.state.isFinished }.forEach { LibraryBatchQueue.clean(app, it.id) }
+                pendingRemovalRead?.cancel()
+                pendingRemovalRead = lifecycleScope.launch {
+                    val pending = withContext(Dispatchers.IO) {
+                        LibraryBatchQueue.pendingRemovals(app, active)
+                    }
+                    pendingRemovalCopies.value = pending
+                    if (recentCopy?.let { it in pending } == true)
+                        findViewById<View>(R.id.recentBookCard).visibility = View.GONE
+                    withContext(Dispatchers.IO) {
+                        jobs.filter { it.state.isFinished }.forEach { LibraryBatchQueue.clean(app, it.id) }
+                    }
                 }
                 if (batchRunning) return@observe
                 val panel = findViewById<View>(R.id.bookBatchProgress)
@@ -738,9 +760,14 @@ class MainActivity : AppCompatActivity() {
                         findViewById<View>(R.id.recentBookCard).visibility = View.GONE
                 } else {
                     val done = work.progress.getInt("done", 0)
-                    val phase = work.progress.getString("phase") ?: if (work.runAttemptCount > 0 &&
-                        work.tags.contains(LibraryBatchQueue.ACTION + LibraryBatchAction.DELETE.name))
-                        "Baja pendiente; reintento en Drive" else "En cola"
+                    val phase = work.progress.getString("phase") ?: when {
+                        work.runAttemptCount > 0 && work.tags.contains(LibraryBatchQueue.ACTION + LibraryBatchAction.REMOVE.name) ->
+                            "Guardado pendiente; reintento en Drive"
+                        work.runAttemptCount > 0 && work.tags.contains(LibraryBatchQueue.ACTION + LibraryBatchAction.DELETE.name) ->
+                            "Baja pendiente; reintento en Drive"
+                        work.state == androidx.work.WorkInfo.State.RUNNING -> "Preparando operación…"
+                        else -> "En cola"
+                    }
                     status.text = "$label: $done/$total · $phase" +
                         if (active.size > 1) " · ${active.size - 1} en cola" else ""
                     button.text = if (work.tags.contains(LibraryBatchQueue.ACTION + LibraryBatchAction.DELETE.name))
@@ -877,7 +904,7 @@ class MainActivity : AppCompatActivity() {
         if (books.isEmpty() || batchRunning) return
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Retirar ${books.size} libros del dispositivo")
-            .setMessage("Se conservarán las notas y posiciones. Si un libro aún no está guardado en la biblioteca, se intentará guardarlo y verificarlo antes de retirar la copia local. Si falla, se conservará el original.")
+            .setMessage("Desaparecerán de la vista del dispositivo. Se conservarán las notas y posiciones; los originales locales permanecerán protegidos hasta confirmar su copia en Drive. El guardado pendiente se reintentará automáticamente.")
             .setNegativeButton(R.string.dialog_cancel, null)
             .setPositiveButton("Guardar y retirar") { _, _ -> startBookBatch(LibraryBatchAction.REMOVE, books) }
             .show()
@@ -887,7 +914,9 @@ class MainActivity : AppCompatActivity() {
         books: List<com.javierrb35.bibliotecaia.data.BookEntity> = selectedBooks()) {
         if (books.isEmpty() || batchRunning || queueSubmitting || importing || pickerOpen) return
         val app = applicationContext
-        if (action != LibraryBatchAction.DOWNLOAD && !checkSharedImportAccess()) return
+        if (action != LibraryBatchAction.DOWNLOAD &&
+            !(action == LibraryBatchAction.REMOVE && SharedLibrary.namedFolderMode(app)) &&
+            !checkSharedImportAccess()) return
         val destination = SharedLibrary.uri(app)
         val centralUri = BackupRoutine.centralUri(app)
         if (action == LibraryBatchAction.DELETE && !SharedLibrary.namedFolderMode(app)) return
@@ -899,7 +928,9 @@ class MainActivity : AppCompatActivity() {
                 try {
                     LibraryBatchQueue.enqueue(app, action, destination, books)
                     if (!isDestroyed) Toast.makeText(this@MainActivity,
-                        "Operación en cola. Puedes seguir navegando.", Toast.LENGTH_SHORT).show()
+                        if (action == LibraryBatchAction.REMOVE)
+                            "Retirada solicitada. Guardando copias protegidas en segundo plano."
+                        else "Operación en cola. Puedes seguir navegando.", Toast.LENGTH_SHORT).show()
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     if (!isDestroyed) Toast.makeText(this@MainActivity,

@@ -8,6 +8,7 @@ import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withHint
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -103,6 +104,72 @@ class AnnotationEditorDeviceTest {
             assertNotNull("The annotation was not stored without optional body", id)
         } finally {
             id?.let { saved -> runBlocking { ReadingRepository(context).setDeleted(saved, true) } }
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+
+    @Test fun notebookRelationsReuseCanonicalModelAndAnchorTheSelectedNote() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val db = AppDatabase.get(context)
+        val suffix = UUID.randomUUID().toString()
+        val first = com.javierrb35.bibliotecaia.data.AnnotationEntity(
+            "relation-first-$suffix", null, null, "", "Primera relación $suffix", "NOTE", 0, 1L, 1L)
+        val second = first.copy(id = "relation-second-$suffix", body = "Segunda relación $suffix")
+        runBlocking {
+            db.readingDao().insertAnnotation(first)
+            db.readingDao().insertAnnotation(second)
+        }
+        val relation = com.javierrb35.bibliotecaia.data.AnnotationRelation.between(first.id, second.id, "Motivo de prueba")
+        val activity = instrumentation.startActivitySync(
+            Intent(context, KnowledgeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        ) as KnowledgeActivity
+        try {
+            onView(withHint("Buscar en mi conocimiento")).perform(replaceText(first.body), closeSoftKeyboard())
+            onView(org.hamcrest.Matchers.allOf(
+                withText(org.hamcrest.Matchers.containsString(first.body)),
+                androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA(
+                    androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(
+                        androidx.recyclerview.widget.RecyclerView::class.java))
+            )).perform(click())
+            onView(withText("Más opciones")).perform(click())
+            onView(withText("Relaciones")).perform(click())
+            onView(withText("Añadir relación")).perform(click())
+            // The first note is already anchored; only the second is requested.
+            onView(withText("Segunda anotación")).check(matches(isDisplayed()))
+            onView(withHint("Buscar texto de anotación")).perform(replaceText(second.body), closeSoftKeyboard())
+            onView(withText("Buscar")).perform(click())
+            onView(withText(second.body)).perform(click())
+            onView(withHint("Motivo del vínculo")).perform(replaceText(relation.reason), closeSoftKeyboard())
+            onView(withText("Guardar")).perform(click())
+            runBlocking {
+                var saved = db.readingAnalyticsEditDao().find(relation.id)
+                for (attempt in 0..60) {
+                    if (saved != null) break
+                    delay(100)
+                    saved = db.readingAnalyticsEditDao().find(relation.id)
+                }
+                assertNotNull(saved)
+                assertEquals("ANNOTATION_RELATION", saved!!.kind)
+                assertEquals(relation, com.javierrb35.bibliotecaia.data.AnnotationRelation.decode(saved.payload))
+                assertEquals(first.body, db.readingDao().annotation(first.id)!!.body)
+                assertEquals(second.body, db.readingDao().annotation(second.id)!!.body)
+            }
+            onView(withText("Cerrar")).perform(click())
+            onView(withContentDescription("Opciones de conocimiento")).perform(click())
+            onView(withText("Relaciones entre anotaciones")).perform(click())
+            onView(withText(org.hamcrest.Matchers.containsString(relation.reason))).check(matches(isDisplayed()))
+            onView(withText("Cerrar")).perform(click())
+        } finally {
+            runBlocking {
+                ReadingRepository(context).setDeleted(first.id, true)
+                ReadingRepository(context).setDeleted(second.id, true)
+                val old = db.readingAnalyticsEditDao().find(relation.id)
+                if (old != null) db.readingAnalyticsEditDao().change(relation.id, old.kind,
+                    relation.copy(deleted = true).encode(), old.writer, old)
+            }
             instrumentation.runOnMainSync { activity.finish() }
         }
     }

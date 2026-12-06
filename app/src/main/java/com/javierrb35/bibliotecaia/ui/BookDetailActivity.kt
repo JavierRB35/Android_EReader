@@ -27,6 +27,7 @@ import com.javierrb35.bibliotecaia.data.BookEntity
 import com.javierrb35.bibliotecaia.data.BookSynopsisEntity
 import com.javierrb35.bibliotecaia.data.ReadingStatus
 import com.javierrb35.bibliotecaia.backup.BackupRoutine
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
 import com.javierrb35.bibliotecaia.BuildConfig
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -483,7 +484,9 @@ class BookDetailActivity : AppCompatActivity() {
                     Toast.makeText(this@BookDetailActivity,
                         R.string.detail_link_nomatch, Toast.LENGTH_LONG).show()
                 } else {
-                    db.bookDao().update(linked)
+                    check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) {
+                        "El libro ya no pertenece a la biblioteca."
+                    }
                     Toast.makeText(this@BookDetailActivity,
                         R.string.detail_link_ok, Toast.LENGTH_SHORT).show()
                     load(current.id)
@@ -511,11 +514,19 @@ class BookDetailActivity : AppCompatActivity() {
             .setPositiveButton(R.string.detail_remove_local_button) { _, _ ->
                 lifecycleScope.launch {
                     try {
-                        withContext(Dispatchers.IO) {
-                            BackupRoutine.evictBook(applicationContext, db, BuildConfig.VERSION_NAME, current.id)
+                        val app = applicationContext
+                        if (com.javierrb35.bibliotecaia.sync.SharedLibrary.namedFolderMode(app)) {
+                            val uri = requireNotNull(com.javierrb35.bibliotecaia.sync.SharedLibrary.uri(app))
+                            LibraryBatchQueue.enqueue(app, LibraryBatchAction.REMOVE, uri, listOf(current))
+                            Toast.makeText(this@BookDetailActivity,
+                                "Retirada solicitada. Copia protegida hasta confirmar Drive.", Toast.LENGTH_LONG).show()
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                BackupRoutine.evictBook(app, db, BuildConfig.VERSION_NAME, current.id)
+                            }
+                            Toast.makeText(this@BookDetailActivity,
+                                R.string.detail_remove_local_done, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(this@BookDetailActivity,
-                            R.string.detail_remove_local_done, Toast.LENGTH_LONG).show()
                         setResult(RESULT_LOCAL_REMOVED)
                         finish()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -581,7 +592,11 @@ class BookDetailActivity : AppCompatActivity() {
         progress.show()
         job = lifecycleScope.launch {
             try {
-                BackupRoutine.downloadBook(applicationContext, db, BuildConfig.VERSION_NAME, current.contentHash)
+                BackupRoutine.downloadBook(applicationContext, db, BuildConfig.VERSION_NAME, current.contentHash) { phase ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        progress.setMessage(phase)
+                    }
+                }
                 val downloaded = requireNotNull(db.bookDao().findById(current.id))
                 check(com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(downloaded)) {
                     "No se ha confirmado la copia local. Puedes volver a intentarlo."
@@ -665,7 +680,12 @@ class BookDetailActivity : AppCompatActivity() {
             if (b.format.name != "PDF" && !fileAvailable && !inCentral) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btnRemoveLocalCopy).visibility =
             if (fileAvailable) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.btnReadBook).isEnabled = fileAvailable && b.format.name != "PDF"
+        // Lectura bajo demanda: «Leer» abre también un original remoto
+        // recuperándolo en la copia temporal; «Descargar» sigue siendo la vía
+        // para conservarlo permanentemente y leerlo sin conexión.
+        findViewById<View>(R.id.btnReadBook).isEnabled =
+            b.format.name != "PDF" && (fileAvailable || inCentral || centralUnknown ||
+                TempReadingCache.valid(cacheDir, b.contentHash, b.sizeBytes))
         findViewById<View>(R.id.btnAi).isEnabled = b.format.name != "PDF"
         findViewById<TextView>(R.id.btnFavorite).apply {
             setText(if (b.favorite) R.string.detail_favorite_selected else R.string.detail_favorite_short)
@@ -696,14 +716,15 @@ class BookDetailActivity : AppCompatActivity() {
 
     private fun promptReadingStatus() {
         val current = book ?: return
-        val options = ReadingStatus.values()
+        val options = ReadingStatus.displayOrder
         AlertDialog.Builder(this)
             .setTitle(R.string.btn_cycle_status)
             .setSingleChoiceItems(options.map(::statusLabel).toTypedArray(),
                 options.indexOf(current.readingStatus)) { dialog, which ->
                 lifecycleScope.launch {
                     try {
-                        db.bookDao().update(current.copy(readingStatus = options[which]))
+                        com.javierrb35.bibliotecaia.data.ReadingRepository(applicationContext)
+                            .setReadingStatus(current.id, options[which])
                         load(current.id)
                     } catch (_: Exception) {
                         Toast.makeText(this@BookDetailActivity,
@@ -719,7 +740,7 @@ class BookDetailActivity : AppCompatActivity() {
     private fun toggleFavorite() {
         val current = book ?: return
         lifecycleScope.launch {
-            db.bookDao().update(current.copy(favorite = !current.favorite))
+            db.bookDao().toggleFavorite(current.id)
             load(current.id)
         }
     }
@@ -746,7 +767,7 @@ class BookDetailActivity : AppCompatActivity() {
                 if (newTitle.isEmpty()) return@setPositiveButton
                 val newAuthors = authorsInput.text.toString().trim().ifEmpty { null }
                 lifecycleScope.launch {
-                    db.bookDao().update(current.copy(title = newTitle, authors = newAuthors))
+                    db.bookDao().setBibliographicMetadata(current.id, newTitle, newAuthors)
                     load(current.id)
                 }
             }
@@ -860,6 +881,7 @@ class BookDetailActivity : AppCompatActivity() {
     private fun statusLabel(status: ReadingStatus): String = getString(
         when (status) {
             ReadingStatus.PENDING -> R.string.status_pending
+            ReadingStatus.WANT_TO_READ -> R.string.status_want_to_read
             ReadingStatus.READING -> R.string.status_reading
             ReadingStatus.FINISHED -> R.string.status_finished
             ReadingStatus.ABANDONED -> R.string.status_abandoned

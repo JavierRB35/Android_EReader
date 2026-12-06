@@ -5,11 +5,12 @@ on:
     branches: [main]
     paths:
       - 'app/src/main/java/com/javierrb35/bibliotecaia/reader/**'
-      - 'app/src/main/java/com/javierrb35/bibliotecaia/study/DefinitionUi.java'
-      - 'app/src/androidTest/java/com/javierrb35/bibliotecaia/study/DefinitionSelectionDeviceTest.java'
+      - 'app/src/main/java/com/javierrb35/bibliotecaia/study/**'
+      - 'app/src/androidTest/java/com/javierrb35/bibliotecaia/study/**'
       - 'app/src/androidTest/java/com/javierrb35/bibliotecaia/reader/**'
       - '.github/workflows/android-scriptura-annotation-parity.yml'
       - 'scripts/android-reader-parity.sh'
+      - 'scripts/android-emulator-ready.sh'
   workflow_dispatch:
 
 permissions:
@@ -59,7 +60,7 @@ jobs:
           heap-size: 256M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: sh scripts/android-reader-parity.sh com.javierrb35.bibliotecaia.reader.annotations.ScripturaMarkTapDeviceTest,com.javierrb35.bibliotecaia.reader.annotations.SavedAnnotationModalDeviceTest,com.javierrb35.bibliotecaia.reader.annotations.SelectionEdgeScrollDeviceTest,com.javierrb35.bibliotecaia.study.DefinitionSelectionDeviceTest,com.javierrb35.bibliotecaia.study.DefinitionAnnotationDeviceTest,com.javierrb35.bibliotecaia.reader.mobi.MobiReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.EpubReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.ReadiumNativeNoteBridgeDeviceTest
+          script: sh scripts/android-reader-parity.sh com.javierrb35.bibliotecaia.reader.annotations.ScripturaMarkTapDeviceTest,com.javierrb35.bibliotecaia.reader.annotations.SavedAnnotationModalDeviceTest,com.javierrb35.bibliotecaia.reader.annotations.SelectionEdgeScrollDeviceTest,com.javierrb35.bibliotecaia.study.DefinitionSelectionDeviceTest,com.javierrb35.bibliotecaia.study.DefinitionAnnotationDeviceTest,com.javierrb35.bibliotecaia.study.AutomaticDictionaryDeviceTest,com.javierrb35.bibliotecaia.study.AutomaticDictionaryGestureDeviceTest,com.javierrb35.bibliotecaia.reader.mobi.MobiReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.EpubReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.ReadiumNativeNoteBridgeDeviceTest
       - name: Upload instrumented evidence
         if: always()
         uses: actions/upload-artifact@v4
