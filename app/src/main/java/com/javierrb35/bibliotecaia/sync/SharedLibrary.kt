@@ -612,6 +612,125 @@ object SharedLibrary {
         }
 
     /**
+     * Explicit candidate cycle, not yet routed from the production worker.
+     * Merge every visible legacy/paged writer into disposable Room, preserving
+     * independent history and receipt aliases. Only publish after validating
+     * all inputs. Live Room and all existing remote originals remain untouched.
+     * This intentionally does not import pending Windows packages yet.
+     */
+    internal suspend fun reconcilePagedCandidate(context: Context, store: SharedStore,
+                                                  owner: String, privateParent: File,
+                                                  onProgress: (String) -> Unit = {}): SharedPagedHeads.Head =
+        withContext(Dispatchers.IO) {
+            require(store.namedOriginals && privateParent.isDirectory)
+            require(owner.matches(Regex("[a-f0-9]{32}")))
+            fun legacyItems(list: List<SharedDocumentStore.Item>): List<SharedDocumentStore.Item> {
+                require(store.readErrors.isEmpty()) { "Listado incompleto." }
+                val matched = list.mapNotNull { item ->
+                    stateName.matchEntire(item.name)?.let { match ->
+                        require(!item.directory && (match.groupValues[2].toLongOrNull() ?: 0L) > 0L)
+                        (match.groupValues[1] to match.groupValues[2].toLong()) to item
+                    }
+                }
+                require(matched.map { it.first }.distinct().size == matched.size) {
+                    "Generaciones de origen ambiguas."
+                }
+                return matched.map { it.second }.sortedBy { it.name }
+            }
+            val listing = store.list()
+            val legacy = legacyItems(listing)
+            val heads = SharedPagedHeads.read(store)
+            require(legacy.isNotEmpty() || heads.isNotEmpty()) { "No hay catálogo compartido verificado." }
+            val inv = inventory(store, files = listing)
+            require(inv.errors.isEmpty())
+            fun checkLegacy() {
+                require(legacyItems(store.list()) == legacy) {
+                    "Cambió el catálogo anterior; vuelve a reconciliar."
+                }
+            }
+            val scratch = java.nio.file.Files.createTempDirectory(privateParent.toPath(), "bia-reconcile-").toFile()
+            try {
+                val db = androidx.room.Room.databaseBuilder(context.applicationContext, AppDatabase::class.java,
+                    File(scratch, "catalogue.db").absolutePath).build()
+                try {
+                    CatalogueReceiptIndex.create(scratch).use { claims ->
+                        val manager = BackupManager(db, BuildConfig.VERSION_NAME)
+                        for (json in inv.states) {
+                            coroutineContext.ensureActive()
+                            manager.restoreJson(json, synchronize = true)
+                        }
+                        for (batch in inv.receipts.values.asSequence().flatten().chunked(CataloguePages.MAX_ROWS))
+                            claims.mergeBatch(batch)
+                        for (manifest in heads.map { it.manifest }.distinct()) {
+                            coroutineContext.ensureActive()
+                            SharedPagedCatalogue.stage(store, manifest, scratch).use { staged ->
+                                // Validate the source's semantic identity before merging claims.
+                                CatalogueRestorer(db, BuildConfig.VERSION_NAME).restoreCatalogue(staged, scratch)
+                                staged.replay(setOf(CataloguePages.Section.ORIGINALS)) { _, rows ->
+                                    claims.mergeBatch(rows.map(CatalogueReceiptCodec::decode))
+                                }
+                            }
+                            onProgress("Generación de catálogo reconciliada.")
+                        }
+                        CatalogueReceiptIndex.create(scratch).use { active ->
+                            val output = ArrayList<Receipt>(CataloguePages.MAX_ROWS)
+                            var after = ""
+                            var inclusive = true
+                            var count = 0L
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val books = db.backupDao().catalogueBooks(after, inclusive, 32)
+                                if (books.isEmpty()) break
+                                for (book in books) {
+                                    var cursor = ""
+                                    var listed = false
+                                    while (true) {
+                                        val batch = claims.forHash(book.contentHash, cursor)
+                                        if (batch.isEmpty()) break
+                                        for (receipt in batch) {
+                                            require(receipt.bytes == book.sizeBytes) {
+                                                "Tamaño incompatible para un original catalogado."
+                                            }
+                                            // A receipt plus a visible matching name/size is
+                                            // not a byte audit. Actual downloads still verify SHA.
+                                            if (inv.items[receipt.name].orEmpty().count {
+                                                    !it.directory && (it.size < 0 || it.size == receipt.bytes)
+                                                } != 1) continue
+                                            listed = true
+                                            output.add(receipt)
+                                            if (output.size == CataloguePages.MAX_ROWS) {
+                                                active.addBatch(output)
+                                                output.clear()
+                                            }
+                                        }
+                                        cursor = CatalogueReceiptCodec.key(batch.last())
+                                    }
+                                    require(listed) { "Original anterior no listado: " + book.title.take(80) }
+                                    count++
+                                    after = book.id
+                                }
+                                inclusive = false
+                                onProgress("Originales catalogados y listados: " + count)
+                            }
+                            if (output.isNotEmpty()) active.addBatch(output)
+                            checkLegacy()
+                            require(SharedPagedHeads.read(store) == heads)
+                            require(SharedReadingHistory.reconcile(store, db, store.list())) {
+                                "Historial pendiente de reconciliar."
+                            }
+                            CatalogueExporter(db).prepareWithReceipts(scratch, active.ordered()).use { prepared ->
+                                checkLegacy()
+                                val head = SharedPagedHeads.publish(store, owner, prepared, scratch, heads)
+                                checkLegacy()
+                                head
+                            }
+                        }
+                    }
+                } finally { db.close() }
+            } finally { scratch.deleteRecursively() }
+        }
+
+    /**
      * A provider may have committed the original before a catalogue publication
      * was interrupted. Reuse an existing immutable object only after verifying
      * its actual SHA-256 and size, never solely by filename. Do not delete
