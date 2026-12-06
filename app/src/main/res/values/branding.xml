@@ -6,6 +6,7 @@
     <color name="bia_brand_muted">@color/bia_text_secondary</color>
     <string name="splash_brand_main">Biblioteca</string>
     <string name="splash_brand_ai">AI</string>
+    <string name="splash_version">Versión %1$s</string>
     <string name="splash_subtitle">E-reader con asistente IA</string>
     <string name="splash_author_initials">CJRB</string>
     <string name="splash_author_name">Carlos Javier Ruiz Bermúdez</string>

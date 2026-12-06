@@ -1,0 +1,1 @@
+- La pantalla de inicio muestra la versión real instalada de BibliotecaAI, sin prolongar el arranque.
