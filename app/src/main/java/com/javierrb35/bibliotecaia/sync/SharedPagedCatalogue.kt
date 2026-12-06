@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 internal object SharedPagedCatalogue {
     private val manifestPattern = Regex("bia-catalog-manifest-v([34])-([a-f0-9]{64})\\.json")
     fun isDocumentName(name: String): Boolean =
-        CataloguePages.isName(name) || manifestPattern.matches(name)
+        CataloguePages.isName(name) || manifestPattern.matches(name) || SharedPagedHeads.isName(name)
 
     private fun listing(store: SharedStore): Map<String, List<SharedDocumentStore.Item>> {
         require(store.namedOriginals) { "El catálogo paginado requiere una carpeta compartida." }
