@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/windows-bulk-160k-20261206
+      - feature/193-receipt-index-scale
   push:
     branches:
       - main
