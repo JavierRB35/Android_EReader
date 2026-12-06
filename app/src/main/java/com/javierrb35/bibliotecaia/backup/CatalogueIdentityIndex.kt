@@ -27,7 +27,7 @@ internal class CatalogueIdentityIndex private constructor(private val file: File
     private fun schema() {
         index.execSQL("PRAGMA cache_size=-4096")
         index.execSQL("PRAGMA temp_store=FILE")
-        index.execSQL("CREATE TABLE source_books(id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, added INTEGER NOT NULL, target TEXT, excluded INTEGER NOT NULL DEFAULT 0)")
+        index.execSQL("CREATE TABLE source_books(id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, added INTEGER NOT NULL, size INTEGER NOT NULL, target TEXT, excluded INTEGER NOT NULL DEFAULT 0)")
         index.execSQL("CREATE TABLE source_categories(id TEXT PRIMARY KEY, name TEXT NOT NULL, parent TEXT, target TEXT)")
         index.execSQL("CREATE TABLE source_tags(id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT)")
         index.execSQL("CREATE TABLE source_notes(id TEXT PRIMARY KEY, book_id TEXT, excluded INTEGER NOT NULL DEFAULT 0)")
@@ -42,7 +42,7 @@ internal class CatalogueIdentityIndex private constructor(private val file: File
     private fun collect(snapshot: LibrarySnapshot) {
         snapshot.books.forEach { book ->
             require(book.contentHash.matches(HASH)) { "Catálogo con identidad SHA-256 no válida." }
-            index.execSQL("INSERT INTO source_books(id,hash,added) VALUES(?,?,?)", arrayOf(book.id, book.contentHash, book.addedAt))
+            index.execSQL("INSERT INTO source_books(id,hash,added,size) VALUES(?,?,?,?)", arrayOf(book.id, book.contentHash, book.addedAt, book.sizeBytes))
         }
         snapshot.categories.forEach {
             index.execSQL("INSERT INTO source_categories(id,name,parent) VALUES(?,?,?)", arrayOf(it.id, it.name, it.parentId))
@@ -50,6 +50,20 @@ internal class CatalogueIdentityIndex private constructor(private val file: File
         snapshot.tags.forEach { index.execSQL("INSERT INTO source_tags(id,name) VALUES(?,?)", arrayOf(it.id, it.name)) }
         snapshot.annotations.forEach {
             index.execSQL("INSERT INTO source_notes(id,book_id) VALUES(?,?)", arrayOf(it.id, it.bookId))
+        }
+    }
+
+    private fun validateReceipts(rows: List<CataloguePages.Row>) {
+        val receipts = rows.map(CatalogueReceiptCodec::decode)
+        val hashes = receipts.map { it.hash }.distinct()
+        val sizes = HashMap<String, Long>()
+        val placeholders = hashes.joinToString(",") { "?" }
+        index.rawQuery("SELECT hash,size FROM source_books WHERE hash IN ($placeholders)",
+            hashes.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) sizes[cursor.getString(0)] = cursor.getLong(1)
+        }
+        require(receipts.all { sizes[it.hash] == it.bytes }) {
+            "Recibo sin identidad y tamaño de libro coincidentes."
         }
     }
 
@@ -209,9 +223,10 @@ internal class CatalogueIdentityIndex private constructor(private val file: File
 
     companion object {
         private val HASH = Regex("[a-f0-9]{64}")
-        suspend fun create(staged: CataloguePages.Staged, privateParent: File): CatalogueIdentityIndex {
+        suspend fun create(staged: CataloguePages.Staged, privateParent: File,
+                           allowReceipts: Boolean = false): CatalogueIdentityIndex {
             val context = currentCoroutineContext()
-            require(staged.manifest.references.none { it.section == Section.ORIGINALS }) {
+            require(allowReceipts || staged.manifest.references.none { it.section == Section.ORIGINALS }) {
                 "Este reconciliador prepara solo metadatos; los recibos requieren integración completa."
             }
             val file = File.createTempFile("bia-identities-", ".sqlite", privateParent)
@@ -226,7 +241,8 @@ internal class CatalogueIdentityIndex private constructor(private val file: File
                     // UNIQUE(id) catches a repeated book UUID even across hash pages.
                     staged.forEachPage { section, rows ->
                         context.ensureActive()
-                        result.collect(CatalogueRows.decode(section, rows))
+                        if (section == Section.ORIGINALS) result.validateReceipts(rows)
+                        else result.collect(CatalogueRows.decode(section, rows))
                     }
                     database.setTransactionSuccessful()
                 } finally { database.endTransaction() }
