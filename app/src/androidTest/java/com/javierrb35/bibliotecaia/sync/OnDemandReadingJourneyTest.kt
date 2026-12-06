@@ -75,7 +75,8 @@ class OnDemandReadingJourneyTest {
         File(cloud, "_Sincronizacion").apply { mkdirs() }
         val ownerFiles = File(root, "owner-books").apply { mkdirs() }
         val readerFiles = File(root, "reader-books").apply { mkdirs() }
-        val bytes = "Original sintético verificable para lectura bajo demanda".toByteArray()
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("reader-sample.epub").use { it.readBytes() }
         val hash = SharedDocumentStore.hash(bytes)
         var originalReads = 0
         val delegate = TestStore(cloud, namedOriginals = true)
@@ -122,6 +123,12 @@ class OnDemandReadingJourneyTest {
             val temp = TempReadingCache.fileFor(context.cacheDir, hash)
             assertTrue(temp.isFile)
             assertArrayEquals(bytes, temp.readBytes())
+            // Verifica el motor real con la ruta .bin de caché, no solo los bytes.
+            val publication = com.javierrb35.bibliotecaia.reader.epub.EpubOpener.open(context, temp)
+            try {
+                assertEquals("El jardín de las ideas", publication.metadata.title)
+                assertEquals(3, publication.readingOrder.size)
+            } finally { publication.close() }
             assertEquals(1, originalReads) // exactly one verified remote read
             // La copia temporal jamás convierte el libro en descargado.
             val stillRemote = reader.bookDao().findById(id)!!
