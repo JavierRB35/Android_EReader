@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.ui.SplashActivity
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +28,11 @@ class SplashActivityLaunchTest {
             instrumentation.waitForIdleSync()
             assertNotNull(activity.findViewById<View>(R.id.splashBackupProgress))
             assertTrue(activity.findViewById<TextView>(R.id.splashBackupStatus).text.isNotBlank())
+            @Suppress("DEPRECATION")
+            val installedVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            val version = activity.findViewById<TextView>(R.id.splashVersion)
+            assertTrue(version.isShown)
+            assertEquals(context.getString(R.string.splash_version, installedVersion), version.text.toString())
             assertTrue(!activity.isFinishing)
             SystemClock.sleep(2_450L)
             instrumentation.waitForIdleSync()

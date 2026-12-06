@@ -28,6 +28,8 @@ class SplashActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
+        findViewById<TextView>(R.id.splashVersion).text =
+            getString(R.string.splash_version, BuildConfig.VERSION_NAME)
 
         val destinationConfigured = BackupRoutine.status(applicationContext).uri != null
         findViewById<TextView>(R.id.splashBackupStatus).setText(

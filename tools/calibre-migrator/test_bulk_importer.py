@@ -1,4 +1,5 @@
 import csv
+import gzip
 from contextlib import closing
 import io
 import json
@@ -14,6 +15,7 @@ import zipfile
 from PIL import Image
 from bulk_epub import inspect_epub, MAX_XML
 from bulk_importer import Journal
+from bulk_index import FIELDS, detect_index
 from test_pc_importer import epub, write_state, sha
 
 
@@ -56,6 +58,123 @@ class BulkTests(unittest.TestCase):
         journal.discover()
         journal.analyse()
         return journal
+
+    def index_row(self, path, **changes):
+        row = dict(libid='1', title='Título del índice', authors='Autor del índice',
+                   description='Argumento, con comillas "y" Unicode ñ.\nSegunda línea.',
+                   labels='Novela & Historia', published='1923', pagecount='237',
+                   filename=path.relative_to(self.source).as_posix(), sha256sum=sha(path.read_bytes()),
+                   size=str(path.stat().st_size), serie='Serie de prueba', serieseq='2.0')
+        row.update(changes)
+        return row
+
+    def write_index(self, path, rows):
+        opener = gzip.open if path.name.endswith('.gz') else open
+        with opener(path, 'wt', encoding='utf-8-sig', newline='') as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_index_explicit_csv_gzip_verified_path_and_renamed_epub_handoff(self):
+        original = illustrated(self.source / 'Autor_uno' / 'Libro.epub', 1)
+        renamed = illustrated(self.source / '_Otros' / 'Renombrado.epub', 2)
+        index = self.base / 'other' / 'indice.csv.gz'
+        index.parent.mkdir()
+        one = self.index_row(original)
+        two = self.index_row(renamed, filename='Anterior/Nombre.epub', title='Segundo índice',
+                             description='', labels='')
+        self.write_index(index, [one, two])
+        before = index.read_bytes()
+        with self.open() as journal:
+            journal.prepare_index(index)
+            journal.discover()
+            journal.analyse()
+            stats = journal.summary()['index']
+            self.assertEqual(stats['matched_books'], 2)
+            self.assertEqual(stats['matched_descriptions'], 1)
+            self.assertEqual(stats['states'], {'matched_hash':1, 'matched_path':1})
+            self.assertEqual(stats['unmatched_rows'], 0)
+            metadata = {r['hash']:json.loads(r['metadata']) for r in journal.db.execute('SELECT * FROM files')}
+            a = metadata[one['sha256sum']]
+            self.assertEqual(a['title'], one['title'])
+            self.assertEqual(a['authors'], one['authors'])
+            self.assertEqual(a['synopsis'], one['description'])
+            self.assertTrue({'Novela','Historia'}.issubset(a['tags']))
+            self.assertEqual(dict(a['extended'])['fecha de publicación'], '1923')
+            self.assertEqual(dict(a['extended'])['número de páginas'], '237')
+            self.assertEqual(dict(a['extended'])['serie'], 'Serie de prueba')
+            self.assertFalse(metadata[two['sha256sum']]['index_has_description'])
+            self.assertEqual(metadata[two['sha256sum']]['title'], 'Segundo índice')
+            journal.rehearse(self.base / 'rehearsal')
+            row = journal.db.execute('SELECT * FROM files WHERE hash=?', (one['sha256sum'],)).fetchone()
+            with zipfile.ZipFile(self.base / 'rehearsal' / '_Sincronizacion' / row['package']) as archive:
+                snap = json.loads(archive.read('biblioteca.json'))
+                book = next(b for b in snap['books'] if b['content_hash'] == one['sha256sum'])
+                self.assertEqual(book['title'], one['title'])
+                self.assertEqual(next(s['text'] for s in snap['bookSynopses'] if s['book_id']==book['id']), one['description'])
+                extended = next(e['fields'] for e in snap['bookExtendedMetadata'] if e['id']==book['id'])
+                self.assertEqual(dict(extended)['fecha de publicación'], '1923')
+            with self.assertRaises(ValueError):
+                journal.export_csv(index)
+        self.assertEqual(index.read_bytes(), before)
+
+    def test_index_invalid_and_ambiguous_never_override_epub_metadata(self):
+        books = [illustrated(self.source / f'{i}.epub', i) for i in range(5)]
+        index = self.base / 'indice.csv'
+        rows = [self.index_row(books[0], sha256sum='a'*64),
+                self.index_row(books[1], size=str(books[1].stat().st_size+1)),
+                self.index_row(books[2]), self.index_row(books[2], filename='Another.epub'),
+                self.index_row(books[3], filename='../escape.epub')]
+        self.write_index(index, rows)
+        self.assertEqual(detect_index([self.source]), str(index.resolve()))
+        with self.open() as journal:
+            journal.prepare_index(index)
+            journal.discover()
+            journal.analyse()
+            stats = journal.summary()['index']
+            self.assertEqual(stats['rows'], 5)
+            self.assertEqual(stats['invalid'], 1)
+            self.assertEqual(stats['matched_books'], 0)
+            self.assertEqual(stats['states'], {'ambiguous':1,'hash_mismatch':1,'not_indexed':2,'size_mismatch':1})
+            for row in journal.db.execute('SELECT metadata FROM files'):
+                self.assertTrue(json.loads(row[0])['title'].startswith('Historia '))
+        self.assertFalse((self.base / 'escape.epub').exists())
+
+    def test_index_resume_same_bytes_and_reject_changed_index(self):
+        books = [illustrated(self.source / f'{i}.epub', i) for i in range(3)]
+        index = self.base / 'indice.csv'
+        rows = [self.index_row(p, libid=str(i)) for i,p in enumerate(books)]
+        self.write_index(index, rows)
+        with self.open() as journal:
+            journal.prepare_index(index)
+            journal.discover()
+            with self.assertRaises(InterruptedError):
+                journal.analyse(lambda: journal.summary()['index']['matched_books'] == 1)
+        with self.open() as journal:
+            journal.analyse()
+            self.assertEqual(journal.summary()['index']['matched_books'], 3)
+            self.assertEqual(journal.setting('analysis_measurement')['files'], 2)
+        rows[0]['description'] = 'Otro texto'
+        self.write_index(index, rows)
+        with self.open() as journal:
+            with self.assertRaisesRegex(ValueError, 'índice cambió'):
+                journal.prepare_index(index)
+            self.assertEqual(journal.summary()['index']['matched_books'], 3)
+
+    def test_index_auto_detection_ambiguity_and_bad_header(self):
+        index = self.base / 'indice.csv'
+        index.write_text('title,description\nLibro,Texto\n', encoding='utf-8')
+        with self.open() as journal:
+            with self.assertRaisesRegex(ValueError, 'Cabecera'):
+                journal.prepare_index(index)
+            self.assertIsNone(journal.setting('source_index'))
+        other = self.source / 'indice.csv.gz'
+        self.write_index(other, [])
+        with self.assertRaisesRegex(ValueError, 'varios índices'):
+            detect_index([self.source])
+        with self.open() as journal:
+            journal.prepare_index(other)
+            self.assertEqual(journal.summary()['index']['rows'], 0)
 
     def test_hash_metadata_cover_epub2_and_3_without_source_changes(self):
         for version in ('2.0', '3.0'):
