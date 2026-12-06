@@ -1,5 +1,6 @@
 """Windows desktop candidate for #193: persistent diagnostics and isolated trials."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import queue
@@ -9,8 +10,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from bulk_importer import Journal
+from bulk_index import detect_index
 
-VERSION = '0.1.0-candidate.3'
+VERSION = '0.1.0-candidate.4'
 LABELS = {'pending':'Pendientes de análisis', 'analysed':'Nuevos analizados',
           'duplicate':'Duplicados en origen', 'existing':'Existentes en vista local',
           'deleted':'Bajas históricas', 'transferring':'Transferencia interrumpida',
@@ -44,24 +46,30 @@ class App(tk.Tk):
         self.events = queue.Queue(maxsize=64)
         self.destination = tk.StringVar()
         self.journal = tk.StringVar()
+        self.index_file = tk.StringVar()
+        self.use_index = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value='Abre o crea un diario local para comenzar.')
         self.counter = tk.StringVar(value='Todavía no hay archivos analizados.')
         self.controls = []
         frame = ttk.Frame(self, padding=18)
         frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Control de importación', font=('Segoe UI', 22, 'bold')).pack(anchor='w')
-        ttk.Label(frame, text='Candidato en desarrollo · Análisis de solo lectura y ensayos locales aislados').pack(anchor='w', pady=(3,14))
-        self.field(frame, 'Diario local', self.journal, self.pick_journal)
+        ttk.Label(frame, text='Candidato en desarrollo · Análisis de solo lectura y ensayos locales aislados').pack(anchor='w', pady=(3,6))
         self.field(frame, 'Biblioteca de destino (opcional para analizar)', self.destination, self.pick_destination)
+        self.field(frame, 'Índice de origen CSV o CSV.GZ (vacío: detección automática)', self.index_file, self.pick_index)
+        use_index = ttk.Checkbutton(frame, text='Utilizar índice si está disponible', variable=self.use_index)
+        use_index.pack(anchor='w')
+        self.controls.append(use_index)
+        self.field(frame, 'Diario local (automático si se deja vacío)', self.journal, self.pick_journal)
         source_buttons = ttk.Frame(frame)
-        source_buttons.pack(fill='x', pady=(12,5))
+        source_buttons.pack(fill='x', pady=(6,3))
         self.button(source_buttons, 'Añadir EPUB…', self.add_files)
         self.button(source_buttons, 'Añadir carpeta…', self.add_folder)
         self.button(source_buttons, 'Quitar selección', self.remove)
-        self.listbox = tk.Listbox(frame, height=4, selectmode='extended')
+        self.listbox = tk.Listbox(frame, height=3, selectmode='extended')
         self.listbox.pack(fill='x')
         actions = ttk.Frame(frame)
-        actions.pack(fill='x', pady=12)
+        actions.pack(fill='x', pady=6)
         self.button(actions, 'Analizar / reanudar', lambda:self.start('analyse'))
         self.button(actions, 'Simular', lambda:self.start('simulate'))
         self.button(actions, 'Verificar biblioteca', lambda:self.start('audit'))
@@ -126,9 +134,27 @@ class App(tk.Tk):
                         for source in self.paths:
                             self.listbox.insert('end', source)
                         self.destination.set(journal.setting('destination') or '')
+                        selected = journal.setting('source_index')
+                        self.index_file.set((selected or {}).get('path', ''))
+                        self.use_index.set(selected is None or bool(selected.get('path')))
                         self.show_summary(journal.summary(), [])
                 except Exception as exc:
                     messagebox.showerror('Diario no disponible', str(exc))
+
+    def pick_index(self):
+        path = filedialog.askopenfilename(title='Seleccionar índice bibliográfico de origen',
+            filetypes=[('Índice CSV o comprimido', '*.csv *.csv.gz'), ('CSV', '*.csv'), ('CSV.GZ', '*.csv.gz')])
+        if path:
+            self.index_file.set(path)
+            self.use_index.set(True)
+
+    def default_journal(self, sources, destination, selected):
+        # The recovery database stays private to this computer, never in Drive.
+        key = json.dumps([sorted(str(Path(p).resolve()) for p in sources),
+                          str(Path(destination).resolve()) if destination else '', selected],
+                         ensure_ascii=False).encode('utf-8')
+        root = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'BibliotecaAI' / 'Importaciones'
+        return str(root / (hashlib.sha256(key).hexdigest() + '.sqlite'))
 
     def pick_destination(self):
         path = filedialog.askdirectory(title='Biblioteca existente de BibliotecaAI')
@@ -161,10 +187,13 @@ class App(tk.Tk):
     def start(self, action, output=None):
         if self.busy:
             return
-        if not self.journal.get() or not self.paths:
-            messagebox.showwarning('Faltan datos', 'Selecciona orígenes y un diario fuera del origen y del destino.')
+        if not self.paths:
+            messagebox.showwarning('Faltan datos', 'Selecciona al menos una carpeta de origen EPUB.')
             return
-        journal_path, sources, destination = self.journal.get(), tuple(self.paths), self.destination.get()
+        sources, destination = tuple(self.paths), self.destination.get()
+        selected = self.index_file.get().strip() if self.use_index.get() else None
+        journal_path = self.journal.get().strip() or self.default_journal(sources, destination, selected)
+        self.journal.set(journal_path)
         self.busy = True
         self.stop.clear()
         self.pause.configure(state='normal')
@@ -176,6 +205,12 @@ class App(tk.Tk):
                 with Journal(journal_path) as journal, journal.exclusive():
                     journal.bind(sources, destination or None)
                     try:
+                        chosen = (selected or detect_index(sources)) if selected is not None else ''
+                        if action in ('analyse', 'retry', 'simulate', 'rehearse'):
+                            journal.prepare_index(chosen, self.stop.is_set, self.progress)
+                        elif action == 'export' and chosen:
+                            if Path(output).resolve() == Path(chosen).resolve() or Path(str(output) + '.incidencias.csv').resolve() == Path(chosen).resolve():
+                                raise ValueError('El informe no puede sustituir el índice de origen')
                         if action in ('analyse', 'retry'):
                             if action == 'retry':
                                 journal.retry_errors()
@@ -231,6 +266,19 @@ class App(tk.Tk):
                  f'Almacenamiento adicional máximo estimado: {result["additional_bytes_upper_bound"]:,} bytes',
                  f'Metadatos incompletos: {result["incomplete_metadata"]:,}',
                  'Carátulas: ' + json.dumps(result['covers'], ensure_ascii=False)]
+        index = result['index']
+        if index['selected']:
+            rows += ['', f'Registros del índice: {index["rows"]:,}',
+                     f'Filas de índice inválidas: {index["invalid"]:,}',
+                     f'Libros asociados por SHA y tamaño: {index["matched_books"]:,}',
+                     f'Argumentos recuperados del índice: {index["matched_descriptions"]:,}',
+                     f'Filas válidas del índice aún sin coincidencia: {index["unmatched_rows"]:,}']
+            names = {'matched_path':'Ruta y SHA coincidentes', 'matched_hash':'SHA coincidente (otra ruta)',
+                     'not_indexed':'Sin registro de índice', 'hash_mismatch':'Ruta coincide, SHA diferente',
+                     'size_mismatch':'Tamaño diferente', 'ambiguous':'Identidad ambigua'}
+            rows += [f'{names.get(k,k)}: {v:,}' for k,v in index['states'].items()]
+        else:
+            rows += ['', 'Sin índice asociado: se utilizan metadatos de los EPUB.']
         measurement = result['analysis_measurement']
         if measurement and measurement['seconds'] > 0:
             rows.append(f'Última sesión: {measurement["files"] / measurement["seconds"]:.1f} EPUB/s · {measurement["seconds"]:.1f} segundos')
