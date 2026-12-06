@@ -42,8 +42,9 @@ report = reports[0]
 (out / 'result.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 assert report['status'] == 'passed', report
 assert report['sectionRows']['books'] == volume, report
+assert report['sectionRows']['originals'] == volume, report
 assert report['memorySamples'] > 0, report
-for phase in ('seed', 'export', 'stage', 'restore', 'verify', 'repeat', 'verifyRepeat'):
+for phase in ('seed', 'export', 'stage', 'receiptIndex', 'receiptLookup', 'restore', 'verify', 'repeat', 'verifyRepeat'):
     assert isinstance(report[phase + 'Ms'], int) and report[phase + 'Ms'] >= 0, phase
 cases = []
 for xml in Path('app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'):
