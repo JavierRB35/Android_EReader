@@ -43,6 +43,7 @@ import com.javierrb35.bibliotecaia.reader.annotations.SavedMarkScrollView
 import com.javierrb35.bibliotecaia.reader.annotations.SavedAnnotationSheet
 import com.javierrb35.bibliotecaia.reader.speech.ReaderSpeech
 import com.javierrb35.bibliotecaia.ai.AiChatActivity
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
 import com.javierrb35.bibliotecaia.ai.AiKeyStore
 import com.javierrb35.bibliotecaia.study.DefinitionUi
 import com.javierrb35.bibliotecaia.study.WordMeaning
@@ -68,7 +69,6 @@ import org.readium.r2.shared.publication.services.search.search
 import org.readium.r2.shared.publication.services.isRestricted
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.getOrElse
-import java.io.File
 
 /** Offline EPUB reading using Readium; original files are never rewritten. */
 class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
@@ -87,6 +87,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     }
 
     private lateinit var bookId: String
+    // Lectura bajo demanda: copia temporal pineada y su procedencia.
+    private var tempPinnedHash: String? = null
+    private var openedFromTemp = false
     private val repository by lazy { ReadingRepository(applicationContext) }
     private val preferences by lazy { getSharedPreferences("epub_reader", MODE_PRIVATE) }
     private var publication: Publication? = null
@@ -264,10 +267,18 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 val book = AppDatabase.get(this@EpubReaderActivity).bookDao().findById(bookId)
                     ?: error("El libro ya no está en la biblioteca.")
                 readerBookTitle.text = book.title
+                // Lectura bajo demanda: protege la copia temporal mientras el
+                // lector viva y resuelve el original permanente o, en su defecto,
+                // la copia temporal verificada. La identidad del libro no cambia.
+                TempReadingCache.pin(book.contentHash)
+                tempPinnedHash = book.contentHash
                 val savedLocator = restored ?: repository.position(bookId)?.locator
                 lastQueuedLocator = savedLocator
                 val initial = parseLocator(savedLocator)
-                val opened = EpubOpener.open(applicationContext, File(book.localPath))
+                val source = TempReadingCache.resolve(applicationContext, book)
+                    ?: error("El original de este libro no está disponible en este dispositivo.")
+                openedFromTemp = source.parentFile == TempReadingCache.directory(applicationContext.cacheDir)
+                val opened = EpubOpener.open(applicationContext, source)
                 publication = opened
                 if (opened.isRestricted) error("Este EPUB está protegido y no se puede abrir.")
                 activityCapture.bind(book.contentHash)
@@ -394,6 +405,11 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                // Una copia temporal que no se puede abrir se descarta para que
+                // el próximo intento recupere un original fresco.
+                if (openedFromTemp) tempPinnedHash?.let {
+                    TempReadingCache.invalidate(applicationContext, it)
+                }
                 loading.visibility = View.VISIBLE
                 activityCapture.stateChanged()
                 loading.text = failure.message ?: "No se ha podido abrir este EPUB. El original se conserva."
@@ -1620,6 +1636,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         nativeSave?.cancel()
         super.onDestroy()
         publication?.close(); publication = null
+        // El lector ya no usa la copia temporal; la limpieza puede retirarla.
+        tempPinnedHash?.let(TempReadingCache::unpin)
+        tempPinnedHash = null
     }
     private fun parseLocator(json: String?): Locator? = json?.let { runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull() }
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()

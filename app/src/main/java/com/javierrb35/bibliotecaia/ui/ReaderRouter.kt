@@ -2,12 +2,16 @@ package com.javierrb35.bibliotecaia.ui
 
 import android.content.Context
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.javierrb35.bibliotecaia.BuildConfig
+import com.javierrb35.bibliotecaia.backup.BackupRoutine
 import com.javierrb35.bibliotecaia.backup.CentralCatalogue
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookFormat
 import com.javierrb35.bibliotecaia.reader.epub.EpubReaderActivity
@@ -20,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.WeakHashMap
 
 object ReaderRouter {
@@ -49,6 +54,7 @@ object ReaderRouter {
         activity.lifecycle.addObserver(observer)
         activity.lifecycleScope.launch {
             var navigating = false
+            var progress: AlertDialog? = null
             try {
                 val book = AppDatabase.get(activity).bookDao().findById(bookId)
                 if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
@@ -61,13 +67,50 @@ object ReaderRouter {
                     return@launch
                 }
                 if (!CentralCatalogue.local(book)) {
-                    if (activity is BookDetailActivity) {
-                        Toast.makeText(activity, "Descarga el libro en este dispositivo para leerlo.", Toast.LENGTH_LONG).show()
-                    } else {
-                        BookDetailActivity.start(activity, book.id)
-                        navigating = true
+                    // Lectura bajo demanda: una copia temporal válida abre el
+                    // lector sin red; sin copia, el original se recupera de la
+                    // biblioteca compartida y se abre automáticamente al acabar.
+                    val app = activity.applicationContext
+                    if (!TempReadingCache.valid(app.cacheDir, book.contentHash, book.sizeBytes)) {
+                        if (!SharedLibrary.configured(app) && BackupRoutine.centralUri(app) == null) {
+                            // Sin biblioteca conectada no existe ningún original remoto.
+                            if (activity is BookDetailActivity) {
+                                Toast.makeText(activity,
+                                    "Conecta la biblioteca compartida para leer este libro sin descargarlo.",
+                                    Toast.LENGTH_LONG).show()
+                            } else {
+                                BookDetailActivity.start(activity, book.id)
+                                navigating = true
+                            }
+                            return@launch
+                        }
+                        val fetchJob = coroutineContext[Job]!!
+                        val dialog = AlertDialog.Builder(activity)
+                            .setTitle("Recuperando libro")
+                            .setMessage("Conectando con la biblioteca…")
+                            .setNegativeButton("Cancelar") { _, _ -> fetchJob.cancel() }
+                            .setCancelable(false).create()
+                        progress = dialog
+                        dialog.show()
+                        try {
+                            TempReadingCache.fetch(app, AppDatabase.get(activity), BuildConfig.VERSION_NAME,
+                                book) { phase ->
+                                withContext(Dispatchers.Main) {
+                                    if (dialog.isShowing) dialog.setMessage(phase)
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            dialog.dismiss()
+                            progress = null
+                            Toast.makeText(activity,
+                                "No se pudo recuperar el libro: " +
+                                    (e.message ?: "comprueba la conexión y vuelve a intentarlo."),
+                                Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
                     }
-                    return@launch
                 }
                 when (book.format) {
                     BookFormat.EPUB -> EpubReaderActivity.start(activity, bookId, locator)
@@ -81,6 +124,7 @@ object ReaderRouter {
             catch (e: Exception) {
                 if (!navigating) Toast.makeText(activity, e.message ?: "No se pudo abrir el libro.", Toast.LENGTH_LONG).show()
             } finally {
+                progress?.dismiss()
                 if (!navigating) {
                     opening.remove(activity)
                     activity.lifecycle.removeObserver(observer)

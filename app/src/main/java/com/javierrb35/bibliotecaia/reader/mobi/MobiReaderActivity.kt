@@ -36,6 +36,7 @@ import com.javierrb35.bibliotecaia.ai.AiKeyStore
 import com.javierrb35.bibliotecaia.study.DefinitionUi
 import com.javierrb35.bibliotecaia.study.SelectionAnchors
 import com.javierrb35.bibliotecaia.ui.AnnotationEditor
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +50,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 
 /** Native, network-free text view for the supported MOBI 6 subset. */
 class MobiReaderActivity : AppCompatActivity(),
@@ -66,6 +66,9 @@ class MobiReaderActivity : AppCompatActivity(),
         private val positionMutex = Mutex()
     }
     private lateinit var bookId: String
+    // Lectura bajo demanda: copia temporal pineada y su procedencia.
+    private var tempPinnedHash: String? = null
+    private var openedFromTemp = false
     private lateinit var root: LinearLayout
     private lateinit var content: TextView
     private lateinit var scroll: SavedMarkScrollView
@@ -278,11 +281,18 @@ class MobiReaderActivity : AppCompatActivity(),
             try {
                 val book = AppDatabase.get(this@MobiReaderActivity).bookDao().findById(bookId)
                     ?: error("El libro ya no está en la biblioteca.")
+                // Lectura bajo demanda: protege la copia temporal mientras el
+                // lector viva; el original permanente tiene prioridad.
+                TempReadingCache.pin(book.contentHash)
+                tempPinnedHash = book.contentHash
+                val source = TempReadingCache.resolve(applicationContext, book)
+                    ?: error("El original de este MOBI no está disponible en este dispositivo.")
+                openedFromTemp = source.parentFile == TempReadingCache.directory(applicationContext.cacheDir)
                 val saved = savedInstanceState?.getInt("offset") ?: parseOffset(
                     intent.getStringExtra("locator") ?: repository.position(bookId)?.locator)
                 text = withContext(Dispatchers.Default) {
                     // Html's parser creates no browser and cannot execute scripts or fetch images.
-                    Html.fromHtml(MobiDocument.readHtml(File(book.localPath)), Html.FROM_HTML_MODE_LEGACY)
+                    Html.fromHtml(MobiDocument.readHtml(source), Html.FROM_HTML_MODE_LEGACY)
                         .toString().trim()
                 }
                 if (text.isBlank()) error("No se encontró texto legible en este MOBI.")
@@ -302,6 +312,11 @@ class MobiReaderActivity : AppCompatActivity(),
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
+                // Una copia temporal ilegible se descarta para recuperar un
+                // original fresco en el próximo intento.
+                if (openedFromTemp) tempPinnedHash?.let {
+                    TempReadingCache.invalidate(applicationContext, it)
+                }
                 status.text = error.message ?: "No se pudo abrir el MOBI."
             }
         }
@@ -453,6 +468,9 @@ class MobiReaderActivity : AppCompatActivity(),
         speech.shutdown()
         pendingPosition?.cancel()
         super.onDestroy()
+        // El lector ya no usa la copia temporal; la limpieza puede retirarla.
+        tempPinnedHash?.let(TempReadingCache::unpin)
+        tempPinnedHash = null
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("offset", visibleOffset()); super.onSaveInstanceState(outState)

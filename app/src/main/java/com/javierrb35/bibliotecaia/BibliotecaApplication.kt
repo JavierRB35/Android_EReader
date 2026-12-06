@@ -2,6 +2,7 @@ package com.javierrb35.bibliotecaia
 
 import android.app.Application
 import android.os.Build
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
 import com.javierrb35.bibliotecaia.updates.UpdateRuntime
 import java.io.File
 
@@ -15,7 +16,13 @@ import java.io.File
 class BibliotecaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        if (isMainProcess() && !BuildConfig.QA_BUILD) UpdateRuntime.initialize(this)
+        if (isMainProcess()) {
+            if (!BuildConfig.QA_BUILD) UpdateRuntime.initialize(this)
+            // Lectura bajo demanda: los partials de recuperaciones interrumpidas
+            // por un cierre inesperado se retiran en el arranque. La caché sólo
+            // contiene bytes desechables; ningún dato de lectura vive en ella.
+            Thread { TempReadingCache.sweep(cacheDir) }.start()
+        }
     }
 
     private fun isMainProcess(): Boolean {
