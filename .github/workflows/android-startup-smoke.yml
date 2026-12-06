@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feature/windows-bulk-160k-20261206
   push:
     branches:
       - main
