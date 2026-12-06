@@ -2,7 +2,7 @@ name: Scriptura-style annotation interaction on Android
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/windows-bulk-160k-20261206]
     paths:
       - 'app/src/main/java/com/javierrb35/bibliotecaia/reader/**'
       - 'app/src/main/java/com/javierrb35/bibliotecaia/study/**'
