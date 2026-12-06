@@ -75,6 +75,88 @@ class SharedPagedCatalogueDeviceTest {
         finally { a.close(); b.close(); root.deleteRecursively() }
     }
 
+    @Test fun perWriterHeadsAreImmutableAndRejectAmbiguousOrCorruptLatest() = fixture { a, b, root, store ->
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        val first = book(1)
+        val second = book(2)
+        assertTrue(SharedPagedHeads.read(store).isEmpty())
+        a.backupDao().insertBooksIgnore(listOf(first))
+        b.backupDao().insertBooksIgnore(listOf(second))
+        val headA = CatalogueExporter(a).prepareWithReceipts(root, ordered(listOf(receipt(first)))).use {
+            val head = SharedPagedHeads.publish(store, ownerA, it, root)
+            val writes = store.created.toList()
+            assertEquals(head, SharedPagedHeads.publish(store, ownerA, it, root))
+            assertEquals(writes, store.created)
+            head
+        }
+        val headB = CatalogueExporter(b).prepareWithReceipts(root, ordered(listOf(receipt(second)))).use {
+            SharedPagedHeads.publish(store, ownerB, it, root)
+        }
+        assertEquals(listOf(headA, headB), SharedPagedHeads.read(store))
+        assertEquals(1L, headA.sequence)
+        assertEquals(1L, headB.sequence)
+        val old = store.dir.listFiles()!!.associate { it.name to it.readBytes() }
+        SharedPagedCatalogue.restore(store, headB.manifest, a, "test", root)
+        val combined = CatalogueExporter(a).prepareWithReceipts(root, ordered(listOf(receipt(first), receipt(second)))).use {
+            SharedPagedHeads.publish(store, ownerA, it, root)
+        }
+        assertEquals(2L, combined.sequence)
+        assertEquals(listOf(combined, headB), SharedPagedHeads.read(store))
+        old.forEach { (name, bytes) -> assertArrayEquals(bytes, File(store.dir, name).readBytes()) }
+        assertTrue(SharedPagedCatalogue.restore(store, combined.manifest, b, "test", root).booksRestored == 1L)
+        assertEquals(2, b.backupDao().booksAll().size)
+        val newest = store.dir.listFiles()!!.single { it.name.startsWith("bia-catalog-head-v1-$ownerA-2-") }
+        val original = newest.readBytes()
+        // Duplicate provider entries are ambiguous even with the same digest.
+        store.duplicate = newest.name
+        try {
+            SharedPagedHeads.read(store)
+            fail("Ambiguous writer sequence must fail closed")
+        } catch (_: IllegalArgumentException) { }
+        store.duplicate = null
+        newest.writeBytes(original.copyOf().apply { this[lastIndex] = 0 })
+        try {
+            SharedPagedHeads.read(store)
+            fail("Corrupt latest announcement must not fall back")
+        } catch (_: IllegalArgumentException) { }
+        newest.writeBytes(original)
+        val manifest = File(store.dir, combined.manifest)
+        val manifestBytes = manifest.readBytes()
+        assertTrue(manifest.delete())
+        try {
+            SharedPagedHeads.read(store)
+            fail("Missing announced manifest must not fall back")
+        } catch (_: IllegalArgumentException) { }
+        manifest.writeBytes(manifestBytes)
+        val future = File(store.dir, "bia-catalog-head-v99-unknown.json").apply { writeText("{}") }
+        try {
+            SharedPagedHeads.read(store)
+            fail("Unknown announcement version must fail closed")
+        } catch (_: IllegalArgumentException) { }
+        assertTrue(future.delete())
+        assertEquals(listOf(combined, headB), SharedPagedHeads.read(store))
+        assertTrue(root.listFiles()!!.isEmpty())
+    }
+
+    @Test fun interruptedPagedPublishNeverAnnouncesIncompleteGeneration() = fixture { a, _, root, store ->
+        val first = book(1)
+        val owner = "a".repeat(32)
+        a.backupDao().insertBooksIgnore(listOf(first))
+        CatalogueExporter(a).prepareWithReceipts(root, ordered(listOf(receipt(first)))).use { prepared ->
+            store.failPage = true
+            try {
+                SharedPagedHeads.publish(store, owner, prepared, root)
+                fail("An incomplete page publication must not be announced")
+            } catch (_: IOException) { }
+            assertTrue(SharedPagedHeads.read(store).isEmpty())
+            assertTrue(store.created.none { SharedPagedHeads.isName(it) })
+            store.failPage = false
+            val accepted = SharedPagedHeads.publish(store, owner, prepared, root)
+            assertEquals(listOf(accepted), SharedPagedHeads.read(store))
+        }
+    }
+
     @Test fun remoteRoundTripReceiptsAndNotesManifestLastAndIdempotent() = fixture { a, b, root, store ->
         val books = (0 until 300).map(::book)
         a.backupDao().insertBooksIgnore(books)
