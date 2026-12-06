@@ -616,11 +616,14 @@ object SharedLibrary {
      * Merge every visible legacy/paged writer into disposable Room, preserving
      * independent history and receipt aliases. Only publish after validating
      * all inputs. Live Room and all existing remote originals remain untouched.
-     * This intentionally does not import pending Windows packages yet.
+     * An explicit bounded Windows handoff may add only verified new identities.
+     * The caller retains the immutable request; this does not retire it or
+     * claim that a real device has consumed the new generation.
      */
     internal suspend fun reconcilePagedCandidate(context: Context, store: SharedStore,
                                                   owner: String, privateParent: File,
-                                                  onProgress: (String) -> Unit = {}): SharedPagedHeads.Head =
+                                                  onProgress: (String) -> Unit = {},
+                                                  pcHandoff: CompleteBackupArchive.Contents? = null): SharedPagedHeads.Head =
         withContext(Dispatchers.IO) {
             require(store.namedOriginals && privateParent.isDirectory)
             require(owner.matches(Regex("[a-f0-9]{32}")))
@@ -671,6 +674,56 @@ object SharedLibrary {
                                 }
                             }
                             onProgress("Generación de catálogo reconciliada.")
+                        }
+                        if (pcHandoff != null) {
+                            SharedPcImports.validate(pcHandoff)
+                            val incoming = BackupCodec.fromJson(pcHandoff.json)
+                            val hashes = incoming.books.map { it.contentHash }
+                            val deleted = db.backupDao().deletedBooksByHashes(hashes)
+                                .associate { it.contentHash to Long.MAX_VALUE }
+                            val existing = db.backupDao().booksByHashes(hashes)
+                                .associate { it.contentHash to Long.MAX_VALUE }
+                            // The Windows package is never an edit or resurrection.
+                            val fresh = manager.withoutDeletedBooks(incoming, deleted + existing)
+                            val tags = fresh.bookTags.map { it.tagId }.toSet()
+                            val additions = fresh.copy(tags = fresh.tags.filter { it.id in tags })
+                            // Windows writes a verified native filename before its
+                            // handoff. Require that exact visible document and verify
+                            // its bytes; never scan 160k unrelated remote originals.
+                            val newReceipts = additions.books.map { book ->
+                                coroutineContext.ensureActive()
+                                val matches = inv.items[book.fileName].orEmpty().filter {
+                                    !it.directory && (it.size < 0 || it.size == book.sizeBytes)
+                                }
+                                val item = requireNotNull(matches.singleOrNull()) {
+                                    "Original Windows no visible o ambiguo: " + book.title.take(80)
+                                }
+                                require(store.verify(item, book.contentHash, book.sizeBytes)) {
+                                    "Original Windows no íntegro: " + book.title.take(80)
+                                }
+                                Receipt(book.contentHash, item.name, book.sizeBytes)
+                            }
+                            claims.mergeBatch(newReceipts)
+                            if (additions.books.isNotEmpty())
+                                manager.restoreJson(BackupCodec.toJson(additions, BuildConfig.VERSION_NAME, 0), synchronize = true)
+                            // Existing thumbnails always win; only new identities
+                            // may acquire a thumbnail from this handoff. Fail closed
+                            // on unavailable publication instead of claiming success.
+                            val newHashes = additions.books.map { it.contentHash }.toSet()
+                            for ((hash, file) in pcHandoff.coverFiles) {
+                                if (hash !in newHashes) continue
+                                coroutineContext.ensureActive()
+                                if (SharedCoverArt.read(store, store.list(), hash) != null) continue
+                                require(file.length() in 1L..SharedCoverArt.MAX_BYTES.toLong())
+                                val bytes = requireNotNull(BookCoverLoader.jpegFromBytes(file.readBytes())) {
+                                    "Carátula Windows no válida."
+                                }
+                                SharedCoverArt.publish(store, hash, bytes)
+                                require(SharedCoverArt.read(store, store.list(), hash) != null) {
+                                    "Carátula Windows aún no verificada."
+                                }
+                            }
+                            onProgress("Envío Windows verificado; nuevas identidades: " + additions.books.size)
                         }
                         CatalogueReceiptIndex.create(scratch).use { active ->
                             val output = ArrayList<Receipt>(CataloguePages.MAX_ROWS)
