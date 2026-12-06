@@ -332,16 +332,33 @@ def main():
         import tempfile
         import time
         import unittest
+        from unittest.mock import patch
+        import csv
+        from bulk_index import FIELDS
         import test_bulk_importer
         evidence = Path(os.environ.get('BIBLIOTECA_TEST_OUTPUT', os.environ.get('TEMP', '.')))
         evidence.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
+            sources = []
             for index in range(3):
-                test_bulk_importer.illustrated(base / 'source' / f'book-{index}.epub', index)
+                sources.append(test_bulk_importer.illustrated(base / 'source' / 'Autor' / f'book-{index}.epub', index))
+            index_path = base / 'indice.csv'
+            with index_path.open('w', encoding='utf-8', newline='') as stream:
+                writer = csv.DictWriter(stream, fieldnames=FIELDS)
+                writer.writeheader()
+                for index, source in enumerate(sources):
+                    writer.writerow(dict(libid=str(index), title=f'Índice {index}', authors='Autor',
+                        description='Argumento de prueba', labels='Novela & Historia', published='1923',
+                        pagecount='120', filename=source.relative_to(base / 'source').as_posix(),
+                        sha256sum=hashlib.sha256(source.read_bytes()).hexdigest(), size=source.stat().st_size,
+                        serie='', serieseq=''))
             window = App()
             window.journal.set(str(base / 'journal.sqlite'))
             window.add([str(base / 'source')])
+            with patch.object(filedialog, 'askopenfilename', return_value=str(index_path)):
+                window.pick_index()
+            assert window.index_file.get() == str(index_path)
             window.start('analyse')
             deadline = time.monotonic() + 30
             while window.busy and time.monotonic() < deadline:
@@ -350,6 +367,9 @@ def main():
             assert not window.busy, 'GUI worker did not finish'
             with Journal(base / 'journal.sqlite') as journal:
                 assert journal.summary()['states']['analysed'] == 3
+                assert journal.summary()['index']['matched_books'] == 3
+                assert journal.summary()['index']['matched_descriptions'] == 3
+                assert 'Argumentos recuperados del índice: 3' in window.summary_text.get('1.0', 'end')
             window.update()
             left, top, right, bottom = work_area(window)
             for button in [*window.controls, window.status_label]:
