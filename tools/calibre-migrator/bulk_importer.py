@@ -164,10 +164,11 @@ class Journal:
         Resume with the exact same bytes or start a new journal; never mix
         metadata generations or rewrite completed packages behind the scenes.
         """
+        self.source_index = None
         previous = self.setting('source_index')
         selected = str(Path(path).resolve(strict=True)) if path else ''
         analysed = self.db.execute('SELECT 1 FROM files WHERE metadata IS NOT NULL LIMIT 1').fetchone()
-        if previous is not None and previous['path'] != selected:
+        if analysed and previous is not None and previous['path'] != selected:
             raise ValueError('Usa otro diario para cambiar el índice de origen')
         if previous is None and selected and analysed:
             raise ValueError('Usa un diario nuevo para asociar un índice a EPUB ya analizados')
@@ -181,7 +182,7 @@ class Journal:
             raise ValueError('El índice de origen debe estar fuera de la biblioteca de destino')
         index = Index(self.db, self.setting('sources') or [])
         config = index.load(selected, cancelled, progress)
-        if previous is not None and previous['sha256'] != config['sha256']:
+        if analysed and previous is not None and previous.get('sha256') != config['sha256']:
             raise ValueError('El índice cambió desde el análisis; conserva el diario y crea otro')
         self.setting('source_index', config)
         self.source_index = index
