@@ -21,6 +21,7 @@ internal interface SharedStore : java.io.Closeable {
     val namedOriginals: Boolean get() = false
     fun commit() {}
     fun retireManagedState(item: SharedDocumentStore.Item, owner: String): Boolean = false
+    fun catalogueDocuments(): List<SharedDocumentStore.Item> = list().filter { SharedPagedCatalogue.isDocumentName(it.name) }
     fun catalogRecoveries(): List<SharedDocumentStore.Item> = emptyList()
     fun retireCatalogRecovery(item: SharedDocumentStore.Item): Boolean = false
     fun pcImports(): List<SharedDocumentStore.Item> = emptyList()
@@ -111,6 +112,11 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
         }.orEmpty() else emptyList()
         return files + metadata
     }
+    override fun catalogueDocuments(): List<Item> {
+        if (!namedOriginals) return emptyList()
+        val parent = technicalFolder(false) ?: return emptyList()
+        return childrenOf(parent).filter { !it.directory && SharedPagedCatalogue.isDocumentName(it.name) }
+    }
     override fun catalogRecoveries(): List<Item> {
         if (!namedOriginals) return emptyList()
         val parent = technicalFolder(false) ?: return emptyList()
@@ -156,7 +162,7 @@ internal class SharedDocumentStore(context: Context, private val tree: Uri,
     override fun open(item: Item): InputStream = resolver.openInputStream(item.uri)
         ?: throw IOException("No se puede leer " + item.name)
     override fun create(name: String, mime: String, source: InputStream, hash: String, size: Long): Item {
-        val parent = if (namedOriginals && ((name.startsWith("bia-state-") && name.endsWith(".json")) || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name)))
+        val parent = if (namedOriginals && ((name.startsWith("bia-state-") && name.endsWith(".json")) || SharedCoverArt.isName(name) || com.javierrb35.bibliotecaia.backup.ReadingHistoryBlocks.isName(name) || SharedPagedCatalogue.isDocumentName(name)))
             requireNotNull(technicalFolder(true)) else root
         val before = childrenOf(parent)
         require(before.none { it.name.equals(name, ignoreCase = true) }) {

@@ -3,6 +3,7 @@ package com.javierrb35.bibliotecaia.backup
 import androidx.room.withTransaction
 import com.javierrb35.bibliotecaia.backup.CataloguePages.Section
 import com.javierrb35.bibliotecaia.data.AppDatabase
+import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
@@ -39,6 +40,13 @@ internal class CatalogueExporter(private val db: AppDatabase) {
     }
 
     suspend fun prepare(privateParent: File, onProgress: (Progress) -> Unit = {}): PreparedMetadata =
+        prepareWithReceipts(privateParent, emptySequence(), onProgress)
+
+    /** Receipts must be ordered by CatalogueReceiptCodec.key, without duplicate
+     * keys. Only identities and sizes present in this same Room generation may
+     * be advertised. This does not verify the actual remote original bytes. */
+    suspend fun prepareWithReceipts(privateParent: File, receipts: Sequence<SharedLibrary.Receipt>,
+                                    onProgress: (Progress) -> Unit = {}): PreparedMetadata =
         withContext(Dispatchers.IO) {
             val directory = Files.createTempDirectory(privateParent.toPath(), "bia-metadata-").toFile()
             val refs = ArrayList<CataloguePages.Reference>()
@@ -106,6 +114,18 @@ internal class CatalogueExporter(private val db: AppDatabase) {
                     export(Section.SYNOPSES, { k, first -> dao.catalogueSynopses(k[0], first, queryRows) }, BackupCodec::synopsisJson)
                     export(Section.CLASSIFICATIONS, { k, first -> dao.catalogueClassifications(k[0], first, queryRows) }, BackupCodec::classificationJson)
                     export(Section.ANALYTICS_EDITS, { k, first -> dao.catalogueAnalytics(k[0], first, queryRows) }, BackupCodec::analyticsEditJson)
+                    val receiptEncoder = CataloguePages.Encoder(Section.ORIGINALS)
+                    for (batch in receipts.chunked(queryRows)) {
+                        currentCoroutineContext().ensureActive()
+                        val books = dao.booksByHashes(batch.map { it.hash }.distinct()).associateBy { it.contentHash }
+                        for (receipt in batch) {
+                            require(books[receipt.hash]?.sizeBytes == receipt.bytes) {
+                                "Recibo sin identidad y tamaño de libro coincidentes."
+                            }
+                            receiptEncoder.add(CatalogueReceiptCodec.row(receipt))?.let { save(it) }
+                        }
+                    }
+                    receiptEncoder.finish()?.let { save(it) }
                 }
                 // Validate ordering/count/manifest-size constraints now, but do
                 // not publish this metadata-only manifest as a complete library.

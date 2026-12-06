@@ -17,8 +17,21 @@ internal class CatalogueRestorer(private val db: AppDatabase, private val appVer
 
     suspend fun restoreMetadata(staged: CataloguePages.Staged, privateParent: File,
                                 synchronize: Boolean = true,
-                                onPage: (Section, Int) -> Unit = { _, _ -> }): Result = withContext(Dispatchers.IO) {
-        CatalogueIdentityIndex.create(staged, privateParent).use { identities ->
+                                onPage: (Section, Int) -> Unit = { _, _ -> }): Result =
+        restore(staged, privateParent, synchronize, false, onPage)
+
+    /** Explicit paged-catalogue receiver. Receipts are validated against the
+     * source generation before touching Room; they are not local downloads and
+     * do not authorize retirement of originals or legacy state. */
+    suspend fun restoreCatalogue(staged: CataloguePages.Staged, privateParent: File,
+                                 synchronize: Boolean = true,
+                                 onPage: (Section, Int) -> Unit = { _, _ -> }): Result =
+        restore(staged, privateParent, synchronize, true, onPage)
+
+    private suspend fun restore(staged: CataloguePages.Staged, privateParent: File,
+                                synchronize: Boolean, allowReceipts: Boolean,
+                                onPage: (Section, Int) -> Unit): Result = withContext(Dispatchers.IO) {
+        CatalogueIdentityIndex.create(staged, privateParent, allowReceipts).use { identities ->
             val manager = BackupManager(db, appVersion, filesDir)
             var pages = 0
             var books = 0L
