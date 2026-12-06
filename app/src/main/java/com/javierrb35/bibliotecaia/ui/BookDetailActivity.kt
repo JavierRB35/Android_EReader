@@ -27,6 +27,7 @@ import com.javierrb35.bibliotecaia.data.BookEntity
 import com.javierrb35.bibliotecaia.data.BookSynopsisEntity
 import com.javierrb35.bibliotecaia.data.ReadingStatus
 import com.javierrb35.bibliotecaia.backup.BackupRoutine
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
 import com.javierrb35.bibliotecaia.BuildConfig
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -679,7 +680,12 @@ class BookDetailActivity : AppCompatActivity() {
             if (b.format.name != "PDF" && !fileAvailable && !inCentral) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btnRemoveLocalCopy).visibility =
             if (fileAvailable) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.btnReadBook).isEnabled = fileAvailable && b.format.name != "PDF"
+        // Lectura bajo demanda: «Leer» abre también un original remoto
+        // recuperándolo en la copia temporal; «Descargar» sigue siendo la vía
+        // para conservarlo permanentemente y leerlo sin conexión.
+        findViewById<View>(R.id.btnReadBook).isEnabled =
+            b.format.name != "PDF" && (fileAvailable || inCentral || centralUnknown ||
+                TempReadingCache.valid(cacheDir, b.contentHash, b.sizeBytes))
         findViewById<View>(R.id.btnAi).isEnabled = b.format.name != "PDF"
         findViewById<TextView>(R.id.btnFavorite).apply {
             setText(if (b.favorite) R.string.detail_favorite_selected else R.string.detail_favorite_short)

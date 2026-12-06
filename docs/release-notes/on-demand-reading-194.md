@@ -1,0 +1,2 @@
+- Abre libros EPUB y MOBI de la biblioteca completa mediante «Leer», sin descargarlos permanentemente. La recuperación muestra el progreso y permite cancelarla.
+- Reutiliza una copia temporal disponible para volver a leer sin conexión y conserva tus posiciones, notas y marcadores. «Descargar» sigue guardando una copia permanente para leer offline.

@@ -1113,6 +1113,49 @@ object SharedLibrary {
         require(result.completed == 1) { result.failures.firstOrNull() ?: "No se ha confirmado la descarga." }
     }
 
+    /**
+     * Recuperación bajo demanda para lectura: mismo inventario reciente y misma
+     * fusión de metadatos (posiciones, notas, categorías…) que la descarga, y
+     * mismo original verificado SHA-256, pero materializado en la caché temporal
+     * sin vincular ninguna ruta permanente ni tocar Room. La identidad del
+     * libro no cambia; sólo cambia dónde residen físicamente sus bytes.
+     */
+    internal suspend fun fetchTemp(context: Context, db: AppDatabase, book: BookEntity,
+                                   onPhase: suspend (String) -> Unit = {}) =
+        withContext(Dispatchers.IO) {
+            val waitingAt = android.os.SystemClock.elapsedRealtime()
+            onPhase("Esperando el acceso a la biblioteca…")
+            mutex.withLock {
+                android.util.Log.d("BiaDownload", "temp_lock_ms=" +
+                    (android.os.SystemClock.elapsedRealtime() - waitingAt))
+                store(context).use { source ->
+                    fetchTempStore(source, context, db, book, onPhase)
+                }
+            }
+        }
+
+    /** Producción pura sobre un almacén inyectado: sin bloqueos ni preferencias. */
+    internal suspend fun fetchTempStore(store: SharedStore, context: Context, db: AppDatabase,
+                                        book: BookEntity, onPhase: suspend (String) -> Unit = {}) {
+        val selectedHash = book.contentHash
+            .takeIf { store.namedOriginals && db.bookDao().findByHash(it) != null }
+        onPhase("Localizando el original en la biblioteca…")
+        val inv = runInterruptible { inventory(store, selectedHash) }
+        onPhase("Actualizando los datos de lectura…")
+        val manager = BackupManager(db, BuildConfig.VERSION_NAME, context.filesDir)
+        for (json in inv.states) {
+            try { manager.restoreJson(json, synchronize = true) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Isolate invalid peer metadata. */ }
+        }
+        onPhase("Recuperando y verificando el original…")
+        runInterruptible {
+            TempReadingCache.publish(context.cacheDir, book.contentHash, book.sizeBytes) { part ->
+                verifiedCopy(store, inv, book, part)
+            }
+        }
+    }
+
     internal suspend fun downloadBatch(context: Context, db: AppDatabase, hashes: List<String>,
                                       expectedUri: Uri? = null,
                                       onPhase: suspend (String) -> Unit = {},
@@ -1178,28 +1221,42 @@ object SharedLibrary {
                 require(book.format != BookFormat.PDF) { "PDF histórico; no se descarga desde el lector." }
                 if (!CentralCatalogue.local(book) ||
                     OriginalLinker(filesDir).sha256Hex(File(book.localPath)) != hash) {
-                    val file = File.createTempFile("shared-download-", ".tmp", cacheDir)
-                    try {
-                        onPhase("Descargando y verificando el original…")
-                        val copyAt = android.os.SystemClock.elapsedRealtime()
-                        runInterruptible { verifiedCopy(store, inv, book, file) }
-                        android.util.Log.d("BiaDownload", "verified_copy_ms=" +
-                            (android.os.SystemClock.elapsedRealtime() - copyAt))
-                        coroutineContext.ensureActive()
-                        onPhase("Guardando el libro en el dispositivo…")
-                        val commitAt = android.os.SystemClock.elapsedRealtime()
-                        // This local copy/Room update is an atomic, verified per-book operation.
-                        // Finish its short commit if cancellation arrives after the remote read.
+                    val cached = TempReadingCache.cached(cacheDir, book)
+                    if (cached != null) {
+                        // Reutiliza la copia temporal ya verificada: sin transferencia.
+                        onPhase("Aprovechando la copia temporal verificada…")
                         withContext(kotlinx.coroutines.NonCancellable) {
                             val current = db.bookDao().findByHash(hash)
                                 ?: error("El libro ya no pertenece a la biblioteca.")
-                            val linked = OriginalLinker(filesDir).link(file, listOf(current))
+                            val linked = OriginalLinker(filesDir).link(cached, listOf(current))
                                 ?: error("No se puede colocar el original en el dispositivo.")
                             check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) { "El libro ya no pertenece a la biblioteca." }
                         }
-                        android.util.Log.d("BiaDownload", "local_commit_ms=" +
-                            (android.os.SystemClock.elapsedRealtime() - commitAt))
-                    } finally { file.delete() }
+                        TempReadingCache.retire(cacheDir, setOf(hash))
+                    } else {
+                        val file = File.createTempFile("shared-download-", ".tmp", cacheDir)
+                        try {
+                            onPhase("Descargando y verificando el original…")
+                            val copyAt = android.os.SystemClock.elapsedRealtime()
+                            runInterruptible { verifiedCopy(store, inv, book, file) }
+                            android.util.Log.d("BiaDownload", "verified_copy_ms=" +
+                                (android.os.SystemClock.elapsedRealtime() - copyAt))
+                            coroutineContext.ensureActive()
+                            onPhase("Guardando el libro en el dispositivo…")
+                            val commitAt = android.os.SystemClock.elapsedRealtime()
+                            // This local copy/Room update is an atomic, verified per-book operation.
+                            // Finish its short commit if cancellation arrives after the remote read.
+                            withContext(kotlinx.coroutines.NonCancellable) {
+                                val current = db.bookDao().findByHash(hash)
+                                    ?: error("El libro ya no pertenece a la biblioteca.")
+                                val linked = OriginalLinker(filesDir).link(file, listOf(current))
+                                    ?: error("No se puede colocar el original en el dispositivo.")
+                                check(db.bookDao().setLocalPath(linked.id, linked.contentHash, linked.localPath) == 1) { "El libro ya no pertenece a la biblioteca." }
+                            }
+                            android.util.Log.d("BiaDownload", "local_commit_ms=" +
+                                (android.os.SystemClock.elapsedRealtime() - commitAt))
+                        } finally { file.delete() }
+                    }
                 }
                 completed++
             } catch (e: CancellationException) { throw e }
