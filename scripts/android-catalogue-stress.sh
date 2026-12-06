@@ -41,6 +41,7 @@ assert len(reports) == 1, f'Expected one complete final report; found {len(repor
 report = reports[0]
 (out / 'result.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 assert report['status'] == 'passed', report
+assert report['manifestVersion'] == 4, report
 assert report['sectionRows']['books'] == volume, report
 assert report['sectionRows']['originals'] == volume, report
 assert report['memorySamples'] > 0, report

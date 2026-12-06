@@ -105,7 +105,9 @@ class CatalogueStressDeviceTest {
                     phase("seed") { seed(source, count, sourceReceipts) }
                     assertEquals(count.toLong(), sourceReceipts.count())
                     phase("export") { CatalogueExporter(source).prepareWithReceipts(root, sourceReceipts.ordered()) }.use { prepared ->
-                        val manifest = CataloguePages.encodeManifest(prepared.references)
+                        val manifest = CataloguePages.encodeCompactManifest(prepared.references)
+                        assertEquals(4, CataloguePages.decodeManifest(manifest, CataloguePages.hash(manifest)).version)
+                        result.put("manifestVersion", 4)
                         result.put("pages", prepared.references.size).put("manifestBytes", manifest.size)
                             .put("pageBytes", prepared.references.sumOf { it.bytes.toLong() })
                             .put("rows", prepared.references.sumOf { it.count.toLong() })

@@ -146,6 +146,36 @@ class SharedPagedCatalogueDeviceTest {
         }
     }
 
+    @Test fun compactPublisherReadsHistoricalV3AndRejectsMisnamedGeneration() = fixture { a, b, root, store ->
+        val books = (0 until 8).map(::book)
+        a.backupDao().insertBooksIgnore(books)
+        CatalogueExporter(a).prepareWithReceipts(root, ordered(books.map(::receipt))).use { prepared ->
+            val name = SharedPagedCatalogue.publish(store, prepared, root)
+            assertTrue(name.startsWith("bia-catalog-manifest-v4-"))
+            val v3 = CataloguePages.encodeManifest(prepared.references)
+            val digest = CataloguePages.hash(v3)
+            val legacyName = "bia-catalog-manifest-v3-$digest.json"
+            File(store.dir, legacyName).writeBytes(v3)
+            val selected = books.last()
+            assertEquals(listOf(receipt(selected)), SharedPagedCatalogue.receiptClaims(
+                store, legacyName, selected.contentHash, selected.sizeBytes))
+            assertEquals(8L, SharedPagedCatalogue.restore(store, legacyName, b, "test", root).booksRestored)
+            assertEquals(0L, SharedPagedCatalogue.restore(store, name, b, "test", root).booksRestored)
+            val wrongName = "bia-catalog-manifest-v4-$digest.json"
+            File(store.dir, wrongName).writeBytes(v3)
+            try {
+                SharedPagedCatalogue.stage(store, wrongName, root).close()
+                fail("Manifest version and filename must agree")
+            } catch (_: IllegalArgumentException) { }
+            try {
+                SharedPagedCatalogue.receiptClaims(store, wrongName, selected.contentHash, selected.sizeBytes)
+                fail("Selective lookup must reject mislabeled manifest")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals(8, b.backupDao().booksAll().size)
+        }
+        assertEquals(0, root.listFiles()!!.size)
+    }
+
     @Test fun receiptIndexKeepsAliasesAndRejectsDuplicateBatchAtomically() = fixture { _, _, root, _ ->
         val original = book(1)
         val aliases = (0 until 130).map { receipt(original).copy(name = "Alias-$it.epub") }

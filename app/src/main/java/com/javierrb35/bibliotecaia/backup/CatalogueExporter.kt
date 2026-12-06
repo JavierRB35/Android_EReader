@@ -129,7 +129,7 @@ internal class CatalogueExporter(private val db: AppDatabase) {
                 }
                 // Validate ordering/count/manifest-size constraints now, but do
                 // not publish this metadata-only manifest as a complete library.
-                CataloguePages.encodeManifest(refs)
+                CataloguePages.encodeCompactManifest(refs)
                 PreparedMetadata(directory, refs.toList())
             } catch (failure: Throwable) {
                 refs.forEach { File(directory, it.name).delete() }
