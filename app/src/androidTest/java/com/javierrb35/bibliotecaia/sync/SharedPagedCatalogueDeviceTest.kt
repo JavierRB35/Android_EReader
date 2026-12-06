@@ -84,22 +84,30 @@ class SharedPagedCatalogueDeviceTest {
         a.backupDao().insertBooksIgnore(listOf(first))
         b.backupDao().insertBooksIgnore(listOf(second))
         val headA = CatalogueExporter(a).prepareWithReceipts(root, ordered(listOf(receipt(first)))).use {
-            val head = SharedPagedHeads.publish(store, ownerA, it, root)
+            val head = SharedPagedHeads.publish(store, ownerA, it, root, emptyList())
             val writes = store.created.toList()
-            assertEquals(head, SharedPagedHeads.publish(store, ownerA, it, root))
+            assertEquals(head, SharedPagedHeads.publish(store, ownerA, it, root, listOf(head)))
             assertEquals(writes, store.created)
             head
         }
         val headB = CatalogueExporter(b).prepareWithReceipts(root, ordered(listOf(receipt(second)))).use {
-            SharedPagedHeads.publish(store, ownerB, it, root)
+            SharedPagedHeads.publish(store, ownerB, it, root, listOf(headA))
         }
         assertEquals(listOf(headA, headB), SharedPagedHeads.read(store))
         assertEquals(1L, headA.sequence)
         assertEquals(1L, headB.sequence)
+        val priorWrites = store.created.toList()
+        CatalogueExporter(a).prepareWithReceipts(root, ordered(listOf(receipt(first)))).use {
+            try {
+                SharedPagedHeads.publish(store, ownerA, it, root, listOf(headA))
+                fail("A changed peer baseline must block stale publication")
+            } catch (_: IllegalArgumentException) { }
+        }
+        assertEquals(priorWrites, store.created)
         val old = store.dir.listFiles()!!.associate { it.name to it.readBytes() }
         SharedPagedCatalogue.restore(store, headB.manifest, a, "test", root)
         val combined = CatalogueExporter(a).prepareWithReceipts(root, ordered(listOf(receipt(first), receipt(second)))).use {
-            SharedPagedHeads.publish(store, ownerA, it, root)
+            SharedPagedHeads.publish(store, ownerA, it, root, listOf(headA, headB))
         }
         assertEquals(2L, combined.sequence)
         assertEquals(listOf(combined, headB), SharedPagedHeads.read(store))
@@ -146,13 +154,13 @@ class SharedPagedCatalogueDeviceTest {
         CatalogueExporter(a).prepareWithReceipts(root, ordered(listOf(receipt(first)))).use { prepared ->
             store.failPage = true
             try {
-                SharedPagedHeads.publish(store, owner, prepared, root)
+                SharedPagedHeads.publish(store, owner, prepared, root, emptyList())
                 fail("An incomplete page publication must not be announced")
             } catch (_: IOException) { }
             assertTrue(SharedPagedHeads.read(store).isEmpty())
             assertTrue(store.created.none { SharedPagedHeads.isName(it) })
             store.failPage = false
-            val accepted = SharedPagedHeads.publish(store, owner, prepared, root)
+            val accepted = SharedPagedHeads.publish(store, owner, prepared, root, emptyList())
             assertEquals(listOf(accepted), SharedPagedHeads.read(store))
         }
     }
