@@ -56,6 +56,85 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun pagedWindowsHandoffAddsVerifiedBookWithoutReplacingExistingData() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val assets = instrumentation.context.assets
+        val root = File(context.cacheDir, "paged-windows-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val tech = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val unpack = File(root, "unpack").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val existing = File(cloud, "Anterior.epub").apply { writeText("Original anterior") }
+            val old = BookEntity("old", "Título anterior", "Autor anterior", BookFormat.EPUB,
+                existing.name, "", SharedDocumentStore.hash(existing.readBytes()), existing.length(), 1L)
+            a.bookDao().insert(old)
+            a.synopsisDao().save(BookSynopsisEntity(old.id, "Argumento anterior", "user", 50L, true))
+            a.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:4", .4f, 20L))
+            val note = AnnotationEntity("old-note", old.id, "chapter:4", "Cita", "Nota anterior", "NOTE", 1, 1L, 10L)
+            a.backupDao().insertAnnotationsIgnore(listOf(note))
+            val bitmap = android.graphics.Bitmap.createBitmap(20, 30, android.graphics.Bitmap.Config.ARGB_8888)
+            val cover = try { requireNotNull(com.javierrb35.bibliotecaia.ui.BookCoverLoader.jpeg(bitmap)) }
+                finally { bitmap.recycle() }
+            assertTrue(SharedCoverArt.publish(store, old.contentHash, cover))
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            val fixture = "pc-import-fixture/"
+            val name = assets.open(fixture + "name.txt").bufferedReader().use { it.readText().trim() }
+            val payload = assets.open(fixture + "handoff.zip").use { it.readBytes() }
+            val bytes = assets.open(fixture + "original.epub").use { it.readBytes() }
+            val handoff = File(tech, name).apply { writeBytes(payload) }
+            val content = SharedPcImports.read(store, SharedDocumentStore.Item(name, Uri.fromFile(handoff), handoff.length()), unpack)
+            val incoming = com.javierrb35.bibliotecaia.backup.BackupCodec.fromJson(content.json)
+            val newBook = incoming.books.single()
+            assertEquals(SharedDocumentStore.hash(bytes), newBook.contentHash)
+            val before = store.list().associate { it.name to SharedDocumentStore.hash(File(it.uri.path!!).readBytes()) }
+            try {
+                SharedLibrary.reconcilePagedCandidate(context, store, ownerB, staging, pcHandoff = content)
+                fail("A Windows handoff without its original must remain pending")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(SharedPagedHeads.read(store).isEmpty())
+            val file = File(cloud, newBook.fileName).apply { writeBytes(ByteArray(bytes.size)) }
+            try {
+                SharedLibrary.reconcilePagedCandidate(context, store, ownerB, staging, pcHandoff = content)
+                fail("An equal-sized corrupt Windows original must remain pending")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(SharedPagedHeads.read(store).isEmpty())
+            file.writeBytes(bytes)
+            val coverFile = File(root, "new-cover.jpg").apply { writeBytes(cover) }
+            val withCover = content.copy(coverFiles = mapOf(newBook.contentHash to coverFile))
+            val head = SharedLibrary.reconcilePagedCandidate(context, store, ownerB, staging, pcHandoff = withCover)
+            assertEquals(2L, SharedPagedCatalogue.restore(store, head.manifest, b, "test", staging).booksRestored)
+            val retained = requireNotNull(b.bookDao().findByHash(old.contentHash))
+            val added = requireNotNull(b.bookDao().findByHash(newBook.contentHash))
+            assertEquals(old.title, retained.title)
+            assertEquals("Argumento anterior", b.synopsisDao().byBook(retained.id)?.text)
+            assertEquals("chapter:4", b.readingDao().position(retained.id)?.locator)
+            assertEquals(note.copy(bookId = retained.id), b.readingDao().annotation(note.id))
+            assertEquals("Argumento", b.synopsisDao().byBook(added.id)?.text)
+            assertTrue(b.refsDao().tagNamesForBook(added.id).contains("Historia"))
+            assertTrue(added.localPath.isBlank())
+            assertArrayEquals(cover, SharedCoverArt.read(store, store.list(), old.contentHash))
+            assertNotNull(SharedCoverArt.read(store, store.list(), added.contentHash))
+            assertEquals(listOf(SharedLibrary.Receipt(added.contentHash, file.name, file.length())),
+                SharedPagedCatalogue.receiptClaims(store, head.manifest, added.contentHash, added.sizeBytes))
+            val repeated = SharedLibrary.reconcilePagedCandidate(context, store, ownerB, staging, pcHandoff = withCover)
+            assertEquals(0L, SharedPagedCatalogue.restore(store, repeated.manifest, b, "test", staging).booksRestored)
+            assertEquals(2, b.backupDao().booksAll().size)
+            assertArrayEquals(payload, handoff.readBytes())
+            assertArrayEquals(bytes, file.readBytes())
+            val after = store.list().associate { it.name to SharedDocumentStore.hash(File(it.uri.path!!).readBytes()) }
+            before.forEach { (key, hash) -> assertEquals("Preserve " + key, hash, after[key]) }
+            assertEquals(1, a.backupDao().booksAll().size)
+            assertTrue(staging.listFiles()!!.isEmpty())
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun pagedReconciliationRetainsLegacyAndPeerBooksAndRefusesCorruptGeneration() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "paged-reconciliation-" + UUID.randomUUID()).apply { mkdirs() }
