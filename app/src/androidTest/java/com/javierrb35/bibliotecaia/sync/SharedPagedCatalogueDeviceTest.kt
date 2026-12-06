@@ -29,6 +29,7 @@ class SharedPagedCatalogueDeviceTest {
     private class Store(val dir: File) : SharedStore {
         override val namedOriginals = true
         val created = ArrayList<String>()
+        val opened = ArrayList<String>()
         var failPage = false
         var duplicate: String? = null
         override fun list(): List<SharedDocumentStore.Item> {
@@ -37,8 +38,10 @@ class SharedPagedCatalogueDeviceTest {
             }
             return items + items.filter { it.name == duplicate }
         }
-        override fun open(item: SharedDocumentStore.Item): InputStream =
-            File(requireNotNull(item.uri.path)).inputStream()
+        override fun open(item: SharedDocumentStore.Item): InputStream {
+            opened.add(item.name)
+            return File(requireNotNull(item.uri.path)).inputStream()
+        }
         override fun create(name: String, mime: String, source: InputStream,
                             hash: String, size: Long): SharedDocumentStore.Item {
             require(SharedPagedCatalogue.isDocumentName(name))
@@ -163,6 +166,46 @@ class SharedPagedCatalogueDeviceTest {
             } catch (_: android.database.sqlite.SQLiteConstraintException) { }
             assertEquals(131L, index.count())
             assertTrue(index.forHash(book(3).contentHash).isEmpty())
+        }
+        assertEquals(0, root.listFiles()!!.size)
+    }
+
+    @Test fun selectiveReceiptClaimsSkipUnrelatedPagesAndRejectCorruptRelevantPage() = fixture { a, _, root, store ->
+        val books = (0 until 300).map(::book)
+        a.backupDao().insertBooksIgnore(books)
+        val chosen = books.first()
+        val aliases = (0 until 270).map { receipt(chosen).copy(name = "Alias-$it.epub") }
+            .sortedBy(CatalogueReceiptCodec::key)
+        CatalogueExporter(a).prepareWithReceipts(root, ordered(aliases + books.drop(1).map(::receipt))).use { prepared ->
+            val manifest = SharedPagedCatalogue.publish(store, prepared, root)
+            val prefix = com.javierrb35.bibliotecaia.backup.CatalogueRows.key(listOf(chosen.contentHash)) + "/"
+            val relevant = prepared.references.filter { it.section == CataloguePages.Section.ORIGINALS &&
+                it.last >= prefix && it.first < prefix + "~" }
+            assertTrue(relevant.size >= 2)
+            val unrelated = prepared.references.first { it.section == CataloguePages.Section.ORIGINALS && it !in relevant }
+            File(store.dir, unrelated.name).writeText("corrupted unrelated page")
+            store.opened.clear()
+            val found = mutableListOf<SharedLibrary.Receipt>()
+            var after = ""
+            while (true) {
+                val batch = SharedPagedCatalogue.receiptClaims(store, manifest, chosen.contentHash, chosen.sizeBytes, after, 64)
+                if (batch.isEmpty()) break
+                assertTrue(batch.size <= 64)
+                found.addAll(batch)
+                after = CatalogueReceiptCodec.key(batch.last())
+            }
+            assertEquals(aliases, found)
+            assertTrue(store.opened.all { it == manifest || relevant.any { ref -> ref.name == it } })
+            assertFalse(store.opened.contains(unrelated.name))
+            try {
+                SharedPagedCatalogue.receiptClaims(store, manifest, chosen.contentHash, chosen.sizeBytes + 1)
+                fail("Wrong expected size must not be accepted")
+            } catch (_: IllegalArgumentException) { }
+            File(store.dir, relevant.first().name).writeText("corrupted relevant page")
+            try {
+                SharedPagedCatalogue.receiptClaims(store, manifest, chosen.contentHash, chosen.sizeBytes)
+                fail("Corrupt selected page must not be accepted")
+            } catch (_: IllegalArgumentException) { }
         }
         assertEquals(0, root.listFiles()!!.size)
     }
