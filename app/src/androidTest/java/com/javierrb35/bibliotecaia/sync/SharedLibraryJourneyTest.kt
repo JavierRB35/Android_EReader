@@ -56,6 +56,42 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun migrationAndReconciliationAdvanceByHashAcrossMultipleBookPages() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "paged-hash-cursor-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val c = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            // Deliberately put UUIDs outside the SHA lexical ordering; neither
+            // stopping prematurely nor repeating a receipt can pass this test.
+            val books = (0 until 70).map { i ->
+                val file = File(cloud, "Libro-$i.epub").apply { writeText("Original sintético $i") }
+                val id = if (i % 2 == 0) "!id-$i" else "z-id-$i"
+                BookEntity(id, "Título $i", "Autor", BookFormat.EPUB, file.name, "",
+                    SharedDocumentStore.hash(file.readBytes()), file.length(), 1L)
+            }
+            a.backupDao().insertBooksIgnore(books)
+            assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            val manifest = SharedLibrary.publishLegacyMigrationCandidate(context, store, staging)
+            assertEquals(70L, SharedPagedCatalogue.restore(store, manifest, b, "test", staging).booksRestored)
+            val head = SharedLibrary.reconcilePagedCandidate(context, store, "b".repeat(32), staging)
+            assertEquals(70L, SharedPagedCatalogue.restore(store, head.manifest, c, "test", staging).booksRestored)
+            val expected = books.map { it.contentHash }.toSet()
+            assertEquals(expected, b.backupDao().booksAll().map { it.contentHash }.toSet())
+            assertEquals(expected, c.backupDao().booksAll().map { it.contentHash }.toSet())
+            for (book in books) {
+                val receipt = SharedLibrary.Receipt(book.contentHash, book.fileName, book.sizeBytes)
+                assertEquals(listOf(receipt), SharedPagedCatalogue.receiptClaims(store, manifest, book.contentHash, book.sizeBytes))
+                assertEquals(listOf(receipt), SharedPagedCatalogue.receiptClaims(store, head.manifest, book.contentHash, book.sizeBytes))
+            }
+            assertTrue(staging.listFiles()!!.isEmpty())
+        } finally { a.close(); b.close(); c.close(); root.deleteRecursively() }
+    }
+
     @Test fun pagedWindowsHandoffAddsVerifiedBookWithoutReplacingExistingData() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
