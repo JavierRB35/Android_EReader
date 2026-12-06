@@ -57,10 +57,20 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                                        synchronize: Boolean = false): RestoreReport =
         restoreInternal(content.json, availableOriginals, synchronize, content.readingActivity, content)
 
+    /** Caller owns a transaction spanning ALL pages and has mapped their identities. */
+    internal suspend fun restoreMappedPage(json: String, synchronize: Boolean,
+                                          deferRemoval: (BookEntity) -> Unit): RestoreReport {
+        check(db.inTransaction()) { "Las páginas necesitan una transacción global." }
+        return restoreInternal(json, emptyMap(), synchronize, emptyList(), null,
+            identitiesMapped = true, deferRemoval = deferRemoval)
+    }
+
     private suspend fun restoreInternal(json: String, availableOriginals: Map<String, String>,
                                        synchronize: Boolean,
                                        additionalReadingActivity: List<com.javierrb35.bibliotecaia.data.ReadingActivityEntity>,
-                                       archive: CompleteBackupArchive.Contents?): RestoreReport {
+                                       archive: CompleteBackupArchive.Contents?,
+                                       identitiesMapped: Boolean = false,
+                                       deferRemoval: ((BookEntity) -> Unit)? = null): RestoreReport {
         // Validación ANTES de tocar la base (Issue #10.4): estructura, versión y entradas.
         val decoded = BackupCodec.fromJson(json)
         val incomingSnapshot = decoded.copy(readingActivity = ReadingHistoryCodec.union(decoded.readingActivity, additionalReadingActivity))
@@ -76,7 +86,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
             val identity = RestoreIdentityPlanner.plan(
                 snapshot, (selected(snapshot.books.map { it.id }, dao::booksByIds) +
                     selected(snapshot.books.map { it.contentHash }, dao::booksByHashes)).distinctBy { it.id },
-                dao.categoriesAll(), dao.tagsAll(),
+                if (identitiesMapped) selected(snapshot.categories.map { it.id }, dao::categoriesByIds) else dao.categoriesAll(),
+                if (identitiesMapped) selected(snapshot.tags.map { it.id }, dao::tagsByIds) else dao.tagsAll(),
             )
             val booksRestored = countInserted(dao.insertBooksIgnore(snapshot.books))
             // La existencia previa del mismo original (mismo SHA-256) no impide
@@ -140,9 +151,9 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                 snapshot.synopses.map { it.bookId } + snapshot.classifications.map { it.bookId } +
                 snapshot.positions.map { it.bookId }
             val knownBooks = selected(referencedBooks.map(identity::book), dao::existingBookIds).toSet()
-            val knownCategories = dao.categoriesAll().map { it.id }.toSet()
-            val knownTags = dao.tagsAll().map { it.id }.toSet()
-            val knownCollections = dao.collectionsAll().map { it.id }.toSet()
+            val knownCategories = selected(snapshot.bookCategories.map { identity.category(it.categoryId) }, dao::existingCategoryIds).toSet()
+            val knownTags = selected(snapshot.bookTags.map { identity.tag(it.tagId) }, dao::existingTagIds).toSet()
+            val knownCollections = selected(snapshot.collectionBooks.map { it.collectionId }, dao::existingCollectionIds).toSet()
 
             require(snapshot.bookCategories.all {
                 identity.book(it.bookId) in knownBooks &&
@@ -217,6 +228,12 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
             require(snapshot.versions.all { it.annotationId in annotationIds }) {
                 "La copia contiene versiones de una anotación inexistente."
             }
+            if (identitiesMapped) {
+                val priorVersions = selected(snapshot.versions.map { it.id }, dao::versionsByIds).associateBy { it.id }
+                require(snapshot.versions.all { priorVersions[it.id]?.let { old -> old == it } != false }) {
+                    "El catálogo contiene una versión distinta con el mismo identificador."
+                }
+            }
             val snapshotVersionsRestored = countInserted(dao.insertVersionsIgnore(snapshot.versions))
             var conflictVersionsRestored = 0
             if (synchronize) {
@@ -282,16 +299,19 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String,
                 positionsSkipped = snapshot.positions.size - positionsUpdated,
             )
         }
-        // Only after successful commit, and only our own verified private path.
+        // A nested per-page transaction is not the global commit. Queue effects
+        // on disk when requested; never delete private files before all pages pass.
+        for (book in removed) if (deferRemoval != null) deferRemoval(book) else cleanupRemoved(book)
+        return report
+    }
+
+    internal suspend fun cleanupRemoved(book: BookEntity) {
         filesDir?.let { directory ->
-            for (book in removed) {
-                if (book.localPath.isNotBlank() && File(book.localPath).isFile &&
-                    db.bookDao().findById(book.id) == null) {
-                    runCatching { com.javierrb35.bibliotecaia.importer.LocalBookCopyRemover.delete(directory, book) }
-                }
+            check(!db.inTransaction()) { "La retirada local requiere commit completo." }
+            if (book.localPath.isNotBlank() && File(book.localPath).isFile && db.bookDao().findById(book.id) == null) {
+                runCatching { com.javierrb35.bibliotecaia.importer.LocalBookCopyRemover.delete(directory, book) }
             }
         }
-        return report
     }
 
     /** Bound SQL parameters and fetch only identities touched by this publication.

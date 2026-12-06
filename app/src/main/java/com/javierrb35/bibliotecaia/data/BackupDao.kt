@@ -26,11 +26,26 @@ interface BackupDao {
     @Query("SELECT * FROM categories ORDER BY sortOrder")
     suspend fun categoriesAll(): List<CategoryEntity>
 
+    @Query("SELECT * FROM categories WHERE id IN (:ids)")
+    suspend fun categoriesByIds(ids: List<String>): List<CategoryEntity>
+
+    @Query("SELECT id FROM categories WHERE id IN (:ids)")
+    suspend fun existingCategoryIds(ids: List<String>): List<String>
+
     @Query("SELECT * FROM tags ORDER BY name")
     suspend fun tagsAll(): List<TagEntity>
 
+    @Query("SELECT * FROM tags WHERE id IN (:ids)")
+    suspend fun tagsByIds(ids: List<String>): List<TagEntity>
+
+    @Query("SELECT id FROM tags WHERE id IN (:ids)")
+    suspend fun existingTagIds(ids: List<String>): List<String>
+
     @Query("SELECT * FROM collections ORDER BY createdAt")
     suspend fun collectionsAll(): List<CollectionEntity>
+
+    @Query("SELECT id FROM collections WHERE id IN (:ids)")
+    suspend fun existingCollectionIds(ids: List<String>): List<String>
 
     @Query("SELECT bookId, categoryId FROM book_categories")
     suspend fun bookCategoryPairs(): List<BookCategoryCrossRef>
@@ -55,6 +70,9 @@ interface BackupDao {
 
     @Query("SELECT * FROM annotation_versions")
     suspend fun versionsAll(): List<AnnotationVersionEntity>
+
+    @Query("SELECT * FROM annotation_versions WHERE id IN (:ids)")
+    suspend fun versionsByIds(ids: List<String>): List<AnnotationVersionEntity>
 
     @Query("SELECT * FROM annotation_versions WHERE annotationId IN (:ids)")
     suspend fun versionsForAnnotations(ids: List<String>): List<AnnotationVersionEntity>

@@ -860,3 +860,12 @@ de seis páginas ajenas tras añadir un registro. Nueve pruebas JVM locales corr
 
 General 47640317320 terminado: 197/198, mismo único fallo de guardia SQL del test
 de exportación; sin errores adicionales. Todos los controles de 1293364 finalizaron.
+
+
+## #193 — reconciliación paginada preparada (06/12/2026)
+
+- HEAD anterior `a6a08ae9e6e499e63fbcd9d9e3a20c6dad4fd905`: Windows, quality Android, startup, anotaciones, lectura y Scriptura SUCCESS. General `47641289920` termina 197/198: reincide `SavedAnnotationModalDeviceTest.scrollingParentOpensNoteAfterChildConsumesTouchAndSpansDisappear`, falta «Tu anotación». No atribuirlo a catálogo ni considerarlo resuelto por los otros controles. Exportador supera la guardia SQL corregida; falta extraer XML individual.
+- Implementado, aún pendiente de compilación/CI Android: CatalogueIdentityIndex temporal SQLite privado, alias globales de libros/categorías/etiquetas, exclusiones por bajas y notas; CatalogueRestorer reproduce metadatos completos en UNA transacción Room. Padres se resuelven antes de validar ubicaciones, incluso si vienen en otra página. Consultas de relaciones dirigidas y rechazo de UUID de versión con contenido distinto. No conectado a SharedLibrary; no modifica esquema ni biblioteca remota.
+- Limpieza de copias privadas diferida hasta commit global: fallos tardíos/cancelación no pueden eliminar archivos de transacciones revertidas. Siete regresiones instrumentales nuevas: alias entre páginas/idempotencia/conflictos, bajas, UUID repetidos, relación tardía ausente, corrupción/cancelación tardía, versión incompatible y limpieza privada exacta. Pendiente ejecutarlas.
+- Verificado localmente: CataloguePagesTest 9/9, 5,076 s, Kotlin 2.0.21, JVM objetivo 17, JRE 21, heap 192 MiB; sintaxis shell y diff sin errores. No es validación Android de las clases nuevas. Estrés PC 200k previo se conserva, no se repite.
+- Pendiente: CI exacta del incremento, investigar diagnóstico del gesto intermitente, estrés Android real del catálogo, historial/recibos paginados, coordinación de escritores, migración compatible y publicación incremental, productor Windows/confirmación remota, UI final y aceptación física. PR #195 sigue WIP; no merge ni release parcial. #193 prioritario por autorización expresa; preservar #194 anterior.

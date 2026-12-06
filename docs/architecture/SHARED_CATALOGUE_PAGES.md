@@ -96,3 +96,28 @@ siguen verificables. Regresión con 1.200 filas verifica que las 6 páginas de o
 prefijos mantienen exactamente su SHA después de una alta. La relectura global
 Room y la reutilización/caché de páginas en publicación siguen pendientes de
 medir a 160k con metadatos representativos, junto con límites totales del manifiesto.
+
+
+## Reconciliación global preparada, todavía no activada
+
+CatalogueIdentityIndex valida las entidades y almacena identidades en un SQLite
+privado temporal (caché de 4 MiB), con UUID/hash únicos y alias globales. Dentro de
+una sola transacción Room se aplican primero las bajas, se resuelven identidades
+contra el destino consistente y se reproducen las páginas verificadas. No se
+materializa un mapa de los 160k libros en memoria. Padres y referencias usan los
+alias de todas las páginas; las notas/versiones de libros excluidos no resucitan.
+Las reglas de conciliación siguen en RestoreIdentityPlanner y BackupManager.
+
+CatalogueRestorer es solo de metadatos: rechaza ORIGINALS y no sustituye el
+historial independiente. Cada página se vuelve a verificar antes de su uso.
+Cualquier fallo revierte la transacción completa. BackupManager difiere la
+retirada de copias privadas al índice hasta que termina el commit global; nunca
+retira originales remotos. Cancelación tras commit puede conservar una copia
+privada sobrante, nunca justificar la pérdida de un original. El índice temporal
+se elimina al cerrar y no funciona como diario remoto ni coordinador.
+
+Siete pruebas Android preparadas cubren referencias cruzadas, repetición,
+conservación de copias/notas, UUID ambiguos y rollback tardío con archivos.
+Pendiente compilación y ejecución CI de este incremento. La integración con
+SharedLibrary, compatibilidad entre dispositivos y mediciones Android a escala
+siguen siendo condiciones anteriores a activar el formato.

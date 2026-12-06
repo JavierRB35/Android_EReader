@@ -275,14 +275,21 @@ internal object CataloguePages {
     /** Fully verified private staging. It owns only the temporary directory it created. */
     class Staged internal constructor(private val directory: File, val manifest: Manifest) : Closeable {
         private var closed = false
+        private fun page(ref: Reference): List<Row> {
+            check(!closed)
+            return decodePage(ref, read(File(directory, ref.name).inputStream(), ref.bytes))
+        }
         fun forEachPage(consume: (Section, List<Row>) -> Unit) {
             check(!closed)
             for (ref in manifest.references) {
                 // Recheck local bytes immediately before use; caller rolls back
                 // the whole DB transaction if staging was damaged meanwhile.
-                val bytes = read(File(directory, ref.name).inputStream(), ref.bytes)
-                consume(ref.section, decodePage(ref, bytes))
+                consume(ref.section, page(ref))
             }
+        }
+        suspend fun replay(sections: Set<Section>, consume: suspend (Section, List<Row>) -> Unit) {
+            check(!closed)
+            for (ref in manifest.references) if (ref.section in sections) consume(ref.section, page(ref))
         }
         override fun close() {
             if (closed) return
