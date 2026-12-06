@@ -17,6 +17,7 @@ import uuid
 import zipfile
 
 from bulk_epub import inspect_epub, check, stamp
+from bulk_index import Index
 from migrator import MAX_BOOK, MAX_JSON, BookMeta, CoverRef, Record, build_snapshot, safe_filename
 from pc_importer import TECH, STATE, read_catalogue, digest_file, publish_new, is_link
 
@@ -43,6 +44,7 @@ class Journal:
         self.path = Path(path).resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, timeout=1)
+        self.source_index = None
         self.db.row_factory = sqlite3.Row
         version = self.db.execute('PRAGMA user_version').fetchone()[0]
         application = self.db.execute('PRAGMA application_id').fetchone()[0]
@@ -157,6 +159,53 @@ class Journal:
                 raise ValueError('El diario debe estar fuera del origen')
         self.setting('sources', sources)
 
+    def prepare_index(self, path=None, cancelled=lambda: False, progress=lambda value: None):
+        """An index selection is fixed once this journal has analysed files.
+        Resume with the exact same bytes or start a new journal; never mix
+        metadata generations or rewrite completed packages behind the scenes.
+        """
+        self.source_index = None
+        previous = self.setting('source_index')
+        selected = str(Path(path).resolve(strict=True)) if path else ''
+        analysed = self.db.execute('SELECT 1 FROM files WHERE metadata IS NOT NULL LIMIT 1').fetchone()
+        if analysed and previous is not None and previous['path'] != selected:
+            raise ValueError('Usa otro diario para cambiar el índice de origen')
+        if previous is None and selected and analysed:
+            raise ValueError('Usa un diario nuevo para asociar un índice a EPUB ya analizados')
+        if not selected:
+            self.source_index = None
+            self.setting('source_index', dict(path='', rows=0, valid=0, invalid=0))
+            return
+        if Path(selected) == self.path:
+            raise ValueError('El índice no puede ser el diario')
+        if self.setting('destination') and Path(selected).is_relative_to(Path(self.setting('destination'))):
+            raise ValueError('El índice de origen debe estar fuera de la biblioteca de destino')
+        index = Index(self.db, self.setting('sources') or [])
+        config = index.load(selected, cancelled, progress)
+        if analysed and previous is not None and previous.get('sha256') != config['sha256']:
+            raise ValueError('El índice cambió desde el análisis; conserva el diario y crea otro')
+        self.setting('source_index', config)
+        self.source_index = index
+
+    def index_summary(self):
+        config = self.setting('source_index') or {}
+        if not config.get('path'):
+            return dict(selected=False, rows=0, valid=0, invalid=0, states={}, matched_books=0,
+                        matched_descriptions=0, unmatched_rows=0)
+        states = dict(self.db.execute("""SELECT json_extract(metadata,'$.index_status'), COUNT(*)
+            FROM files WHERE metadata IS NOT NULL AND json_extract(metadata,'$.index_status') IS NOT NULL
+            GROUP BY json_extract(metadata,'$.index_status')"""))
+        matched = self.db.execute("""SELECT COUNT(DISTINCT hash) FROM files
+            WHERE state NOT IN ('rejected','intervention') AND
+            json_extract(metadata,'$.index_status') IN ('matched_path','matched_hash')""").fetchone()[0]
+        descriptions = self.db.execute("""SELECT COUNT(DISTINCT hash) FROM files
+            WHERE state NOT IN ('rejected','intervention') AND
+            json_extract(metadata,'$.index_has_description')=1 AND
+            json_extract(metadata,'$.index_status') IN ('matched_path','matched_hash')""").fetchone()[0]
+        return dict(selected=True, rows=config['rows'], valid=config['valid'], invalid=config['invalid'],
+                    states=states, matched_books=matched, matched_descriptions=descriptions,
+                    unmatched_rows=config['valid'] - matched)
+
     def discover(self, cancelled=lambda: False, progress=lambda value: None):
         """Persist a directory queue; scandir never allocates a complete directory list."""
         sources = self.setting('sources')
@@ -224,12 +273,16 @@ class Journal:
                         (str(path), current, state, error))
 
     def analyse(self, cancelled=lambda: False, progress=lambda value: None):
+        if (self.setting('source_index') or {}).get('path') and self.source_index is None:
+            self.prepare_index(self.setting('source_index')['path'], cancelled, progress)
         start = time.monotonic()
         processed, size = 0, 0
         while row := self.db.execute("SELECT id,path FROM files WHERE state='pending' ORDER BY id LIMIT 1").fetchone():
             check(cancelled)
             try:
                 result, cover = inspect_epub(Path(row['path']), cancelled)
+                if self.source_index is not None:
+                    self.source_index.enrich(row['path'], result)
                 other = self.db.execute("SELECT id FROM files WHERE hash=? AND state NOT IN ('rejected','intervention') ORDER BY id LIMIT 1",
                                         (result['hash'],)).fetchone()
                 self.transition(row['id'], 'duplicate' if other else 'analysed',
@@ -358,7 +411,7 @@ class Journal:
                     inventory_complete=bool(self.setting('inventory_complete')),
                     local_free_bytes=shutil.disk_usage(self.path.parent).free,
                     remote_free_bytes=None, remote_confirmed=counts['completed'],
-                    analysis_measurement=self.setting('analysis_measurement'),
+                    analysis_measurement=self.setting('analysis_measurement'), index=self.index_summary(),
                     production_blockers=self.production_blockers())
 
     def production_blockers(self):
@@ -375,12 +428,13 @@ class Journal:
         self._check_output(output)
         with Path(output).open('w', encoding='utf-8-sig', newline='') as stream:
             writer = csv.writer(stream, delimiter=';')
-            writer.writerow(('archivo', 'estado', 'sha256', 'bytes', 'titulo', 'autor', 'caratula', 'incidencia', 'destino', 'paquete'))
+            writer.writerow(('archivo', 'estado', 'sha256', 'bytes', 'titulo', 'autor', 'caratula', 'incidencia', 'destino', 'paquete', 'indice', 'argumento_indice'))
             for row in self.db.execute('SELECT * FROM files ORDER BY id'):
                 meta = json.loads(row['metadata'] or '{}')
                 writer.writerow(map(csv_safe, (row['path'], row['state'], row['hash'], row['size'],
                                               meta.get('title'), meta.get('authors'), row['cover_status'],
-                                              row['error'] or row['cover_error'], row['target'], row['package'])))
+                                              row['error'] or row['cover_error'], row['target'], row['package'],
+                                              meta.get('index_status'), meta.get('index_has_description'))))
 
     def export_issues(self, output):
         self._check_output(output)
@@ -395,6 +449,9 @@ class Journal:
         protected = [Path(p) for p in (self.setting('sources') or [])]
         if self.setting('destination'):
             protected.append(Path(self.setting('destination')))
+        selected = (self.setting('source_index') or {}).get('path')
+        if selected:
+            protected.append(Path(selected))
         if path == self.path or any(path == p or (p.is_dir() and path.is_relative_to(p)) for p in protected):
             raise ValueError('El informe debe guardarse fuera del origen, destino y diario')
 
