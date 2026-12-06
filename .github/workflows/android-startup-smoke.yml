@@ -8,6 +8,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      catalogue_volume:
+        description: Synthetic Room catalogue stress volume (0 runs the normal startup suite)
+        type: choice
+        default: '0'
+        options: ['0', '100', '1000', '10000', '50000', '160000', '200000']
 
 concurrency:
   group: android-startup-smoke-${{ github.event.pull_request.number || github.ref }}
@@ -21,7 +27,7 @@ jobs:
   emulator:
     name: Launch Biblioteca IA on Android emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,9 +59,10 @@ jobs:
         run: python3 tools/calibre-migrator/generate_pc_fixture.py app/src/androidTest/assets/pc-import-fixture
 
       - name: Validate startup smoke shell syntax
-        run: sh -n scripts/android-startup-smoke.sh && sh -n scripts/android-dashboard-tablet.sh
+        run: sh -n scripts/android-startup-smoke.sh && sh -n scripts/android-dashboard-tablet.sh && sh -n scripts/android-catalogue-stress.sh
 
       - name: Run real app launch instrumentation on Android 34
+        if: github.event_name != 'workflow_dispatch' || inputs.catalogue_volume == '0' || inputs.catalogue_volume == ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -70,6 +77,20 @@ jobs:
           # Keep the entire startup/storage suite and propagate any failure.
           script: sh scripts/android-startup-smoke.sh
 
+      - name: Measure isolated synthetic Room catalogue
+        if: github.event_name == 'workflow_dispatch' && inputs.catalogue_volume != '0' && inputs.catalogue_volume != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CATALOGUE_VOLUME: ${{ inputs.catalogue_volume }}
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: sh scripts/android-catalogue-stress.sh
+
       - name: Archive instrumented test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -79,5 +100,6 @@ jobs:
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/
             app/build/qa-dashboard-tablet/
+            app/build/qa-catalogue-stress/
           if-no-files-found: warn
           retention-days: 7

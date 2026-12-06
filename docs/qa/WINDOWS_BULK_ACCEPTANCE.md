@@ -9,7 +9,7 @@ completa ni autorización para 160.000 originales remotos.
 `tools/calibre-migrator/bulk_app.py` es la interfaz de diagnóstico. Instalar la
 versión fijada de Pillow en un entorno Python 3.12; SQLite y Tk son parte del
 runtime. El workflow Windows genera un EXE autónomo separado, sin sustituir el
-importador anterior. Versión de candidato 0.1.0-candidate.1; no firmado con un
+importador anterior. Versión de candidato 0.1.0-candidate.2; no firmado con un
 certificado inventado. No se distribuye como release estable.
 
 1. Crear un diario SQLite **local**, fuera de las carpetas de origen y destino.
@@ -43,11 +43,11 @@ selectivo aún no están implementados en este candidato.
 | Deduplicación local | SHA-256, edición distinta independiente, índice destino | Balance exclusivo; no certificado entre escritores Drive |
 | Reanudación | WAL FULL, estado por archivo, exclusión OS entre procesos del mismo diario | Proceso terminado realmente en cinco fronteras, reanudación sin recopia |
 | Disco lleno/colisión | Error reintentable o intervención, jamás sobrescribir | Inyección de ENOSPC, reserva ocupada y comparación de bytes |
-| Publicación | ZIP v1 existente, sin pcCatalogOwner/IA, solo ensayo | Contenido ZIP/hash comprobado; recepción Android de este productor aún pendiente |
+| Publicación | ZIP v1 existente, sin pcCatalogOwner/IA, solo ensayo | Contenido ZIP/hash comprobado; recepción de la muestra del productor probada en CI Android; carga masiva integrada pendiente |
 | Reconciliación | Vista local de originales/recibos/bajas, no borra | Archivos huérfanos, referencias sin original visible, duplicados, listado fallido |
-| UI | Tk en hilo principal, trabajo en segundo plano, cola acotada, CSV | Prueba del EXE en CI pendiente; inspección visual y Windows 11 físico pendientes |
+| UI | Tk en hilo principal, trabajo en segundo plano, cola acotada, CSV | EXE/self-test CI e inspección PNG acreditados; Windows 11 físico pendiente |
 | 160k remoto | **No habilitado** | Límites Android de 10k/16 MiB, coordinación y confirmación remota sin resolver |
-| Android | Sin modificaciones en este incremento | Paginación/estado por bloques/mantenimiento/protocolo de evidencia pendientes |
+| Android | Códec y exportador paginado preparados y verificados; reconciliador en CI | No activado; integración, recibos/historial, mantenimiento y evidencia remota pendientes |
 
 ## Reproducción automatizada
 

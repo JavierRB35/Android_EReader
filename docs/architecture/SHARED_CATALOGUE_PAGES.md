@@ -13,7 +13,7 @@ incluidas las vacías. Cada referencia declara sección, SHA-256, bytes, cantida
 filas y primera/última clave. Su nombre es `bia-catalog-page-v1-<sha256>.json`.
 Una página contiene `version=1`, `section` y `rows`; cada fila conserva `key` y un
 objeto `value`. El objeto transporta los campos existentes, sin abreviar ni eliminar
-contenido de notas. La validación semántica y las claves por entidad siguen pendientes.
+contenido de notas. CatalogueRows valida entidades y claves; la reconciliación global preparada se describe más abajo.
 
 Máximos explícitos: 256 filas y 1 MiB por página, 2 MiB de manifiesto, 8.192 páginas
 y 2 GiB de preparación por generación. Registros que excedan el límite se rechazan
@@ -23,7 +23,7 @@ versiones/secciones desconocidas, exceso de profundidad JSON, UTF-8 inválido y
 bytes corruptos/truncados/sobrantes impiden aceptar la generación.
 
 El productor consume una secuencia **ya ordenada** y conserva una página más una
-fila adelantada; el futuro adaptador Room deberá usar consultas por clave, no
+fila adelantada; CatalogueExporter usa consultas por clave, no
 `booksAll()` seguido de `asSequence()`. El lector prepara todos los bloques en un
 directorio privado propio antes de devolver un catálogo reproducible. Una página
 ausente no produce una importación parcial. Revalida el archivo local al entregar
@@ -65,7 +65,7 @@ limpieza. Suite 5,247 s. No es benchmark de Room, Android, Drive ni catálogo co
 
 `CataloguePagesDeviceTest`: preparado para el `org.json` real de Android,
 1.001 notas Unicode/emoji/timestamp, fallo de última página y recuento fraccional.
-Incluido en startup, todavía pendiente de CI. No cambia bibliotecas existentes.
+Verificado en Android CI (startup/general de b1bde3c y siguientes). No cambia bibliotecas existentes.
 
 
 ## Exportador Room preparado (incremento posterior)
@@ -80,11 +80,12 @@ de validación relacional y coordinación. No conectado a SharedLibrary.
 Los valores usan exactamente los serializadores BackupCodec existentes. Claves de
 entidad se derivan de sus campos; hex UTF-8 conserva orden SQL BINARY incluso con
 identificadores suplementarios y tuplas de prefijos. El adaptador de lectura
-reutiliza BackupCodec para validación por entidad, todavía sin remapeo entre páginas.
-CatalogueExportDeviceTest compara todos los campos de1.001 libros y relaciones,
+reutiliza BackupCodec para validación por entidad; el reconciliador posterior añade remapeo entre páginas.
+CatalogueExportDeviceTest compara todos los campos de 1.001 libros y relaciones,
 conserva PDF histórico, bajas, datos analíticos y rutas locales; prueba cancelación,
-consistencia frente a escritor concurrente y planes de consulta indexados. Escrito,
-pendiente de ejecución. CatalogueRowsTest añade5 pruebas de campos/identidades.
+consistencia frente a escritor concurrente y planes de consulta indexados. Las tres
+pasan en Android sobre a6a08ae (XML de 47641289920 comprobado). CatalogueRowsTest
+añade 5 pruebas de campos/identidades, quality correcto.
 
 
 ## Estabilidad de páginas al insertar

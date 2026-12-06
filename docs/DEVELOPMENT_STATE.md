@@ -1,6 +1,6 @@
 # #193 — importación masiva Windows (06/12/2026)
 
-Encargo nuevo autorizado, rama `feature/windows-bulk-160k-20261206` desde `ddc8d06c14390183d2c111cdcfb8f1f45945b740`. No reabre ramas canceladas el 04/12. Auditoría previa: catálogo Android máximo 10.000 recibos/16 MiB, exportación completa y listados Room sin paginación; Windows sin diario y búsqueda cuadrática. Implementado candidato PC con SQLite, análisis EPUB acotado, miniaturas validadas, auditoría local, CSV, GUI y ensayo aislado recuperable. Producción bloqueada explícitamente; no se ha completado la misión ni modificado Android. 37 pruebas locales correctas; estrés real de EPUB pequeños hasta 200k en ejecución, CI/EXE Windows pendientes. Detalles: `docs/architecture/WINDOWS_BULK_AUDIT.md` y `docs/qa/WINDOWS_BULK_ACCEPTANCE.md`. Pendiente catálogo por bloques, coordinación de escritores, confirmación remota, rendimiento Android y aceptación física. No fusionar WIP ni publicar como aplicación final.
+Encargo autorizado y prioritario, rama `feature/windows-bulk-160k-20261206`, PR #195 WIP. Base actual incorpora `main` a5c232c y #194/#196 íntegros. Candidato Windows con diario SQLite, inventario SHA-256, EPUB/carátulas, auditoría/CSV y ensayo recuperable; estrés local hasta 200.000 EPUB y EXE en CI acreditados (detalles en `docs/qa/WINDOWS_BULK_STRESS_20261206.md`). Producción sigue bloqueada: los límites vigentes Android 10.000 recibos/16 MiB aún no están sustituidos. Códec paginado y exportador Room verificados; reconciliador global con rollback preparado, pendiente CI del HEAD combinado. Continúan pendientes integración, recibos/historial, coordinación de escritores, confirmación remota, rendimiento Android y aceptación física. No fusionar WIP ni presentar el candidato como entrega final. Últimos incrementos y evidencia se registran al final de este documento.
 
 ## #194 — lectura bajo demanda (06/12/2026)
 - Continuidad: HEAD `4464c5e` (8 workflows / 9 jobs verdes), incluido quality `47637703564`, startup `47637703541`, regresión integral `47637703415` y ficha `47637703447`. Revisión posterior detecta que la ficha deshabilita Leer si el catálogo no está disponible pese a existir caché válida, y que el viaje nuevo solo usaba bytes sintéticos sin probar el motor de lectura. Se habilita Leer con caché válida, se usa EPUB de prueba real y se verifica apertura Readium con ruta temporal `.bin`; se añaden notas de versión y registro permanente. Revalidación del nuevo HEAD y publicación pendientes; no afirmar aceptación física.
@@ -903,3 +903,26 @@ Main `a5c232c` incorporado a la rama WIP #193: todos los archivos de código,
 pruebas y notas de #196 se conservan idénticos. Único conflicto manual en cabecera
 de DEVELOPMENT_STATE, resuelto conservando ambos registros. CI del resultado
 combinado pendiente; ningún merge de #193 a main ni publicación parcial.
+
+
+## Medición Android preparada — siguiente incremento
+
+`CatalogueStressDeviceTest` usa dos bases Room en disco y metadatos sintéticos
+variados, identidades UUID/SHA distintas, notas/versiones, relaciones, categorías,
+etiquetas, colecciones, posiciones, argumentos, clasificación, bajas y preferencias
+analíticas. Inserta por lotes de 256, exporta, verifica staging, restaura, reexporta
+comparando TODAS las referencias/rangos/recuentos/bytes/SHA y repite con cero altas.
+No genera EPUB ni verifica Drive; no confundir con el estrés PC previo.
+
+La suite general ejecutará 100 por defecto. Volúmenes 100/1k/10k/50k/160k/200k
+opt-in mediante `android-startup-smoke.yml`, input `catalogue_volume`; `0` conserva
+startup normal. El script específico exige resultado `passed` y volumen exacto,
+recoge JSON, commit y diagnóstico. Registra tiempos por fase, bytes de páginas,
+manifiesto, tablas y picos Java/PSS muestreados cada segundo (no máximo exhaustivo).
+Preparado; aún no compilado ni ejecutado. Sintaxis shell/YAML y diff verificados.
+
+HEAD combinado remoto `77d824d8b12767b5190f9ae7fe36ea2b0138538b`, PR sin conflictos.
+CI en curso: general 47643173538, quality 47643173526, startup 47643173640,
+lectura 47643173536, Scriptura 47643173518; Windows 47643173490 y anotaciones
+47643173507 ya SUCCESS. No cancelar estos controles para publicar el benchmark;
+revisar primero los resultados y corregir cualquier fallo del reconciliador.

@@ -439,3 +439,26 @@ Reconciliador publicado en `012891586a54bb339f3cc397c413aa23ae7e8029`, remoto
 verificado. No arrancó CI: PR en conflicto tras nuevo main `a5c232c` (#196,
 lectura bajo demanda #194). Incorporar ese main preservando su código y ambos
 registros; el encargo #193 sigue prioritario. No afirmar pruebas de 0128915.
+
+
+## Medición Android preparada — siguiente incremento
+
+`CatalogueStressDeviceTest` usa dos bases Room en disco y metadatos sintéticos
+variados, identidades UUID/SHA distintas, notas/versiones, relaciones, categorías,
+etiquetas, colecciones, posiciones, argumentos, clasificación, bajas y preferencias
+analíticas. Inserta por lotes de 256, exporta, verifica staging, restaura, reexporta
+comparando TODAS las referencias/rangos/recuentos/bytes/SHA y repite con cero altas.
+No genera EPUB ni verifica Drive; no confundir con el estrés PC previo.
+
+La suite general ejecutará 100 por defecto. Volúmenes 100/1k/10k/50k/160k/200k
+opt-in mediante `android-startup-smoke.yml`, input `catalogue_volume`; `0` conserva
+startup normal. El script específico exige resultado `passed` y volumen exacto,
+recoge JSON, commit y diagnóstico. Registra tiempos por fase, bytes de páginas,
+manifiesto, tablas y picos Java/PSS muestreados cada segundo (no máximo exhaustivo).
+Preparado; aún no compilado ni ejecutado. Sintaxis shell/YAML y diff verificados.
+
+HEAD combinado remoto `77d824d8b12767b5190f9ae7fe36ea2b0138538b`, PR sin conflictos.
+CI en curso: general 47643173538, quality 47643173526, startup 47643173640,
+lectura 47643173536, Scriptura 47643173518; Windows 47643173490 y anotaciones
+47643173507 ya SUCCESS. No cancelar estos controles para publicar el benchmark;
+revisar primero los resultados y corregir cualquier fallo del reconciliador.
