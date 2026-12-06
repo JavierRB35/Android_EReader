@@ -108,7 +108,7 @@ jobs:
 
   catalogue-stress-160k:
     name: Catalogue stress (160000 synthetic Android books and receipts)
-    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 195 || github.head_ref == 'feature/193-receipt-index-scale')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 195 || github.head_ref == 'feature/193-receipt-index-scale' || github.head_ref == 'feature/193-compact-manifest')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
