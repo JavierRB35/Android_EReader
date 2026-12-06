@@ -154,6 +154,62 @@ class CataloguePagesTest {
         } finally { parent.deleteRecursively() }
     }
 
+    @Test fun compactManifestRetainsExactRangesWithMoreHeadroomAndSameBounds() {
+        // Descriptor-only boundary test; page bytes are tested by the staged
+        // round trips. Model long book and receipt keys, not shortened IDs.
+        fun ref(section: Section, i: Int, components: List<String>) =
+            CataloguePages.Reference(section, i.toString(16).padStart(64, '0'),
+                4096, 1, CatalogueRows.key(components), CatalogueRows.key(components))
+        val refs = (0 until 6000).map { i ->
+            ref(Section.BOOKS, i, listOf(i.toString(16).padStart(64, '0')))
+        } + (6000 until 7000).map { i ->
+            ref(Section.ORIGINALS, i, listOf(i.toString(16).padStart(64, '0'), "f".repeat(64)))
+        }
+        assertThrows(IllegalArgumentException::class.java) { CataloguePages.encodeManifest(refs) }
+        val compact = CataloguePages.encodeCompactManifest(refs)
+        assertTrue(compact.size <= CataloguePages.MAX_MANIFEST_BYTES)
+        val decoded = CataloguePages.decodeManifest(compact, CataloguePages.hash(compact))
+        assertEquals(4, decoded.version)
+        assertEquals(refs, decoded.references)
+        assertThrows(IllegalArgumentException::class.java) {
+            CataloguePages.encodeCompactManifest(refs + refs.last())
+        }
+        val legacy = CataloguePages.encodeManifest(refs.take(3))
+        val old = CataloguePages.decodeManifest(legacy, CataloguePages.hash(legacy))
+        assertEquals(3, old.version)
+        assertEquals(refs.take(3), old.references)
+    }
+
+    @Test fun compactManifestRejectsCoercedNumbersUnknownEncodingsAndWrongVersion() {
+        val page = page()
+        val valid = CataloguePages.encodeCompactManifest(listOf(page.reference))
+        val decoded = CataloguePages.decodeManifest(valid, CataloguePages.hash(valid))
+        assertEquals(listOf(page.reference), decoded.references)
+        for ((index, replacement) in listOf(
+            1 to "invalid=", 2 to "4096", 3 to 2.5, 4 to "xinvalid",
+            5 to "hAB", 5 to "r" + "k00"
+        )) {
+            val root = JSONObject(String(valid, Charsets.UTF_8))
+            root.getJSONArray("pages").getJSONArray(0).put(index, replacement)
+            val bad = root.toString().toByteArray(Charsets.UTF_8)
+            assertThrows(IllegalArgumentException::class.java) {
+                CataloguePages.decodeManifest(bad, CataloguePages.hash(bad))
+            }
+        }
+        val parent = Files.createTempDirectory("catalogue-version-").toFile()
+        try {
+            var opened = false
+            assertThrows(IllegalArgumentException::class.java) {
+                CataloguePages.stage(valid, CataloguePages.hash(valid), parent, 3) {
+                    opened = true
+                    page.bytes.inputStream()
+                }.close()
+            }
+            assertFalse(opened)
+            assertEquals(0, parent.listFiles()!!.size)
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun streamReturningZeroDoesNotHangOrLoseBytes() {
         val parent = Files.createTempDirectory("catalogue-zero-").toFile()
         try {
