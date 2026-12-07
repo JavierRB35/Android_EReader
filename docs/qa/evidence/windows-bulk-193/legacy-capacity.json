@@ -1,0 +1,50 @@
+[
+  {
+    "books": 100,
+    "minimum_state_bytes": 48655,
+    "byte_limit": 16777216,
+    "receipt_limit": 10000,
+    "exceeds_bytes": false,
+    "exceeds_receipts": false
+  },
+  {
+    "books": 1000,
+    "minimum_state_bytes": 486511,
+    "byte_limit": 16777216,
+    "receipt_limit": 10000,
+    "exceeds_bytes": false,
+    "exceeds_receipts": false
+  },
+  {
+    "books": 10000,
+    "minimum_state_bytes": 4874090,
+    "byte_limit": 16777216,
+    "receipt_limit": 10000,
+    "exceeds_bytes": false,
+    "exceeds_receipts": false
+  },
+  {
+    "books": 50000,
+    "minimum_state_bytes": 24414442,
+    "byte_limit": 16777216,
+    "receipt_limit": 10000,
+    "exceeds_bytes": true,
+    "exceeds_receipts": true
+  },
+  {
+    "books": 160000,
+    "minimum_state_bytes": 78210409,
+    "byte_limit": 16777216,
+    "receipt_limit": 10000,
+    "exceeds_bytes": true,
+    "exceeds_receipts": true
+  },
+  {
+    "books": 200000,
+    "minimum_state_bytes": 97790761,
+    "byte_limit": 16777216,
+    "receipt_limit": 10000,
+    "exceeds_bytes": true,
+    "exceeds_receipts": true
+  }
+]

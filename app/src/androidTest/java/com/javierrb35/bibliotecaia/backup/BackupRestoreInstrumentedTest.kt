@@ -23,6 +23,70 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BackupRestoreInstrumentedTest {
 
+    @Test fun smallImportDoesNotReadUnrelatedBooksNotesOrVersions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val queries = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .setQueryCallback(androidx.room.RoomDatabase.QueryCallback { sql, _ -> queries.add(sql) },
+                java.util.concurrent.Executor { it.run() }).build()
+        try { runBlocking {
+            val dao = db.backupDao()
+            dao.insertBooksIgnore((0 until 3000).map { index ->
+                book("unrelated-$index").copy(contentHash = index.toString(16).padStart(64, '0'))
+            })
+            dao.insertBooksIgnore(listOf(book("local-book", "/offline/original.epub")))
+            dao.insertAnnotationsIgnore(listOf(AnnotationEntity("unrelated-note", "unrelated-1", "chapter:1",
+                "Texto", "Conservar íntegra", "NOTE", 1, 1, 10)))
+            dao.insertVersionsIgnore(listOf(AnnotationVersionEntity("unrelated-version", "unrelated-note",
+                "Conservar versión", 1, 5)))
+            queries.clear()
+            val manager = BackupManager(db, "test")
+            manager.restoreJson(BackupCodec.toJson(snapshot(), "test", 123), synchronize = true)
+            val restoreQueries = queries.toList()
+            val globalRead = Regex("(?is)^\\s*SELECT\\s+\\*\\s+FROM\\s+(books|annotations|annotation_versions|deleted_books)\\s*;?\\s*$")
+            assertFalse("Small import scanned unrelated entities: $restoreQueries",
+                restoreQueries.any(globalRead::matches))
+            assertEquals("/offline/original.epub", db.bookDao().findById("local-book")!!.localPath)
+            assertEquals("local-book", dao.annotationsByIds(listOf("note-1")).single().bookId)
+            assertEquals("Conservar íntegra", dao.annotationsByIds(listOf("unrelated-note")).single().body)
+            assertEquals("Conservar versión", dao.versionsForAnnotations(listOf("unrelated-note")).single().body)
+            assertEquals(3001, dao.booksAll().size)
+            assertEquals("chapter:2", dao.positionFor("local-book")!!.locator)
+
+            // Existing annotations can receive a version even when the incoming
+            // snapshot has no book or annotation rows; bounded lookup must retain this contract.
+            val versionOnly = snapshot().copy(books = emptyList(), categories = emptyList(), tags = emptyList(),
+                bookCategories = emptyList(), bookTags = emptyList(), annotations = emptyList(), positions = emptyList(),
+                versions = listOf(AnnotationVersionEntity("additional-version", "unrelated-note", "Otra versión", 1, 11)))
+            manager.restoreJson(BackupCodec.toJson(versionOnly, "test", 124))
+            assertEquals(2, dao.versionsForAnnotations(listOf("unrelated-note")).size)
+        } } finally { db.close() }
+    }
+
+    @Test fun importOverSqlParameterLimitKeepsIdentityChecksAndRollsBackCollisions() = withDb { db ->
+        runBlocking {
+            val incoming = (0 until 1001).map { index ->
+                book("page-$index").copy(contentHash = index.toString(16).padStart(64, '0'))
+            }
+            val base = snapshot().copy(books = incoming, categories = emptyList(), tags = emptyList(),
+                bookCategories = emptyList(), bookTags = emptyList(), annotations = emptyList(),
+                versions = emptyList(), positions = emptyList())
+            val manager = BackupManager(db, "test")
+            assertEquals(1001, manager.restoreJson(BackupCodec.toJson(base, "test", 1)).booksRestored)
+            assertEquals(0, manager.restoreJson(BackupCodec.toJson(base, "test", 2)).booksRestored)
+            val collision = base.copy(books = listOf(
+                book("new-before-conflict").copy(contentHash = "e".repeat(64)),
+                incoming.last().copy(contentHash = "f".repeat(64))))
+            try {
+                manager.restoreJson(BackupCodec.toJson(collision, "test", 3))
+                fail("Different edition with same ID must be rejected")
+            } catch (_: IllegalArgumentException) { }
+            assertNull(db.bookDao().findById("new-before-conflict"))
+            assertEquals(incoming.last().contentHash, db.bookDao().findById(incoming.last().id)!!.contentHash)
+            assertEquals(1001, db.backupDao().booksAll().size)
+        }
+    }
+
     private fun book(id: String, path: String = "") = BookEntity(
         id = id, title = "Don Quijote", authors = null,
         format = BookFormat.EPUB, fileName = "quijote.epub",

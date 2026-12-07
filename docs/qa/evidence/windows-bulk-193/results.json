@@ -1,0 +1,111 @@
+[
+  {
+    "level": 100,
+    "generated_seconds": 0.09300038900005347,
+    "discovery_seconds": 0.008447221999972498,
+    "analysis_new_seconds": 0.19077365500004362,
+    "new_files": 100,
+    "distinct_hashes": 100,
+    "total_bytes": 160678,
+    "covers": {
+      "absent": 20,
+      "extracted": 80
+    },
+    "max_rss_kib": 25664,
+    "journal_bytes": 4096,
+    "scope": "Real small synthetic EPUB: validation, hash, metadata, thumbnails, persistent queue. No Drive/Android."
+  },
+  {
+    "level": 1000,
+    "generated_seconds": 0.6858882120000089,
+    "discovery_seconds": 0.03540931500003808,
+    "analysis_new_seconds": 1.5314308650000612,
+    "new_files": 900,
+    "distinct_hashes": 1000,
+    "total_bytes": 1630331,
+    "covers": {
+      "absent": 200,
+      "damaged": 8,
+      "extracted": 792
+    },
+    "max_rss_kib": 28992,
+    "journal_bytes": 999424,
+    "scope": "Real small synthetic EPUB: validation, hash, metadata, thumbnails, persistent queue. No Drive/Android."
+  },
+  {
+    "level": 10000,
+    "generated_seconds": 6.675866716999963,
+    "discovery_seconds": 0.33833270299999185,
+    "analysis_new_seconds": 14.831039558999919,
+    "new_files": 9000,
+    "distinct_hashes": 10000,
+    "total_bytes": 16558213,
+    "covers": {
+      "absent": 2000,
+      "damaged": 80,
+      "extracted": 7920
+    },
+    "max_rss_kib": 36588,
+    "journal_bytes": 9863168,
+    "scope": "Real small synthetic EPUB: validation, hash, metadata, thumbnails, persistent queue. No Drive/Android."
+  },
+  {
+    "level": 50000,
+    "generated_seconds": 24.04299404699998,
+    "discovery_seconds": 1.4412460409999994,
+    "analysis_new_seconds": 67.08612046899998,
+    "new_files": 40000,
+    "distinct_hashes": 50000,
+    "total_bytes": 83944073,
+    "covers": {
+      "absent": 10000,
+      "damaged": 396,
+      "extracted": 39604
+    },
+    "max_rss_kib": 39468,
+    "journal_bytes": 49471488,
+    "scope": "Real small synthetic EPUB: validation, hash, metadata, thumbnails, persistent queue. No Drive/Android."
+  },
+  {
+    "level": 160000,
+    "generated_seconds": 56.091480227000034,
+    "discovery_seconds": 6.131756019000022,
+    "analysis_new_seconds": 189.75403101199993,
+    "new_files": 110000,
+    "distinct_hashes": 160000,
+    "total_bytes": 270807966,
+    "covers": {
+      "absent": 32000,
+      "damaged": 1268,
+      "extracted": 126732
+    },
+    "max_rss_kib": 42876,
+    "journal_bytes": 158744576,
+    "scope": "Real small synthetic EPUB: validation, hash, metadata, thumbnails, persistent queue. No Drive/Android."
+  },
+  {
+    "level": 200000,
+    "generated_seconds": 28.35581915800003,
+    "discovery_seconds": 4.480621570000039,
+    "analysis_new_seconds": 67.38011355000003,
+    "new_files": 40000,
+    "distinct_hashes": 200000,
+    "total_bytes": 339229814,
+    "covers": {
+      "absent": 40000,
+      "damaged": 1584,
+      "extracted": 158416
+    },
+    "max_rss_kib": 42876,
+    "journal_bytes": 198356992,
+    "scope": "Real small synthetic EPUB: validation, hash, metadata, thumbnails, persistent queue. No Drive/Android."
+  },
+  {
+    "local_transfer_files": 200000,
+    "seconds": 1039.2549057620001,
+    "killed_after_verified": 100000,
+    "seconds_before_restart": 466.99981572,
+    "remote_confirmed": 0,
+    "scope": "Local isolated copies only, all hashes compared; no Drive/Android."
+  }
+]

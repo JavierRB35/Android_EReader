@@ -23,7 +23,31 @@ internal data class RestoreIdentityMap(
 }
 
 internal object RestoreIdentityPlanner {
-    private fun normalName(name: String) = name.trim().lowercase(Locale.ROOT)
+    internal fun normalName(name: String) = name.trim().lowercase(Locale.ROOT)
+
+    internal fun bookTarget(id: String, hash: String, sameId: BookEntity?, sameHash: BookEntity?): String {
+        require(sameId == null || sameId.contentHash == hash) {
+            "La copia contiene un identificador de libro que pertenece a otra edición."
+        }
+        return sameId?.id ?: sameHash?.id ?: id
+    }
+
+    internal fun categoryTarget(incoming: CategoryEntity, sameId: CategoryEntity?, rootByName: CategoryEntity?): String {
+        require(sameId == null || sameId.name != incoming.name || sameId.parentId == incoming.parentId) {
+            "La copia contiene una categoría con ubicación incompatible."
+        }
+        require(sameId == null || normalName(sameId.name) == normalName(incoming.name)) {
+            "La copia contiene un identificador de categoría incompatible."
+        }
+        return sameId?.id ?: if (incoming.parentId == null) rootByName?.id ?: incoming.id else incoming.id
+    }
+
+    internal fun tagTarget(incoming: TagEntity, sameId: TagEntity?, sameName: TagEntity?): String {
+        require(sameId == null || normalName(sameId.name) == normalName(incoming.name)) {
+            "La copia contiene un identificador de etiqueta incompatible."
+        }
+        return sameId?.id ?: sameName?.id ?: incoming.id
+    }
 
     fun plan(snapshot: LibrarySnapshot, existingBooks: List<BookEntity>,
              existingCategories: List<CategoryEntity>, existingTags: List<TagEntity>): RestoreIdentityMap {
@@ -43,11 +67,7 @@ internal object RestoreIdentityPlanner {
         val booksById = existingBooks.associateBy { it.id }
         val booksByHash = existingBooks.associateBy { it.contentHash }
         val bookMap = snapshot.books.associate { incoming ->
-            val sameId = booksById[incoming.id]
-            require(sameId == null || sameId.contentHash == incoming.contentHash) {
-                "La copia contiene un identificador de libro que pertenece a otra edición."
-            }
-            incoming.id to (sameId?.id ?: booksByHash[incoming.contentHash]?.id ?: incoming.id)
+            incoming.id to bookTarget(incoming.id, incoming.contentHash, booksById[incoming.id], booksByHash[incoming.contentHash])
         }
 
         val categoriesById = existingCategories.associateBy { it.id }
@@ -56,26 +76,13 @@ internal object RestoreIdentityPlanner {
         val rootCats = existingCategories.filter { it.parentId == null }
             .associateBy { normalName(it.name) }
         val categoryMap = snapshot.categories.associate { incoming ->
-            val sameId = categoriesById[incoming.id]
-            require(sameId == null || sameId.name != incoming.name || sameId.parentId == incoming.parentId) {
-                "La copia contiene una categoría con ubicación incompatible."
-            }
-            require(sameId == null || normalName(sameId.name) == normalName(incoming.name)) {
-                "La copia contiene un identificador de categoría incompatible."
-            }
-            incoming.id to (sameId?.id ?:
-                if (incoming.parentId == null) rootCats[normalName(incoming.name)]?.id ?: incoming.id
-                else incoming.id)
+            incoming.id to categoryTarget(incoming, categoriesById[incoming.id], rootCats[normalName(incoming.name)])
         }
 
         val tagsById = existingTags.associateBy { it.id }
         val tagsByName = existingTags.associateBy { normalName(it.name) }
         val tagMap = snapshot.tags.associate { incoming ->
-            val sameId = tagsById[incoming.id]
-            require(sameId == null || normalName(sameId.name) == normalName(incoming.name)) {
-                "La copia contiene un identificador de etiqueta incompatible."
-            }
-            incoming.id to (sameId?.id ?: tagsByName[normalName(incoming.name)]?.id ?: incoming.id)
+            incoming.id to tagTarget(incoming, tagsById[incoming.id], tagsByName[normalName(incoming.name)])
         }
 
         return RestoreIdentityMap(bookMap, categoryMap, tagMap)

@@ -38,6 +38,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -526,27 +529,111 @@ class MainActivity : AppCompatActivity() {
         favoriteOnlyFlow.value = checked == R.id.chipFavorites
     }
 
+    // #193 large-library mode (> LibraryIndex.LARGE_LIBRARY books, complete view):
+    // bounded SQL windows instead of materialising and indexing every book.
+    private var largeMode = false
+    private var largeRequest: SearchRequest? = null
+    private var largeDocs = emptyList<com.javierrb35.bibliotecaia.data.CatalogSearchDocument>()
+    private var largeTotal = 0
+    private var largeLoading = false
+    private var largeNames: LibraryIndex.Names? = null
+
+    private data class CatalogResult(val docs: List<LibrarySearch.Entry>, val req: SearchRequest,
+                                     val found: LibrarySearch.Results, val total: Int, val large: Boolean,
+                                     val raw: List<com.javierrb35.bibliotecaia.data.CatalogSearchDocument> = emptyList())
+
+    private fun indexRequest(req: SearchRequest) =
+        LibraryIndex.Request(req.query, req.status, req.favorite, req.collection, req.filters)
+
+    /** Any change to the tables the library screen shows, conflated. */
+    private fun catalogChanges() = kotlinx.coroutines.flow.callbackFlow {
+        val observer = object : androidx.room.InvalidationTracker.Observer(arrayOf("books", "book_synopses",
+            "book_tags", "book_categories", "collection_books", "tags", "categories", "collections")) {
+            override fun onInvalidated(tables: Set<String>) { trySend(Unit) }
+        }
+        db.invalidationTracker.addObserver(observer)
+        send(Unit)
+        awaitClose { db.invalidationTracker.removeObserver(observer) }
+    }.conflate()
+
+    private suspend fun loadCatalog(req: SearchRequest, pending: Set<LibraryBatchQueue.PendingCopy>): CatalogResult =
+        withContext(Dispatchers.IO) {
+            val total = LibraryIndex.bookCount(db)
+            val large = total > LibraryIndex.LARGE_LIBRARY
+            if (large && req.mode.first) {
+                // Keep already loaded windows on refresh so the scroll position survives.
+                val keep = if (largeRequest == req) largeDocs.size.coerceAtLeast(LibraryIndex.WINDOW) else LibraryIndex.WINDOW
+                val request = indexRequest(req)
+                val docs = LibraryIndex.window(db, request, 0, keep.coerceAtMost(1000)).let { first ->
+                    if (keep <= 1000) first else first + (1000 until keep step 1000).flatMap {
+                        LibraryIndex.window(db, request, it, minOf(1000, keep - it)) }
+                }
+                val count = LibraryIndex.count(db, request)
+                val entries = docs.map { LibrarySearch.index(it, CentralCatalogue.local(it.book)) }
+                // Suggestions from the loaded window only; ordering is the SQL order.
+                val suggestions = LibrarySearch.search(entries, req.query, "ALL", false, "", false, null,
+                    LibrarySearch.Filters()).suggestions
+                CatalogResult(entries, req, LibrarySearch.Results(docs.map { it.book }, suggestions), count, true, docs)
+            } else {
+                val rows = if (large) LibraryIndex.localDocuments(db) else db.bookDao().searchDocuments().first()
+                val all = rows.map { LibrarySearch.index(it, CentralCatalogue.local(it.book)) }
+                val docs = LibraryBatchQueue.visibleEntries(all, req.mode.first, pending)
+                val found = withContext(Dispatchers.Default) {
+                    LibrarySearch.search(docs, req.query, req.status, req.favorite, req.collection,
+                        req.mode.first, req.mode.second, req.filters)
+                }
+                CatalogResult(docs, req, found, found.books.size, false)
+            }
+        }
+
+    /** Append the next window when the user nears the end of a large list. */
+    private fun loadMoreIfNeeded() {
+        val req = largeRequest ?: return
+        if (!largeMode || largeLoading || largeDocs.size >= largeTotal || req != displayedSearch) return
+        val manager = recycler.layoutManager as? LinearLayoutManager ?: return
+        if (manager.findLastVisibleItemPosition() < visibleBooks.size - 60) return
+        largeLoading = true
+        lifecycleScope.launch {
+            try {
+                val more = withContext(Dispatchers.IO) {
+                    LibraryIndex.window(db, indexRequest(req), largeDocs.size)
+                }
+                if (req != largeRequest || req != currentSearch()) return@launch
+                largeDocs = largeDocs + more
+                val books = largeDocs.map { it.book }
+                val groups = BibliographicEditions.group(books)
+                visibleBooks = groups.map { it.first() }
+                editions = groups.associateBy { it.first().id }
+                indexedBooks = indexedBooks + more.map { LibrarySearch.index(it, CentralCatalogue.local(it.book)) }
+                adapter.submit(visibleBooks, editions)
+            } finally {
+                largeLoading = false
+                recycler.post { loadMoreIfNeeded() }
+            }
+        }
+    }
+
     private fun observeCatalog() {
+        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) { loadMoreIfNeeded() }
+        })
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val documents = db.bookDao().searchDocuments().map { rows ->
-                    rows.map { LibrarySearch.index(it, CentralCatalogue.local(it.book)) }
-                }.flowOn(Dispatchers.Default)
                 val request = combine(queryFlow, statusFlow, favoriteOnlyFlow, collectionFlow, centralFlow) { q, st, f, c, m ->
                     SearchRequest(q, st, f, c, m, LibrarySearch.Filters())
                 }
-                combine(documents, request, advancedFilters, pendingRemovalCopies) { docs, req, filters, pending ->
-                    Triple(docs, req.copy(filters = filters), pending)
-                }.mapLatest { (allDocs, req, pending) ->
-                    val docs = LibraryBatchQueue.visibleEntries(allDocs, req.mode.first, pending.orEmpty())
-                    val found = withContext(Dispatchers.Default) {
-                        LibrarySearch.search(docs, req.query, req.status, req.favorite, req.collection,
-                            req.mode.first, req.mode.second, req.filters)
-                    }
-                    Triple(docs, req, found) to pending
+                combine(catalogChanges(), request, advancedFilters, pendingRemovalCopies) { _, req, filters, pending ->
+                    req.copy(filters = filters) to pending
+                }.mapLatest { (req, pending) ->
+                    loadCatalog(req, pending.orEmpty()) to pending
                 }.collect { (result, pending) ->
-                    val (docs, req, found) = result
+                    val (docs, req, found, total, large) = result
                     if (pending == null || pending != pendingRemovalCopies.value || req != currentSearch()) return@collect
+                    largeMode = large
+                    largeDocs = result.raw
+                    largeTotal = total
+                    largeRequest = if (large) req else null
+                    if (large) largeNames = null
                     indexedBooks = docs
                     displayedSearch = req
                     suggestions = found.suggestions
@@ -557,10 +644,11 @@ class MainActivity : AppCompatActivity() {
                     editions = groups.associateBy { it.first().id }
                     selection.retain(visibleBooks.map { it.id })
                     adapter.submit(visibleBooks, editions)
+                    if (large) recycler.post { loadMoreIfNeeded() }
                     renderSelection()
-                    refreshMissingOriginals()
+                    val shown = if (large) total else visibleBooks.size
                     findViewById<TextView>(R.id.txtBookCount).text =
-                        resources.getQuantityString(R.plurals.bia_ux_book_count, visibleBooks.size, visibleBooks.size)
+                        resources.getQuantityString(R.plurals.bia_ux_book_count, shown, shown)
                     val filters = req.query.isNotEmpty() || req.status != "ALL" || req.favorite || req.filters.count > 0
                     val collection = collectionFlow.value.isNotEmpty()
                     val emptyTitle = when {
@@ -582,6 +670,8 @@ class MainActivity : AppCompatActivity() {
                     renderSearchSuggestions()
                     findViewById<TextView>(R.id.btnSearchFilters).text =
                         if (req.filters.count == 0) "Filtros" else "Filtros (${req.filters.count})"
+                    // Suspends on Room: run after the visible state is complete.
+                    refreshMissingOriginals()
                 }
             }
         }
@@ -623,6 +713,9 @@ class MainActivity : AppCompatActivity() {
         val scope = indexedBooks.filter {
             if (centralFlow.value.first) it.book.contentHash in centralFlow.value.second.orEmpty() else it.local
         }
+        // Large complete view: options come from the database, not a loaded window.
+        val sqlNames = if (largeMode && centralFlow.value.first)
+            largeNames ?: LibraryIndex.names(db).also { largeNames = it } else null
         fun choice(title: String, values: List<Pair<String,String>>, selected: String): () -> String {
             container.addView(TextView(this).apply { text = title; setPadding(0,12,0,4) })
             val choices = if (values.none { it.first == selected }) values + (selected to selected) else values
@@ -634,9 +727,9 @@ class MainActivity : AppCompatActivity() {
         }
         fun names(values: List<String>) = listOf("" to "Todas") +
             values.distinct().sortedBy { LibrarySearch.normalize(it) }.map { it to it }
-        val category = choice("Categoría", names(scope.flatMap { it.categories }),old.category)
-        val tag = choice("Etiqueta", names(scope.flatMap { it.tags }),old.tag)
-        val collection = choice("Colección", names(scope.flatMap { it.collections }),old.collection)
+        val category = choice("Categoría", names(sqlNames?.categories ?: scope.flatMap { it.categories }),old.category)
+        val tag = choice("Etiqueta", names(sqlNames?.tags ?: scope.flatMap { it.tags }),old.tag)
+        val collection = choice("Colección", names(sqlNames?.collections ?: scope.flatMap { it.collections }),old.collection)
         val format = choice("Formato",listOf("" to "Todos","EPUB" to "EPUB","MOBI" to "MOBI"),old.format)
         val availability = choice("Disponibilidad",listOf("" to "Todos","local" to "Descargados","remote" to "No descargados"),old.availability)
         val sort = choice("Ordenar por",listOf("relevance" to "Relevancia","title" to "Título",
@@ -1052,16 +1145,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshMissingOriginals() {
-        val missing = CentralCatalogue.missing(db.backupDao().booksAll(),
-            BackupRoutine.browseHashes(applicationContext))
+        val missing = LibraryIndex.missing(db, BackupRoutine.browseHashes(applicationContext), limit = 1)
         findViewById<View>(R.id.btnMissingOriginals).visibility =
             if (missing.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun showMissingOriginals() {
         lifecycleScope.launch {
-            val missing = CentralCatalogue.missing(db.backupDao().booksAll(),
-                BackupRoutine.browseHashes(applicationContext))
+            val missing = LibraryIndex.missing(db, BackupRoutine.browseHashes(applicationContext))
             if (missing.isEmpty()) { refreshMissingOriginals(); return@launch }
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle(R.string.central_missing_title)

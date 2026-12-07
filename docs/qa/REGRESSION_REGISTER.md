@@ -359,3 +359,151 @@ Contrato: eventos inmutables y evidencia de movimiento cercana solo con activida
 - Corrección: conservar listado y verificación de estados SHA-256, recibos y bytes; proyectar solo los metadatos del seleccionado para descarga de un libro conocido en carpeta nombrada; reconciliación global por worker existente. Baja del seleccionado, identidad ambigua, libro desconocido y modos históricos conservan reconciliación completa. No modificar originales, esquema ni infraestructura. Trazas BiaDownload sin datos bibliográficos (lock, inventario, merge, transferencia verificada, commit), progreso por fase.
 - Regresiones: SharedLibraryJourneyTest.singleKnownDownloadMergesSelectedMetadataAndDefersUnrelatedChanges; permanentDeletionPublishesTombstoneBeforeDeletingExactOriginalAndCanResume ampliada para bloquear descarga desde catálogo obsoleto; conservar downloadSelectionCopiesBothFormatsOnceAndRetainsSuccessfulBooksOnFailure.
 - Estado: código y pruebas escritos en rama; CI, publicación y comparación física Drive antes/después pendientes. Las pruebas sintéticas no certifican latencia Drive ni aceptación integral de #138.
+
+## #193 — diario e integridad de importación masiva Windows (06/12/2026)
+Rama WIP `feature/windows-bulk-160k-20261206`, base ddc8d06c. `test_bulk_importer`
+protege EPUB/ZIP hostil, carátula dañada/ausente, balance SHA y edición distinta,
+cancelación/reanudación, muerte real de proceso en cinco fases, disco lleno,
+colisión sin sobrescritura, informe CSV seguro, inventario parcial y no escritura
+en biblioteca real. 14 pruebas nuevas y 23 anteriores correctas localmente
+(Python 3.12/Pillow 13, Linux); CI Windows y aceptación física pendientes.
+No se cambia Android ni se habilita producción: catálogo 10k/16 MiB y coordinación
+remota pendientes. Ver `docs/qa/WINDOWS_BULK_ACCEPTANCE.md` y auditoría asociada.
+
+#193, incremento Android preparado: BackupManager conserva transacción/planificador
+pero consulta libros, bajas, notas y versiones por identidades afectadas en lotes
+SQL de 400 parámetros. Regresiones instrumentadas en la clase ya incluida en startup:
+`smallImportDoesNotReadUnrelatedBooksNotesOrVersions` (3.000 ajenos, nota, versión y
+posición conservadas; versión de nota existente sin libro en el paquete) y
+`importOverSqlParameterLimitKeepsIdentityChecksAndRollsBackCollisions` (1.001,
+idempotencia y rollback por colisión de UUID). No cambia esquema ni contrato de
+sincronización. Escritas, CI pendiente. El límite 10k/16 MiB sigue sin resolver.
+
+
+#193, 06/12: ensayo local completo de 200k y 6.250 paquetes acreditado en
+WINDOWS_BULK_STRESS_20261206.md. f87eddd pasó startup/quality, incluidas consultas
+acotadas de restauración. 1a034d8 pasó Windows y self-test EXE16/16; inspección PNG
+reveló recorte por barra de tareas. Ajuste de área útil/pie preparado, nueva captura
+pendiente. CataloguePagesTest 8/8 local JVM (200k, 782 páginas, truncados/corrupción,
+recuentos, rangos, presupuesto de bytes, limpieza y relectura); no activado en sync.
+CataloguePagesDeviceTest incluido en startup, pendiente Android real/emulador.
+Modal de anotaciones: f87eddd general193/194; XML muestra foco en TextView sin modal.
+Se registra duración real de gesto, demora de inyección, foco y scroll en BiaTestTap
+para diagnosticar; no existe todavía corrección acreditada ni se omite la prueba.
+
+
+#193, b1bde3c: siete workflows SUCCESS, incluidos transporte Android y general.
+Captura Windows corregida inspeccionada; acciones/estado completos. No convertir
+intermitencia anterior en corrección acreditada. Nuevo exportador preparado:
+CatalogueExportDeviceTest compara cada campo con exportación legada, incluye PDF
+histórico, notas sin libro, bajas de notas/libros, versiones, años, favoritos,
+jerarquía y preferencias analíticas. Verifica consultas LIMIT/indexadas sin OFFSET,
+1.001 libros, 32 por consulta, cancelación sin tocar ajenos y snapshot frente a escritor
+concurrente. CatalogueRowsTest cubre claves/UTF8, campos privados excluidos y
+conservación de registros históricos. Nuevas pruebas aún pendientes de CI.
+
+
+#193, 1293364: startup 128/129. Comparación de contenido aún no ejecutada porque
+la guardia de SQL incluyó `SELECT * FROM room_table_modification_log WHERE
+invalidated = 1`, consulta interna de Room 2.6.1 (fuente verificada). Guardar XML
+local android-exporter-1293364.zip, digest 941928d428fb9a70dac4f460901d7f6f3f7613290dd9619d04dba66a58295078.
+Se excluye solo esa lectura de IDs internos; todas las 14tablas siguen obligadas a
+usar LIMIT y ninguna consulta puede usar OFFSET. Cancelación y snapshot concurrente
+sí pasaron. Transporte Android y quality correctos. Nueva prueba local de partición
+por prefijo: una alta mantiene hashes de páginas ajenas; suite 9/9, sin activar sync.
+
+
+## #193 — reconciliación paginada preparada (06/12/2026)
+
+- HEAD anterior `a6a08ae9e6e499e63fbcd9d9e3a20c6dad4fd905`: Windows, quality Android, startup, anotaciones, lectura y Scriptura SUCCESS. General `47641289920` termina 197/198: reincide `SavedAnnotationModalDeviceTest.scrollingParentOpensNoteAfterChildConsumesTouchAndSpansDisappear`, falta «Tu anotación». No atribuirlo a catálogo ni considerarlo resuelto por los otros controles. Exportador supera la guardia SQL corregida; falta extraer XML individual.
+- Implementado, aún pendiente de compilación/CI Android: CatalogueIdentityIndex temporal SQLite privado, alias globales de libros/categorías/etiquetas, exclusiones por bajas y notas; CatalogueRestorer reproduce metadatos completos en UNA transacción Room. Padres se resuelven antes de validar ubicaciones, incluso si vienen en otra página. Consultas de relaciones dirigidas y rechazo de UUID de versión con contenido distinto. No conectado a SharedLibrary; no modifica esquema ni biblioteca remota.
+- Limpieza de copias privadas diferida hasta commit global: fallos tardíos/cancelación no pueden eliminar archivos de transacciones revertidas. Siete regresiones instrumentales nuevas: alias entre páginas/idempotencia/conflictos, bajas, UUID repetidos, relación tardía ausente, corrupción/cancelación tardía, versión incompatible y limpieza privada exacta. Pendiente ejecutarlas.
+- Verificado localmente: CataloguePagesTest 9/9, 5,076 s, Kotlin 2.0.21, JVM objetivo 17, JRE 21, heap 192 MiB; sintaxis shell y diff sin errores. No es validación Android de las clases nuevas. Estrés PC 200k previo se conserva, no se repite.
+- Pendiente: CI exacta del incremento, investigar diagnóstico del gesto intermitente, estrés Android real del catálogo, historial/recibos paginados, coordinación de escritores, migración compatible y publicación incremental, productor Windows/confirmación remota, UI final y aceptación física. PR #195 sigue WIP; no merge ni release parcial. #193 prioritario por autorización expresa; preservar #194 anterior.
+
+
+## #193 — diagnóstico de gesto y actualización de base (06/12/2026)
+
+Artefacto Android general a6a08ae `15984487840` verificado con SHA-256
+`d9950ab0e54d3e57fa05489eac936d56042a75dd47d02561f793e941fe8b3210`.
+XML: exportador 3/3 correcto (comparación íntegra/índices 5,444 s; concurrente
+0,830 s; cancelación 0,253 s). Logcat del modal fallido: tap solicitado 320 ms,
+real 403 ms, despacho DOWN 82 ms, umbral largo 400 ms. SavedMarkScrollView y
+MarkedTextTap exigen duración menor que ese umbral. El helper sumaba el tiempo
+de despacho a la espera completa. Se corrige la espera hasta el plazo absoluto
+DOWN+duración solicitada; eventos reales, ruta de ventana y aserciones de modal
+se conservan. Se añade fallo explícito si el runner excede el umbral corto;
+no hay reintento ni timestamps ficticios. Pendiente CI de la corrección.
+
+Reconciliador publicado en `012891586a54bb339f3cc397c413aa23ae7e8029`, remoto
+verificado. No arrancó CI: PR en conflicto tras nuevo main `a5c232c` (#196,
+lectura bajo demanda #194). Incorporar ese main preservando su código y ambos
+registros; el encargo #193 sigue prioritario. No afirmar pruebas de 0128915.
+
+
+## Medición Android preparada — siguiente incremento
+
+`CatalogueStressDeviceTest` usa dos bases Room en disco y metadatos sintéticos
+variados, identidades UUID/SHA distintas, notas/versiones, relaciones, categorías,
+etiquetas, colecciones, posiciones, argumentos, clasificación, bajas y preferencias
+analíticas. Inserta por lotes de 256, exporta, verifica staging, restaura, reexporta
+comparando TODAS las referencias/rangos/recuentos/bytes/SHA y repite con cero altas.
+No genera EPUB ni verifica Drive; no confundir con el estrés PC previo.
+
+La suite general ejecutará 100 por defecto. Volúmenes 100/1k/10k/50k/160k/200k
+opt-in mediante `android-startup-smoke.yml`, input `catalogue_volume`; `0` conserva
+startup normal. El script específico exige resultado `passed` y volumen exacto,
+recoge JSON, commit y diagnóstico. Registra tiempos por fase, bytes de páginas,
+manifiesto, tablas y picos Java/PSS muestreados cada segundo (no máximo exhaustivo).
+Preparado; aún no compilado ni ejecutado. Sintaxis shell/YAML y diff verificados.
+
+HEAD combinado remoto `77d824d8b12767b5190f9ae7fe36ea2b0138538b`, PR sin conflictos.
+CI en curso: general 47643173538, quality 47643173526, startup 47643173640,
+lectura 47643173536, Scriptura 47643173518; Windows 47643173490 y anotaciones
+47643173507 ya SUCCESS. No cancelar estos controles para publicar el benchmark;
+revisar primero los resultados y corregir cualquier fallo del reconciliador.
+
+
+## #193 — reconciliación acreditada y origen Drive/local (06/12/2026)
+
+77d824d termina 7/7 workflows SUCCESS. General 47643173538: XML208/208, sin
+fallos/errores/skip, artefacto15985805291/SHA43ce89d197fee598c16d460d4d256c33ab550a7b7fbfc03afbeb752231799d7d
+verificado. Las siete pruebas CatalogueRestoreDeviceTest pasan (0,076–1,330 s),
+incluido rollback con originales privados, corrupción/cancelación y repetición.
+El modal antes intermitente pasa con la corrección temporal (2,847 s); no se
+elimina su aserción. Evidencia compacta en android-reconciliation-77d824d.json.
+
+El propietario facilita una raíz Drive para escritorio y el enlace a su carpeta,
+con alternativa de copia local. Inspección remota únicamente de lectura: raíz con
+biblioteca/ por autores/_Otros y auxiliares indice.csv.gz/indice.json.gz/HTML/ZIP.
+CSV con ruta, SHA-256, bytes y metadatos: candidato a enriquecimiento verificado,
+no sustituye cálculo de SHA de originales. Los datos/URLs/EPUB privados no se
+incorporan al repositorio. Índice descargado sólo para inspección, fuera del repo;
+no se importan ni modifican originales. Integración de este índice pendiente.
+
+Corregido fallo de clasificación de errores: stat inicial temporalmente fallido
+queda reintentable; si falla un nuevo escaneo de un archivo ya analizado, conserva
+su estado acreditado y marca exploración incompleta, sin inventar modificación.
+Dos pruebas sintéticas nuevas: raíz Unicode/espacios, autores/_Otros y auxiliares,
+y proveedor inaccesible/reintento. Candidato Windows ahora .3; CI nueva pendiente.
+Benchmark Android preparado en10489f1/1fe63e4; ejecutar base y volúmenes progresivos.
+
+
+## #193 — aceptación acumulativa de envíos Windows (06/12/2026)
+- Causa de riesgo: un envío de PC puede contener un SHA que otro dispositivo ya importó y editó; no es una orden para sobrescribir datos ni una restauración global. Repetir y reconciliar preservando datos previos, con bajas históricas respetadas.
+- `SharedLibraryJourneyTest.windowsHandoffPublishesOnlyVerifiedNativeOriginalsAndConverges` ampliada: dos bases Room vinculadas a carpeta sintética preexistente; comparar bytes de original y miniatura previa, argumento, categoría, etiqueta, colección, nota, subrayado, marcador, versión de nota y posición en ambos antes y después de importar. Repetir un SHA existente bajo otro id, título, autor, argumento y etiqueta incompatibles, comprobar cero altas, conservación y reconciliación; se mantienen pruebas originales de corrupción, recepción previa a originales, repetición y baja histórica.
+- CI pendiente para este incremento. La prueba usa el receptor actual de paquetes Windows y un SharedStore de archivos locales; no acredita el futuro receptor paginado en producción, ni SAF/Drive físico, ni importación real de 160k originales. Exigir prueba integrada final y aceptación física separada antes de desbloquear `Journal.transfer()`; no tocar biblioteca del propietario.
+
+
+## #193 — cursor de reconciliación por SHA (06/12/2026)
+- Fallo real: #207 run 47689834346, 147 pruebas, una fallida. XML del artefacto 16004472332 sitúa UNIQUE receipts.wire_key en CatalogueReceiptIndex.addBatch llamado desde reconcilePagedCandidate. La consulta catalogueBooks ordena por contentHash; los dos recorridos de migración/reconciliación avanzaban por id, causando repetición o salto de libros.
+- Corrección: avanzar ambos cursores por contentHash. Mantener la restricción UNIQUE estricta; no ocultar el fallo deduplicando la salida.
+- Regresión permanente: SharedLibraryJourneyTest.migrationAndReconciliationAdvanceByHashAcrossMultipleBookPages prueba 70 libros (más de dos lotes), IDs deliberadamente anteriores/posteriores a SHA, igualdad exacta de hashes y un recibo por original en ambas rutas. Conservar también la prueba Windows que detectó el fallo. Revalidación CI pendiente.
+
+## #193 — importador Windows sobre biblioteca real y adopción sin descarga (07/12/2026)
+- Riesgo detectado (lectura de la biblioteca real, sin escrituras): el estado monolítico Android admite ≈4.213 libros más (3.187 bytes/libro, 16 MiB·0,9). El importador no lo comprobaba; una importación masiva habría impedido publicar el catálogo. Corrección: tope previo a copiar, reanudable. Regresión: `test_capacity_guard_stops_before_exceeding_legacy_android_catalogue`.
+- Ineficiencia: rehash de originales ya publicados (descarga por Drive para escritorio) y listado completo por libro. Regresiones: `test_published_original_is_trusted_without_reading_destination_bytes`, `test_metadata_is_extracted_only_for_books_that_are_sent`, `test_routine_inventory_trusts_published_receipts_without_reading_bytes`, `test_inspect_library_is_read_only_and_reports_capacity`.
+- Defecto latente: el envío Windows declaraba el nombre del origen, no el instalado (colisión «(2)» u original reutilizado). Regresión: `test_handoff_declares_exact_installed_file_name`.
+- Decisión del propietario (07/12/2026): los libros importados quedan en la biblioteca, no en el dispositivo; descarga sólo de 10–15. Android acepta el documento Windows con nombre exacto y tamaño conocido idéntico sin leerlo (`SharedPcImports.trustedListing`, rutas legada y paginada); queda listado, no verificado (`catalogue_hashes`, no `hashes`). Tamaño desconocido (−1) conserva la lectura completa. `SharedStore.extract` verifica SHA-256 en cada descarga.
+- Pruebas: `pagedWindowsBatchWithKnownSizesListsBooksWithoutDownloadingOriginals` (0 lecturas en 40 libros/5 envíos, tamaño distinto bloquea el lote, descarga corrupta rechazada); adaptadas `windowsProducerFixtureIsAcceptedByAndroidWithoutConversion`, `pagedWindowsHandoffAddsVerifiedBookWithoutReplacingExistingData` y la prueba legada de envío Windows (tamaño distinto rechazado; descarga verifica). Las dos pruebas de 526 libros con tamaño desconocido mantienen 526 lecturas.
+- Ejecutado: Python 51/51; `SharedLibraryJourneyTest` 38/38 en emulador local Pixel 7a API 34. Emulador ≠ Drive físico.

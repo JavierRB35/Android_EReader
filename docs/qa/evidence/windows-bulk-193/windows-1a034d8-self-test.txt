@@ -1,0 +1,21 @@
+test_bad_opf_does_not_fall_back_to_filename (test_bulk_importer.BulkTests.test_bad_opf_does_not_fall_back_to_filename) ... ok
+test_cover_states (test_bulk_importer.BulkTests.test_cover_states) ... ok
+test_csv_formula_injection (test_bulk_importer.BulkTests.test_csv_formula_injection) ... ok
+test_disk_full_and_collision_preserve_bytes (test_bulk_importer.BulkTests.test_disk_full_and_collision_preserve_bytes) ... ok
+test_exclusive_balance_dedup_and_changed_source (test_bulk_importer.BulkTests.test_exclusive_balance_dedup_and_changed_source) ... ok
+test_exclusive_process_lock (test_bulk_importer.BulkTests.test_exclusive_process_lock) ... ok
+test_foreign_database_is_rejected_without_writing (test_bulk_importer.BulkTests.test_foreign_database_is_rejected_without_writing) ... ok
+test_hash_metadata_cover_epub2_and_3_without_source_changes (test_bulk_importer.BulkTests.test_hash_metadata_cover_epub2_and_3_without_source_changes) ... ok
+test_killed_process_resumes_each_boundary_without_duplicate (test_bulk_importer.BulkTests.test_killed_process_resumes_each_boundary_without_duplicate) ... ok
+test_partial_listing_never_becomes_missing_record_proof (test_bulk_importer.BulkTests.test_partial_listing_never_becomes_missing_record_proof) ... ok
+test_readonly_destination_audit_and_no_deletion (test_bulk_importer.BulkTests.test_readonly_destination_audit_and_no_deletion) ... ok
+test_real_originals_and_handoff_without_ia (test_bulk_importer.BulkTests.test_real_originals_and_handoff_without_ia) ... ok
+test_refuse_rehearsal_in_existing_library (test_bulk_importer.BulkTests.test_refuse_rehearsal_in_existing_library) ... ok
+test_report_cannot_overwrite_source_or_journal (test_bulk_importer.BulkTests.test_report_cannot_overwrite_source_or_journal) ... ok
+test_resume_analysis_skips_verified_records (test_bulk_importer.BulkTests.test_resume_analysis_skips_verified_records) ... ok
+test_zip_hostility_and_xml_limits (test_bulk_importer.BulkTests.test_zip_hostility_and_xml_limits) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 3.908s
+
+OK

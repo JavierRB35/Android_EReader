@@ -1,3 +1,7 @@
+# #193 — importación masiva Windows (06/12/2026)
+
+Encargo autorizado y prioritario, rama `feature/windows-bulk-160k-20261206`, PR #195 WIP. Base actual incorpora `main` e7d58f8 con #194/#196 íntegros y la versión instalada en inicio #170. Candidato Windows con diario SQLite, inventario SHA-256, EPUB/carátulas, auditoría/CSV y ensayo recuperable; estrés local hasta 200.000 EPUB y EXE en CI acreditados (detalles en `docs/qa/WINDOWS_BULK_STRESS_20261206.md`). Producción sigue bloqueada: los límites vigentes Android 10.000 recibos/16 MiB aún no están sustituidos. Códec paginado y exportador Room verificados; reconciliador global con rollback preparado, pendiente CI del HEAD combinado. Continúan pendientes integración, recibos/historial, coordinación de escritores, confirmación remota, rendimiento Android y aceptación física. No fusionar WIP ni presentar el candidato como entrega final. Últimos incrementos y evidencia se registran al final de este documento.
+
 ## #170 — versión instalada en inicio (06/12/2026)
 - Orden expresa del propietario: finalizar PR #170, cerrada administrativamente el 04/12 sin fusión. HEAD histórico ffa5224 con cuatro gates verdes (46264825710, 46264825610, 46264825584, 46264825601). Main a5c232c no contiene la funcionalidad. Recuperación del cambio original sobre main vigente preservando historial y cambios ajenos; versión real BuildConfig.VERSION_NAME debajo del subtítulo, sin tocar duración de 2 s ni backup. SplashActivityLaunchTest comprueba visibilidad, coincidencia con paquete y transición. Gates del nuevo HEAD, publicación y aceptación física pendientes.
 
@@ -767,3 +771,216 @@ El agente de diseño dejó pendiente la «revisión visual real… hasta dispone
 
 ## #172 — C11: entorno QA de la regresión general (04/12/2026)
 - HEAD `2cc5de82`: 6/7 workflows correctos, global 47215042425/job 144642219706, 189/191. WorkManager no llegó a ejecutarse: guardia de paquete `.qa` rechaza el debug ordinario del workflow. Se reutiliza `-PBIBLIOTECA_QA=true` en la suite completa, sin filtro ni exclusión, igual que startup/parity. Preserva aislamiento del trabajo programado; no cambia APK de producción. Se archivan ventanas, actividades y logcat ante fallo conservando el código de salida. El segundo fallo (`SavedAnnotationModalDeviceTest` no muestra «Tu anotación») no se reproduce en Scriptura QA del mismo SHA; `UpdateRuntime` activo fuera de QA puede robar foco (#100), hipótesis aún no demostrada. No relajar aserciones ni declarar corregido el modal hasta CI. C11 abierto 10/12. INICIO #7404616882. SIGUIENTE: acreditar ejecución real WorkManager y modal, después C11/C12; no publicar parcial.
+
+## #193 — candidato PC acreditado y restauración Android incremental preparada
+- PR #195 borrador, c66b538: Windows 47635826657, quality 47635826538 y startup
+  47635826456 SUCCESS. EXE candidato descargado, ZIP comprobado contra digest GitHub,
+  ejecutable 20.365.123 bytes, SHA256 03f0459ff448d965f76fd9c12ad8c00696dd5e021a816558fa6a6984cf18dea3.
+  No release estable, no aceptación física Windows 11/Drive.
+- Análisis local de 200.000 EPUB pequeños distintos completado, 200.000 hashes,
+  339.229.814 bytes originales, 158.416 portadas extraídas/40.000 ausentes/1.584 dañadas;
+  RSS máximo 42.876 KiB. Transferencia local con interrupción/reanudación en curso.
+- Nuevo incremento: consultas Android dirigidas en restauración, sin cambiar esquema,
+  identidades ni reconciliador. Dos nuevas regresiones en BackupRestoreInstrumentedTest;
+  CI aún pendiente. PC rechaza SQLite ajeno y exportaciones que sobrescriban origen;
+  16 pruebas nuevas correctas localmente. Self-test GUI real y captura añadidos a CI.
+- Prioridad autorizada expresamente por el propietario: #194 es un encargo anterior;
+  #193 tiene prioridad. Conservar lectura bajo demanda y coordinar cambios reales.
+  Corrección publicada en #194/#193. No reabrir ramas históricas.
+
+## #193 — objetivo activo y continuidad
+El propietario hará aceptación física Windows 11 + dos Android cuando estén listos
+los ejecutables. Misión todavía abierta. Punto exacto y siguientes acciones en
+`docs/qa/WINDOWS_BULK_NEXT.md`; no confundir candidato de diagnóstico/ensayo con
+importador masivo final. Corrección local del fixture SQLite Windows pendiente de
+publicación al finalizar gates actuales; estrés de copia/reinicio de 200k en curso.
+
+
+## #193 — ensayo local completo de 200k y revisión CI (06/12/2026)
+Copia/reanudación local completada, todos los SHA origen/destino comparados:
+200.000 originales, 6.250 paquetes y 158.416 miniaturas correctos. Informe y evidencia
+permanentes en `docs/qa/WINDOWS_BULK_STRESS_20261206.md`. f87eddd: quality, startup y
+anotaciones correctos; regresión general 193/194, modal de nota pendiente de diagnóstico.
+Windows falló por conexión SQLite del fixture sin cerrar; cierre corregido y 16/16
+locales. Publicar nueva build para verificar GUI/EXE. No hay entrega final ni release.
+
+
+## #193 — transporte acotado preparado y EXE Windows comprobado (06/12/2026)
+HEAD 1a034d8: Windows 47638053573 SUCCESS, 16/16 dentro del EXE y trabajador GUI
+real. ZIP y checksum del EXE comprobados: 20.371.702 bytes,
+825d3c2ee21af489f6c01977654701c69562763e6e80557faedf28874c95799b.
+Captura inspeccionada: pie oculto por barra de tareas en pantalla baja. Corrección
+preparada: área útil Windows y panel desplazable que cede espacio a acciones/estado;
+versión de candidato 0.1.0-candidate.2. Pendiente nueva captura CI.
+
+CataloguePages implementa páginas de 256 filas/1 MiB, manifiesto verificado y
+preparación local completa antes de replay; NO ACTIVADO en SharedLibrary. Ocho
+pruebas locales JVM correctas, incluido recorrido 200.000 registros/782 páginas
+con heap máximo 192 MiB. Prueba real org.json Android de 1.001 preparada en startup.
+Ver docs/architecture/SHARED_CATALOGUE_PAGES.md para integración pendiente: Room
+por clave, remapeo global de identidades, transacción total, migración y concurrencia.
+No confundir este transporte con catálogo integrado ni con cierre del hito 3.
+Se añaden diagnósticos de duración/foco/desplazamiento al inyector de gestos del test
+para esclarecer fallo intermitente del modal; sin reintentar ni suavizar aserciones.
+
+
+#193: 1a034d8 completó 4/5 controles correctos (Windows, quality, startup, anotaciones).
+General47638053516 falló1/194 por panel del diccionario que no desaparece con Atrás,
+antecedente ya registrado; modal de nota no falló en esta ejecución. Ambos requieren
+diagnóstico, no declarar corregidos por intermitencia. Nuevo incremento067c242
+prepara transporte por páginas no activado, pruebaAndroid, diagnósticos de gesto y
+ajuste visualWindows. Desconexión temporal resuelta; HEAD comprobado antes de push.
+
+
+## #193 — b1bde3c acreditado y exportador Room preparado (06/12/2026)
+Los siete workflows de b1bde3c terminaron SUCCESS: Windows47639177199,
+quality47639177196, startup47639177249, general47639177244, anotaciones47639177274,
+Scriptura47639177246 y lectura47639177286. CataloguePagesDeviceTest se ejecutó en
+startup; transporte todavía no activado. El general correcto no acredita una
+corrección de los fallos intermitentes anteriores; se conservan diagnósticos.
+Nueva captura Windows inspeccionada: pie y estado visibles, sin solapamiento con
+barra de tareas. Self-test EXE 16/16, evidencia en docs/qa/evidence/windows-bulk-193.
+
+Preparado CatalogueExporter: snapshot consistente dentro de transacción Room,
+consultas por clave con índices y lotes de 32, codificación incremental a 256 filas/1 MiB,
+serializadores BackupCodec compartidos sin cambiar campos, preparación local y
+limpieza propia ante cancelación/fallo. CatalogueRows conserva orden SQL BINARY
+mediante claves hex UTF-8 y reutiliza validador de entidades existente. No publica
+catálogo ni recibos/historial, no se conecta aún a SharedLibrary.
+Ocho pruebas de transporte reejecutadas tras adaptar Encoder: correctas localmente,
+6,041s Xmx192m. EXPLAIN localSQLite confirma índices, no pruebaAndroid. Cinco nuevas
+pruebas JVM de filas y tres instrumentadas de exportación (1001 libros, todos los
+campos/relaciones, cancelación, escritura concurrente e índices) preparadas; CI pendiente.
+
+
+## #193 — resultados de exportación y partición estable (06/12/2026)
+1293364: quality47640317321 SUCCESS (compila queries Room con tuplas y pruebas JVM).
+Startup47640317348:128/129. XML descargado/verificado: transporte Android correcto
+0,278s, exportación frente a escritor concurrente correcta 0,602 s, cancelación correcta
+0,226s. Comparación de contenido se detuvo en línea91, antes de comparar datos:
+la guardia genérica SELECT * incluyó la consulta interna sin LIMIT de
+Room 2.6.1 InvalidationTracker (`room_table_modification_log`). Fuente de la dependencia
+inspeccionada. Se excluye únicamente ese registro interno y se exige consulta
+acotada para cada una de las 14tablas de metadatos; aserciones de contenido e índices
+conservadas. No afirmar todavía igualdad completa ni planes Android acreditados.
+
+Partición por prefijo preparada: el encoder corta también entre los primeros 5
+caracteres de la clave (k + 4 dígitos hex UTF-8, dos caracteres de SHA/UUID). Una inserción
+no desplaza páginas de otros prefijos. Regresión nueva verifica hashes invariables
+de seis páginas ajenas tras añadir un registro. Nueve pruebas JVM locales correctas,
+5,321s Xmx192m; 200k registros conservados. Catálogo todavía no activado.
+
+General 47640317320 terminado: 197/198, mismo único fallo de guardia SQL del test
+de exportación; sin errores adicionales. Todos los controles de 1293364 finalizaron.
+
+
+## #193 — reconciliación paginada preparada (06/12/2026)
+
+- HEAD anterior `a6a08ae9e6e499e63fbcd9d9e3a20c6dad4fd905`: Windows, quality Android, startup, anotaciones, lectura y Scriptura SUCCESS. General `47641289920` termina 197/198: reincide `SavedAnnotationModalDeviceTest.scrollingParentOpensNoteAfterChildConsumesTouchAndSpansDisappear`, falta «Tu anotación». No atribuirlo a catálogo ni considerarlo resuelto por los otros controles. Exportador supera la guardia SQL corregida; falta extraer XML individual.
+- Implementado, aún pendiente de compilación/CI Android: CatalogueIdentityIndex temporal SQLite privado, alias globales de libros/categorías/etiquetas, exclusiones por bajas y notas; CatalogueRestorer reproduce metadatos completos en UNA transacción Room. Padres se resuelven antes de validar ubicaciones, incluso si vienen en otra página. Consultas de relaciones dirigidas y rechazo de UUID de versión con contenido distinto. No conectado a SharedLibrary; no modifica esquema ni biblioteca remota.
+- Limpieza de copias privadas diferida hasta commit global: fallos tardíos/cancelación no pueden eliminar archivos de transacciones revertidas. Siete regresiones instrumentales nuevas: alias entre páginas/idempotencia/conflictos, bajas, UUID repetidos, relación tardía ausente, corrupción/cancelación tardía, versión incompatible y limpieza privada exacta. Pendiente ejecutarlas.
+- Verificado localmente: CataloguePagesTest 9/9, 5,076 s, Kotlin 2.0.21, JVM objetivo 17, JRE 21, heap 192 MiB; sintaxis shell y diff sin errores. No es validación Android de las clases nuevas. Estrés PC 200k previo se conserva, no se repite.
+- Pendiente: CI exacta del incremento, investigar diagnóstico del gesto intermitente, estrés Android real del catálogo, historial/recibos paginados, coordinación de escritores, migración compatible y publicación incremental, productor Windows/confirmación remota, UI final y aceptación física. PR #195 sigue WIP; no merge ni release parcial. #193 prioritario por autorización expresa; preservar #194 anterior.
+
+
+## #193 — diagnóstico de gesto y actualización de base (06/12/2026)
+
+Artefacto Android general a6a08ae `15984487840` verificado con SHA-256
+`d9950ab0e54d3e57fa05489eac936d56042a75dd47d02561f793e941fe8b3210`.
+XML: exportador 3/3 correcto (comparación íntegra/índices 5,444 s; concurrente
+0,830 s; cancelación 0,253 s). Logcat del modal fallido: tap solicitado 320 ms,
+real 403 ms, despacho DOWN 82 ms, umbral largo 400 ms. SavedMarkScrollView y
+MarkedTextTap exigen duración menor que ese umbral. El helper sumaba el tiempo
+de despacho a la espera completa. Se corrige la espera hasta el plazo absoluto
+DOWN+duración solicitada; eventos reales, ruta de ventana y aserciones de modal
+se conservan. Se añade fallo explícito si el runner excede el umbral corto;
+no hay reintento ni timestamps ficticios. Pendiente CI de la corrección.
+
+Reconciliador publicado en `012891586a54bb339f3cc397c413aa23ae7e8029`, remoto
+verificado. No arrancó CI: PR en conflicto tras nuevo main `a5c232c` (#196,
+lectura bajo demanda #194). Incorporar ese main preservando su código y ambos
+registros; el encargo #193 sigue prioritario. No afirmar pruebas de 0128915.
+
+
+## Base actualizada con #194
+Main `a5c232c` incorporado a la rama WIP #193: todos los archivos de código,
+pruebas y notas de #196 se conservan idénticos. Único conflicto manual en cabecera
+de DEVELOPMENT_STATE, resuelto conservando ambos registros. CI del resultado
+combinado pendiente; ningún merge de #193 a main ni publicación parcial.
+
+
+## Medición Android preparada — siguiente incremento
+
+`CatalogueStressDeviceTest` usa dos bases Room en disco y metadatos sintéticos
+variados, identidades UUID/SHA distintas, notas/versiones, relaciones, categorías,
+etiquetas, colecciones, posiciones, argumentos, clasificación, bajas y preferencias
+analíticas. Inserta por lotes de 256, exporta, verifica staging, restaura, reexporta
+comparando TODAS las referencias/rangos/recuentos/bytes/SHA y repite con cero altas.
+No genera EPUB ni verifica Drive; no confundir con el estrés PC previo.
+
+La suite general ejecutará 100 por defecto. Volúmenes 100/1k/10k/50k/160k/200k
+opt-in mediante `android-startup-smoke.yml`, input `catalogue_volume`; `0` conserva
+startup normal. El script específico exige resultado `passed` y volumen exacto,
+recoge JSON, commit y diagnóstico. Registra tiempos por fase, bytes de páginas,
+manifiesto, tablas y picos Java/PSS muestreados cada segundo (no máximo exhaustivo).
+Preparado; aún no compilado ni ejecutado. Sintaxis shell/YAML y diff verificados.
+
+HEAD combinado remoto `77d824d8b12767b5190f9ae7fe36ea2b0138538b`, PR sin conflictos.
+CI en curso: general 47643173538, quality 47643173526, startup 47643173640,
+lectura 47643173536, Scriptura 47643173518; Windows 47643173490 y anotaciones
+47643173507 ya SUCCESS. No cancelar estos controles para publicar el benchmark;
+revisar primero los resultados y corregir cualquier fallo del reconciliador.
+
+
+## #193 — reconciliación acreditada y origen Drive/local (06/12/2026)
+
+77d824d termina 7/7 workflows SUCCESS. General 47643173538: XML208/208, sin
+fallos/errores/skip, artefacto15985805291/SHA43ce89d197fee598c16d460d4d256c33ab550a7b7fbfc03afbeb752231799d7d
+verificado. Las siete pruebas CatalogueRestoreDeviceTest pasan (0,076–1,330 s),
+incluido rollback con originales privados, corrupción/cancelación y repetición.
+El modal antes intermitente pasa con la corrección temporal (2,847 s); no se
+elimina su aserción. Evidencia compacta en android-reconciliation-77d824d.json.
+
+El propietario facilita una raíz Drive para escritorio y el enlace a su carpeta,
+con alternativa de copia local. Inspección remota únicamente de lectura: raíz con
+biblioteca/ por autores/_Otros y auxiliares indice.csv.gz/indice.json.gz/HTML/ZIP.
+CSV con ruta, SHA-256, bytes y metadatos: candidato a enriquecimiento verificado,
+no sustituye cálculo de SHA de originales. Los datos/URLs/EPUB privados no se
+incorporan al repositorio. Índice descargado sólo para inspección, fuera del repo;
+no se importan ni modifican originales. Integración de este índice pendiente.
+
+Corregido fallo de clasificación de errores: stat inicial temporalmente fallido
+queda reintentable; si falla un nuevo escaneo de un archivo ya analizado, conserva
+su estado acreditado y marca exploración incompleta, sin inventar modificación.
+Dos pruebas sintéticas nuevas: raíz Unicode/espacios, autores/_Otros y auxiliares,
+y proveedor inaccesible/reintento. Candidato Windows ahora .3; CI nueva pendiente.
+Benchmark Android preparado en10489f1/1fe63e4; ejecutar base y volúmenes progresivos.
+
+
+## #193 — continuidad ChatGPT, 06/12/2026
+- `ee6dde0` corrige extracción del informe tras desinstalación QA por Gradle. Startup run 47647799968, job 146076660816: SUCCESS, 160.000 libros, 720.244 filas, 4.258 páginas, 232.900.960 bytes de páginas, manifiesto 1.405.260 bytes. Semilla 60.058 ms; exportación 55.786; staging 24.705; restauración 154.497; verificación 41.711; repetición 147.759; reverificación 40.977. Pico Java muestreado 40.140.728 B; PSS 144.233 KiB (519 muestras). Artefacto 15987117966, SHA-256 declarado por GitHub 3c4b0c76085744e05288008e483f717b15d43958dea05b5c48f3cf8a1ae4afcd; informe y gate JUnit correctos en log. Sin SAF, originales ni UI. Otros 5 workflows verdes; Scriptura-style falló por HTTP 429 de dependencias, no defecto funcional acreditado. No repetir benchmark Windows.
+- PR #197: startup 47646771454, 139 pruebas finalizadas sin fallos; fusionada exclusivamente en rama #195, commit `6e6d128e4091d86ebde44b6b1be550c673529313`. CI de conjunto 47649369909 y demás workflows en curso. No fusionada a main.
+- Rama derivada `feature/193-receipt-index-scale`: índice SQLite privado desechable de recibos, búsqueda por hash y clave incremental, comparación de todos los recibos sin listas globales, transacción por lote, alias preservados, duplicado revierte lote. Amplía benchmark a 160k recibos y exige sus conteos, tiempos de indexación y lookup en CI. Pruebas pendientes; no activar en SharedLibrary. Los recibos siguen siendo declaraciones, no verificación de bytes remotos. Se mantiene la rama #195 intacta mientras ejecuta CI útil. Pendientes: lectura selectiva remota, historial, coordinación/migración de escritores, integración de producción, navegación/búsqueda/UI, EXE/APK y aceptación física.
+
+
+## #193 — 160k con recibos, 06/12/2026
+- PR #198 HEAD b52d096: run 47649599925, startup job 146082376364 SUCCESS, 140 pruebas; stress job 146082376046 SUCCESS, 160.000 libros + 160.000 recibos sintéticos, 880.244 filas, 5.026 páginas, 296.343.642 bytes, manifiesto 1.914.883 bytes (cerca del límite de 2 MiB: no garantizar volúmenes o densidades de metadatos superiores). Semilla 173.419 ms; export 76.553; stage 21.963; índice 45.948; comparación de todos los recibos y búsquedas selectivas 3.741; restore 149.595; verify 59.487; repeat 144.456; verifyRepeat 59.854. Heap 39.202.536 B; PSS 145.025 KiB, 725 muestras. Artefacto 15988860473, SHA256 declarado d8dfe1c8ff145480030ed176668b01a9ca0c2b7a2a71b9bf4e97efe65649c9c6. CI confirma informe y JUnit. No se ha probado Drive/originales reales ni UI a escala. #195 revalidación de regresión general 47649370038/job 146087130426 aún en curso; no cancelar con fusión de #198.
+- Trabajo independiente en rama feature/193-selective-receipt-pages, base #198: e8a1da8 incorpora consulta de recibos por SHA y cursor en un manifiesto explícito; abre solo páginas intersectadas y verifica tamaño/digest/códec; las declaraciones no acreditan original ni generación completa. 01dff17 añade regresión con 270 alias y corrupción relevante/irrelevante. No activado en producción. Falta CI de este incremento y completar coordinación de escritores, historial, catálogo UI y compatibilidad/migración. El límite de manifiesto requiere solución acotada con compatibilidad, no una eliminación indiscriminada del límite.
+
+
+## #193 — selección y enriquecimiento CSV en Windows, 06/12/2026
+- Encargo explícito del propietario: ChatGPT desarrolla este incremento en rama independiente `feature/193-windows-index-metadata`, base 1566132d; no modificar Android ni ramas de otros agentes. `bulk_index.py` acepta CSV/CSV.GZ UTF-8 de cabecera libid,title,authors,description,labels,published,pagecount,filename,sha256sum,size,serie,serieseq. SQLite temporal en disco, lectura acotada, identidad SHA/tamaño del índice revalidada, ruta relativa validada sólo como etiqueta (nunca apertura desde CSV), asociación por SHA calculado y tamaño, rechazo de duplicados ambiguos, filas inválidas y discrepancias. Etiquetas separadas por ' & '. Metadatos de índice prevalecen si no vacíos; fallback EPUB, sin IA. Fecha/páginas/serie en metadatos extendidos (no afirmar visualización Android). Se conserva índice y metadatos analizados en diario; si cambian bytes/selección tras análisis, iniciar diario nuevo. No se toca biblioteca real ni se incorpora CSV privado.
+- `bulk_app.py` candidato .4: selector independiente de CSV/CSV.GZ, detección automática junto a raíz o su contenedora, opción sin índice, diario local automático si vacío, resumen de coincidencias/argumentos/filas inválidas/discrepancias; `bulk_importer.py` persiste resultados y añade estado de índice a CSV de auditoría. Pruebas sintéticas: ruta/renombre, gzip, comillas/multilínea/Unicode, argumentos y etiquetas en paquete, hash/tamaño erróneos, ambiguos, traversal, pausa/reinicio y cambio del índice, cabecera inválida, detección ambigua, protección contra sobrescritura; prueba del selector real (diálogo simulado) y GUI/EXE con tres argumentos. CI Windows pendiente; transferencia de producción sigue bloqueada, no fusionar a main ni publicar candidato como entrega final.
+
+
+## #193 — controles y reducción del manifiesto, 06/12/2026
+- PR #198 fusionada exclusivamente en #195 mediante b4d1fcb; #199 HEAD 99314c1 startup run 47651665766/job 146088882379 SUCCESS, 141 pruebas. #199 fusionada exclusivamente en #195 mediante 3df5a4e063980f6a162eeb1971e3f53663ebfb1e. Consulta selectiva probada con alias y páginas corruptas, no equivale a verificar el original remoto.
+- #195 b4d1fcb: seis workflows verdes, incluida regresión general 47652249936; viaje lector 47652249899/job 146090733343 falla antes de instrumentación por HTTP 429 Maven Central. Nuevo HEAD 3df5a4e requiere sus propios gates (no repetir el antiguo si el HEAD cambia). No fusionar a main ni tocar #194/#196.
+- PR #200 c11f184: startup 47652413588 SUCCESS, paridad Android 14 job 146091234718 SUCCESS (26 tests), Android 16 job 146091234904 falla por HTTP 429 antes de emulador. Reintento exclusivo de jobs fallidos 47652413638 solicitado y confirmado; pendiente. No eliminar aserciones originales. La causa exacta de la intermitencia de Back aún no está acreditada; corrección candidata y prueba de ventana separadas.
+- Rama derivada feature/193-compact-manifest: nuevo formato V4 con referencias compactas y codificación reversible de claves/digests, sin aumentar límites de bytes (2 MiB), páginas (8192), filas, profundidad ni tamaño de clave; conserva lectura V3 y verifica versión de nombre/bytes. Cambios sólo en el transporte candidato (no activado en SharedLibrary). Prueba JVM de 7.000 descriptores con claves largas que exceden V3, rechazo de malformaciones y duplicados, compatibilidad V3; instrumentación de publicación V4 + lectura V3 + rechazo de nombre erróneo. Benchmark Android 160k con recibos exige manifestVersion=4. Pendiente CI, medir ahorro real. No se afirma capacidad ilimitada ni que se haya resuelto toda densidad de anotaciones. Pendiente navegación: MainActivity.observeCatalog sigue materializando todos los searchDocuments y entradas normalizadas; preservar búsqueda difusa, filtros, agrupación bibliográfica y selección múltiple cuando se sustituya. Pendiente coordinación de escritores e historial, integración con SharedLibrary, confirmación física, publicación.
+
+
+## #193 — controles acreditados y coordinación de ramas
+- #202 851578ae: Windows 47665073538 (22 pruebas masivas + EXE) y startup 47665073551 SUCCESS. Fusionada en #195 mediante ed4e6d4; nuevos gates iniciados. No activar producción.
+- #201 dce3c53: startup 47663990792 y benchmark job 146127714924 SUCCESS, 160000 libros y recibos, manifiesto V4 1.183.356 bytes, Java heap muestreado 28.464.632 bytes, PSS 155.173 KiB. No acredita originales ni Drive físico.
+- Se incorporan los archivos de #195 sin modificar navegación ni perder cambios de splash/Windows. Resolver únicamente la divergencia documental conservando ambos registros. Prueba de aceptación acumulativa de #193 comentario 7459770114 obligatoria.

@@ -1,0 +1,63 @@
+{
+  "commit": "77d824d8b12767b5190f9ae7fe36ea2b0138538b",
+  "run": 47643173538,
+  "artifact": 15985805291,
+  "artifactSha256": "43ce89d197fee598c16d460d4d256c33ab550a7b7fbfc03afbeb752231799d7d",
+  "suite": {
+    "tests": 208,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "selectedTests": [
+    {
+      "name": "lateLocalCorruptionOrCancellationRollsBackEveryEarlierPageAndFileEffect",
+      "classname": "com.javierrb35.bibliotecaia.backup.CatalogueRestoreDeviceTest",
+      "time": "0.954",
+      "passed": true
+    },
+    {
+      "name": "crossPageIdentitiesPreserveLocalCopiesHierarchyNotesAndConflictsIdempotently",
+      "classname": "com.javierrb35.bibliotecaia.backup.CatalogueRestoreDeviceTest",
+      "time": "1.33",
+      "passed": true
+    },
+    {
+      "name": "successfulGlobalCommitRetiresOnlyTheDeletedOwnedCopy",
+      "classname": "com.javierrb35.bibliotecaia.backup.CatalogueRestoreDeviceTest",
+      "time": "0.076",
+      "passed": true
+    },
+    {
+      "name": "lateMissingRelationRollsBackBooksTombstoneAndPrivateFileRemoval",
+      "classname": "com.javierrb35.bibliotecaia.backup.CatalogueRestoreDeviceTest",
+      "time": "0.531",
+      "passed": true
+    },
+    {
+      "name": "staleBookDataAndItsVersionsAreFilteredAcrossPagesByTombstone",
+      "classname": "com.javierrb35.bibliotecaia.backup.CatalogueRestoreDeviceTest",
+      "time": "0.526",
+      "passed": true
+    },
+    {
+      "name": "existingVersionUuidCannotSilentlyDiscardDifferentIncomingText",
+      "classname": "com.javierrb35.bibliotecaia.backup.CatalogueRestoreDeviceTest",
+      "time": "0.529",
+      "passed": true
+    },
+    {
+      "name": "repeatedBookUuidAcrossPagesFailsBeforeChangingDestination",
+      "classname": "com.javierrb35.bibliotecaia.backup.CatalogueRestoreDeviceTest",
+      "time": "0.226",
+      "passed": true
+    },
+    {
+      "name": "scrollingParentOpensNoteAfterChildConsumesTouchAndSpansDisappear",
+      "classname": "com.javierrb35.bibliotecaia.reader.annotations.SavedAnnotationModalDeviceTest",
+      "time": "2.847",
+      "passed": true
+    }
+  ],
+  "scope": "Android API34 emulator; no real Drive or physical Windows/Android acceptance"
+}
