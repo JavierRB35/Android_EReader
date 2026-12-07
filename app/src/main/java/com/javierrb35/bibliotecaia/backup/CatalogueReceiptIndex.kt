@@ -37,6 +37,30 @@ internal class CatalogueReceiptIndex private constructor(
         } finally { db.endTransaction() }
     }
 
+    /** Union of independently validated generations. Exact repeats are normal;
+     * a conflicting size or name for the same wire key is never overwritten. */
+    fun mergeBatch(receipts: List<SharedLibrary.Receipt>) {
+        check(!closed)
+        require(receipts.size <= CataloguePages.MAX_ROWS)
+        db.beginTransaction()
+        try {
+            db.compileStatement("INSERT OR IGNORE INTO receipts(wire_key,hash,name,bytes) VALUES (?,?,?,?)").use { insert ->
+                for (receipt in receipts) {
+                    val key = CatalogueReceiptCodec.key(receipt)
+                    insert.bindString(1, key)
+                    insert.bindString(2, receipt.hash)
+                    insert.bindString(3, receipt.name)
+                    insert.bindLong(4, receipt.bytes)
+                    if (insert.executeInsert() == -1L) {
+                        require(query("SELECT hash,name,bytes FROM receipts WHERE wire_key=?", arrayOf(key))
+                            .singleOrNull() == receipt) { "Recibos incompatibles entre generaciones." }
+                    }
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
     /** Bounded keyset lookup, including multiple names for one original. */
     fun forHash(hash: String, after: String = "", limit: Int = 64): List<SharedLibrary.Receipt> {
         check(!closed)
