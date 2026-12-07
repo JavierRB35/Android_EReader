@@ -120,3 +120,32 @@ local. Índice152.080 filas, hashes/rutas declarados distintos; NO verifica libr
 reales ni inventario Drive. Integrar lector incremental validado en disco y
 contraste por SHA/tamaño antes de aprovechar campos. No publicar CSV ni registros
 reales en GitHub. No descargar el ZIP web de2,19 GB ni originales en masa.
+
+## 07/12/2026 — importador Windows frente a la biblioteca real (550201e)
+
+- Objetivo confirmado por el propietario: importación de ~160.000 libros
+  (origen local completo: 152.080 EPUB, 151 GiB). Drive declara 400 GiB, 269 GiB libres.
+- Inspección de solo lectura de la biblioteca real (`pc_importer.py --inspect`, 0,9 s,
+  sin hashes, descargas ni escrituras): 1 propietario, generación 292, 524 libros,
+  524/524 recibos visibles por nombre y tamaño, 0 originales sin recibo, 4 bajas,
+  estado 1.669.507 bytes (3.187 bytes/libro). **Capacidad del contrato legado: 4.213 libros.**
+- Consecuencia: `import_selection` se detiene antes de copiar más libros de los que
+  admite el estado monolítico Android (16 MiB · 0,9 / 10.000 recibos, contando
+  envíos pendientes); reintentar reanuda sin duplicar. Prueba permanente.
+- Eficiencia: un índice de destino por ejecución; originales publicados se aceptan
+  por recibo nombre+tamaño sin releer bytes (#138; `verify_existing` para auditoría);
+  metadatos sólo de libros enviados. Medido con 1.169 EPUB reales en destino local
+  aislado: 112,9 s → 50,2 s; repetición 34,2 s → 3,4 s. `Journal.refresh_destination`
+  aplica la misma confianza en recibos (`full_hash` conserva la auditoría).
+- 50 pruebas Python locales OK; autocomprobación GUI OK. No se ha escrito en la biblioteca real.
+
+### Camino crítico para 160.000 (no resuelto)
+
+1. Activar en producción el catálogo paginado (#206–#208 hoy sólo `internal`/pruebas):
+   sincronización rutinaria, descargas y publicación de cambios locales.
+2. Compatibilidad: un APK antiguo sólo lee el estado legado. Antes de superar la
+   capacidad legada, todos los Android deben tener la versión paginada; el importador
+   debe exigir cabecera paginada acreditada y no limitarse al tope legado.
+3. Interfaz Android a 160k: `searchDocuments`/`LibrarySearch` materializan y filtran
+   todo en memoria; requiere consulta/paginación en Room (FTS) antes de la importación.
+4. Ejecutables, versión, aceptación física (Windows + dos Android) por lotes crecientes.
