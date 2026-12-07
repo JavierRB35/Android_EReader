@@ -159,3 +159,18 @@ reales en GitHub. No descargar el ZIP web de2,19 GB ni originales en masa.
   «Activación»); puerta Windows por cabezas de todos los escritores legados.
   Biblioteca real hoy: modo legado, 1 dispositivo sin cabeza (se publicará al
   instalar la nueva APK). Siguiente: caché de páginas y búsqueda Room paginada.
+
+### 07/12 — biblioteca grande en Android (capa de datos; pantalla pendiente)
+Medición Pixel 7a API 34 emulador, heap app 192 MiB (`LibraryScaleDeviceTest`,
+`-e libraryVolume`): flujo actual `searchDocuments`+`LibrarySearch` a 20k = carga
+1,8 s, índice 16,5 s, 90 MiB; **a 160k OOM**. `LibraryIndex` (FTS4 unicode61 sin
+diacríticos + tabla de orden indexada, ambas mantenidas por triggers, fuera del
+esquema Room, reconstruibles): 160k en caliente inicio 17 ms, «garcia» 22 ms, término
+casi universal 300 ms, recuentos ≤40 ms, heap ≈0; en frío primera consulta 0,7–2,2 s.
+Construcción inicial 33 s; con triggers activos durante la carga 160k: 163 s frente a
+82 s (+~0,5 ms/libro, una vez). `LibraryIndexDeviceTest`: acentos, prefijos, 9 filtros,
+relevancia, triggers (incluye renombre de etiqueta y borrado), ventanas sin duplicados,
+reconstrucción. Modo grande (>5.000 libros) sin tolerancia a erratas ni subcadenas
+internas; bibliotecas pequeñas conservan LibrarySearch íntegro.
+Siguiente: conectar MainActivity (ventanas al hacer scroll, opciones de filtros por
+consulta, ediciones agrupadas por ventana, modo central) y mejora visual.
