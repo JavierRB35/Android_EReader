@@ -984,3 +984,29 @@ Benchmark Android preparado en10489f1/1fe63e4; ejecutar base y volúmenes progre
 - #202 851578ae: Windows 47665073538 (22 pruebas masivas + EXE) y startup 47665073551 SUCCESS. Fusionada en #195 mediante ed4e6d4; nuevos gates iniciados. No activar producción.
 - #201 dce3c53: startup 47663990792 y benchmark job 146127714924 SUCCESS, 160000 libros y recibos, manifiesto V4 1.183.356 bytes, Java heap muestreado 28.464.632 bytes, PSS 155.173 KiB. No acredita originales ni Drive físico.
 - Se incorporan los archivos de #195 sin modificar navegación ni perder cambios de splash/Windows. Resolver únicamente la divergencia documental conservando ambos registros. Prueba de aceptación acumulativa de #193 comentario 7459770114 obligatoria.
+
+## 07/12/2026 — #193 publicado en v0.1.297
+
+- PR #208 → #195 → `main` 5055e1414f3905d389adaa2bbf9a79ac66ebabec (squash). CI #195 9/9
+  (incluye estrés de catálogo 160.000 sintéticos; dos fallos de infraestructura —descarga
+  junit y ANR de sistema previo a pruebas en API 36— superados al repetir). CI `main`:
+  quality gate, startup smoke y Windows en verde.
+- Release automática **v0.1.297** (versionCode 100297 > 100292), marcada como última,
+  commit 5055e14, firma idéntica a v0.1.292 (cert SHA-256 ad267ccb…6ae), APK
+  sha256 17c952ec3178677c139a6560e2cc76788f1824de72a885c51972dfc896547f30 verificado.
+  Descarga: https://github.com/JavierRB35/Android_EReader/releases/download/v0.1.297/BibliotecaIA-v0.1.297.apk
+- Incluye: importador Windows con inspección de solo lectura, tope legado y puerta de
+  compatibilidad paginada; adopción Windows sin descarga (verificación al descargar);
+  catálogo paginado activo en syncMetadata con caché verificada de páginas; biblioteca
+  grande (>5.000) por ventanas FTS4. Detalle: docs/qa/WINDOWS_BULK_NEXT.md,
+  SHARED_CATALOGUE_PAGES.md, REGRESSION_REGISTER.md.
+- Biblioteca real (solo lectura): 524 libros, catálogo íntegro, modo legado, capacidad
+  4.213; pasará a paginado (≤200.000) cuando cada Android publique su cabeza con v0.1.297.
+- Ramas `feature/193-paged-windows-batch` y `feature/windows-bulk-160k-20261206` íntegras
+  en main y sin PR dependiente; **no eliminadas** porque una sesión bifurcada podría
+  usarlas. Eliminar tras confirmarlo.
+- Pendiente: aceptación física (Windows 11 + dos Android) por lotes crecientes; el
+  propietario descarga sólo 10–15 libros. Limitación previa: títulos/autores no se
+  sobrescriben entre dispositivos (MetadataReconciler). Nota de la release arrastra una
+  viñeta histórica («importación masiva de producción sigue bloqueada»), válida sólo
+  para el candidato masivo, no para el importador Windows publicado.
