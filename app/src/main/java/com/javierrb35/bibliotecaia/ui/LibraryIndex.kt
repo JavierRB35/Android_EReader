@@ -122,6 +122,38 @@ internal object LibraryIndex {
             count("SELECT count(*) FROM $RANK k JOIN books b ON b.rowid=k.r AND b.id=k.id") == books
     }
 
+    /** Device view of a large library: only books with a local copy (a handful). */
+    fun localDocuments(db: AppDatabase): List<CatalogSearchDocument> =
+        db.bookDao().searchWindow(SimpleSQLiteQuery("$PROJECTION WHERE b.localPath != ''"))
+
+    /** Filter dialog options without materialising the catalogue. */
+    data class Names(val categories: List<String>, val tags: List<String>, val collections: List<String>)
+    fun names(db: AppDatabase): Names {
+        fun list(sql: String) = db.query(SimpleSQLiteQuery(sql)).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+        return Names(
+            list("SELECT DISTINCT c.name FROM categories c JOIN book_categories x ON x.categoryId=c.id ORDER BY c.name COLLATE LOCALIZED"),
+            list("SELECT DISTINCT t.name FROM tags t JOIN book_tags x ON x.tagId=t.id ORDER BY t.name COLLATE LOCALIZED"),
+            list("SELECT DISTINCT c.name FROM collections c JOIN collection_books x ON x.collectionId=c.id ORDER BY c.name COLLATE LOCALIZED"))
+    }
+
+    /** CentralCatalogue.missing over keyset batches; never a list of every book. */
+    suspend fun missing(db: AppDatabase, verified: Set<String>?, limit: Int = 200): List<com.javierrb35.bibliotecaia.data.BookEntity> {
+        val result = ArrayList<com.javierrb35.bibliotecaia.data.BookEntity>()
+        var after = ""
+        var inclusive = true
+        while (result.size < limit) {
+            val batch = db.backupDao().catalogueBooks(after, inclusive, 512)
+            if (batch.isEmpty()) break
+            batch.filterTo(result) { !com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) &&
+                (verified == null || it.contentHash !in verified) }
+            after = batch.last().contentHash
+            inclusive = false
+        }
+        return result.take(limit)
+    }
+
     data class Request(val query: String, val status: String, val favorite: Boolean,
                        val collectionId: String, val filters: LibrarySearch.Filters)
 
