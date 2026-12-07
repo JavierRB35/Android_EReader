@@ -286,7 +286,9 @@ internal class StorageSetupWizard(
 
     private fun showUnifiedResult() {
         show("Biblioteca preparada en este dispositivo",
-            "Originales y datos de lectura comprobados. En el otro dispositivo, selecciona esta misma carpeta. " +
+            if (SharedLibrary.SYNC_DISABLED) "Catálogo leído. ${com.javierrb35.bibliotecaia.sync.PcCatalogue.status(activity)}\n" +
+                "Los libros que importes aquí se subirán solos a esta carpeta. En otros dispositivos, selecciona la misma carpeta."
+            else "Originales y datos de lectura comprobados. En el otro dispositivo, selecciona esta misma carpeta. " +
                 "No es necesario crear archivos de progreso ni copias por dispositivo. La comprobación de acceso desde el otro equipo sigue pendiente.",
             "Terminar" to { pause() }, closeLabel = null)
     }
