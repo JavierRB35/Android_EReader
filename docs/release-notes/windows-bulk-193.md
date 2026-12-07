@@ -3,3 +3,6 @@
 - La importación masiva de producción sigue bloqueada hasta resolver los límites del catálogo Android y acreditar la coordinación entre dispositivos.
 - La incorporación de metadatos Android consulta solo los libros, notas y versiones afectados por el lote; conserva los controles de identidad y la transacción de recuperación.
 - El candidato Windows ajusta su ventana al área útil de la pantalla para mantener visibles las acciones inferiores y el estado.
+- El importador Windows comprueba la biblioteca antes de importar (sin descargar ni modificar nada) y se detiene con un aviso claro si el catálogo actual de Android no admite más libros.
+- Importación Windows más rápida: no vuelve a leer los libros que ya están en la biblioteca.
+- Los libros importados desde Windows aparecen en Android sin descargarse al móvil; se comprueban al descargarlos para leer.

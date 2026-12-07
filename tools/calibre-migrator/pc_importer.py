@@ -215,12 +215,18 @@ def pending_hashes(tech, cancelled):
     return result
 
 
-def record_for(path):
-    """Metadata for one book. Only called for books that will really be sent."""
+def record_for(path, target=None):
+    """Metadata for one book. Only called for books that will really be sent.
+
+    Metadata comes from the source; the record is keyed by the installed
+    original so the handoff declares its exact library file name (#193:
+    Android accepts that exact document by name and size without downloading).
+    """
     title, authors, tags, synopsis, extended, cover = file_metadata(path)
     meta = BookMeta(title or path.stem, authors or "", tuple(tags), synopsis,
                     cover, "", "interno" if title else "nombre", tuple(extended))
-    return Record(path.parent, ((path, meta),))
+    target = target or path
+    return Record(target.parent, ((target, meta),))
 
 
 def iter_selection(paths, warnings):
@@ -446,7 +452,7 @@ def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: F
               "capacity_reached": False, "not_processed": 0}
     def flush():
         if batch:
-            target = write_handoff(tech, [(record_for(p), p, d, s) for p, d, s in batch],
+            target = write_handoff(tech, [(record_for(p, t), t, d, s) for p, t, d, s in batch],
                                    cancelled, catalog_owner)
             report["packages"].append(target.name)
             report["queued"] += len(batch)
@@ -486,9 +492,9 @@ def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: F
             report["not_processed"] = 1 + sum(1 for _ in books)
             break
         if existing is None:
-            _, copied = ensure_original(root, path, digest, size, cancelled, index)
+            existing, copied = ensure_original(root, path, digest, size, cancelled, index)
             report["copied"] += int(copied)
-        batch.append((path, digest, size))
+        batch.append((path, existing, digest, size))
         if len(batch) >= BATCH:
             flush()
     flush()

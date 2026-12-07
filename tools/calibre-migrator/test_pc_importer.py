@@ -236,3 +236,15 @@ class PcImporterTest(unittest.TestCase):
         self.assertEqual(info["state_bytes_per_book"], 2048)
         expected = min((int(16 * 1024**2 * 0.9) - info["state_bytes"]) // 2048, 10000 - 2)
         self.assertEqual(info["legacy_capacity"], expected)
+
+    def test_handoff_declares_exact_installed_file_name(self):
+        first = epub(self.base / "A" / "Libro.epub", "Título A", "Autor A", "A")
+        second = epub(self.base / "B" / "Libro.epub", "Título B", "Autor B", "B")
+        result = import_selection([first, second], self.root)
+        with zipfile.ZipFile(self.tech / result["packages"][0]) as z:
+            books = json.loads(z.read("biblioteca.json"))["books"]
+        declared = {b["content_hash"]: (b["file_name"], b["size_bytes"]) for b in books}
+        for source, name in ((first, "Libro.epub"), (second, "Libro (2).epub")):
+            raw = source.read_bytes()
+            self.assertEqual(declared[sha(raw)], (name, len(raw)))
+            self.assertEqual((self.root / name).read_bytes(), raw)

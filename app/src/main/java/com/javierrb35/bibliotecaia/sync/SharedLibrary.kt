@@ -690,8 +690,9 @@ object SharedLibrary {
                             val tags = fresh.bookTags.map { it.tagId }.toSet()
                             val additions = fresh.copy(tags = fresh.tags.filter { it.id in tags })
                             // Windows writes a verified native filename before its
-                            // handoff. Require that exact visible document and verify
-                            // its bytes; never scan 160k unrelated remote originals.
+                            // handoff. Require that exact visible document; read its
+                            // bytes only if the provider omits the size (#193:
+                            // downloads verify). Never scan 160k unrelated originals.
                             val newReceipts = additions.books.map { book ->
                                 coroutineContext.ensureActive()
                                 val matches = inv.items[book.fileName].orEmpty().filter {
@@ -700,7 +701,8 @@ object SharedLibrary {
                                 val item = requireNotNull(matches.singleOrNull()) {
                                     "Original Windows no visible o ambiguo: " + book.title.take(80)
                                 }
-                                require(store.verify(item, book.contentHash, book.sizeBytes)) {
+                                require(SharedPcImports.trustedListing(item, book.fileName, book.sizeBytes) ||
+                                    store.verify(item, book.contentHash, book.sizeBytes)) {
                                     "Original Windows no íntegro: " + book.title.take(80)
                                 }
                                 Receipt(book.contentHash, item.name, book.sizeBytes)
@@ -1215,8 +1217,15 @@ object SharedLibrary {
                 // already registered to different hashes; verify orphan candidates.
                 val excluded = known.filterKeys { it != book.contentHash }.values.flatten().map { it.name }.toSet() -
                     known[book.contentHash].orEmpty().map { it.name }.toSet()
-                val existing = SharedNamedOriginals.find(store, book, candidates, excluded)
+                // #193: exact Windows document with identical known size is
+                // listed without downloading; bytes are verified on download.
+                val listed = if (!strictExternal || book.fileName in excluded) null
+                    else inv.items[book.fileName].orEmpty().singleOrNull()
+                        ?.takeIf { SharedPcImports.trustedListing(it, book.fileName, book.sizeBytes) }
+                val existing = if (listed != null) null
+                    else SharedNamedOriginals.find(store, book, candidates, excluded)
                 val receipt = when {
+                    listed != null -> Receipt(book.contentHash, listed.name, book.sizeBytes)
                     existing != null -> Receipt(book.contentHash, existing.name, book.sizeBytes)
                     !strictExternal && book.contentHash !in content.missingHashes -> {
                         val file = content.staged.getValue(CompleteBackupArchive.entryName(book.id))
@@ -1228,7 +1237,7 @@ object SharedLibrary {
                 else {
                     known[book.contentHash] = (known[book.contentHash].orEmpty() + receipt).distinct()
                     available.add(book.contentHash)
-                    verifiedNow.add(book.contentHash)
+                    if (listed == null) verifiedNow.add(book.contentHash)
                 }
             }
             onProgress("Originales de la copia procesados: ${index + 1}/${snapshot.books.size}")
