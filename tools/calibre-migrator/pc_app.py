@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from pc_importer import import_selection
+from pc_importer import import_selection, inspect_library
 
 
 class App(tk.Tk):
@@ -47,6 +47,8 @@ class App(tk.Tk):
         self.entry.grid(row=0,column=0,sticky="ew")
         self.dest_btn = ttk.Button(dest,text="Examinar…",command=self.pick_destination)
         self.dest_btn.grid(row=0,column=1,padx=(8,0))
+        self.check_btn = ttk.Button(dest,text="Comprobar biblioteca",command=self.check)
+        self.check_btn.grid(row=0,column=2,padx=(8,0))
         ttk.Label(frame,text="Los originales se conservan. Android incorpora los libros al sincronizar. La IA automática se asigna al dispositivo con el estado compartido más reciente; mantenlo conectado. No se modifican notas ni posiciones. Se requiere una versión Android compatible con el importador.",wraplength=690).grid(row=5,column=0,sticky="w",pady=12)
         buttons = ttk.Frame(frame)
         buttons.grid(row=6,column=0,sticky="ew")
@@ -57,7 +59,7 @@ class App(tk.Tk):
         self.bar = ttk.Progressbar(frame,mode="indeterminate")
         self.bar.grid(row=7,column=0,sticky="ew",pady=(12,8))
         ttk.Label(frame,textvariable=self.status,wraplength=690).grid(row=8,column=0,sticky="w")
-        self.controls = [self.files_btn,self.folder_btn,self.remove_btn,self.entry,self.dest_btn,self.go]
+        self.controls = [self.files_btn,self.folder_btn,self.remove_btn,self.entry,self.dest_btn,self.check_btn,self.go]
         self.protocol("WM_DELETE_WINDOW",self.close)
         self.after(100,self.poll)
 
@@ -90,13 +92,7 @@ class App(tk.Tk):
             return
         self.destroy()
 
-    def start(self):
-        if self.busy:
-            return
-        if not self.paths or not self.root_path.get().strip():
-            messagebox.showwarning("Faltan datos","Selecciona libros y la carpeta de la biblioteca.")
-            return
-        paths, root = tuple(self.paths), self.root_path.get().strip()
+    def run(self, task):
         self.busy = True
         self.stop.clear()
         for control in self.controls:
@@ -105,11 +101,29 @@ class App(tk.Tk):
         self.bar.start(12)
         def work():
             try:
-                result = import_selection(paths,root,lambda msg:self.events.put(("progress",msg)),self.stop.is_set)
-                self.events.put(("done",result))
+                self.events.put(task())
             except Exception as exc:
                 self.events.put(("error",str(exc)))
         threading.Thread(target=work,daemon=True).start()
+
+    def check(self):
+        if self.busy:
+            return
+        root = self.root_path.get().strip()
+        if not root:
+            messagebox.showwarning("Faltan datos","Selecciona la carpeta de la biblioteca.")
+            return
+        self.status.set("Comprobando la biblioteca (solo lectura)…")
+        self.run(lambda: ("inspected", inspect_library(root, self.stop.is_set)))
+
+    def start(self):
+        if self.busy:
+            return
+        if not self.paths or not self.root_path.get().strip():
+            messagebox.showwarning("Faltan datos","Selecciona libros y la carpeta de la biblioteca.")
+            return
+        paths, root = tuple(self.paths), self.root_path.get().strip()
+        self.run(lambda: ("done", import_selection(paths,root,lambda msg:self.events.put(("progress",msg)),self.stop.is_set)))
 
     def poll(self):
         try:
@@ -123,11 +137,18 @@ class App(tk.Tk):
                 for control in self.controls:
                     control.configure(state="normal")
                 self.cancel.configure(state="disabled")
-                if event == "done":
+                if event == "inspected":
+                    summary = inspection_text(value)
+                    self.status.set(summary.splitlines()[0])
+                    messagebox.showinfo("Biblioteca comprobada (sin cambios)", summary)
+                elif event == "done":
                     summary = (f"Originales nuevos verificados en el PC: {value['copied']}. "
                                f"Enviados para catalogación: {value['queued']}. "
                                f"Duplicados: {value['duplicate']}. Ya pendientes: {value['pending']}. "
                                f"Bajas históricas omitidas: {value['deleted']}. Avisos: {len(value['warnings'])}.")
+                    if value.get("capacity_reached"):
+                        summary += (f" Capacidad actual del catálogo Android alcanzada: {value['not_processed']} libros sin procesar."
+                                    " Abre Android, deja que incorpore los envíos y vuelve a importar; no se duplicará nada.")
                     self.status.set(summary + " Espera a que Drive sincronice y comprueba Biblioteca completa en Android.")
                     details = "\n".join(f"{p}: {m}" for p,m in value["warnings"][:15])
                     messagebox.showinfo("Envío preparado (aceptación Android pendiente)",summary + "\n\n"
@@ -139,6 +160,19 @@ class App(tk.Tk):
         except queue.Empty:
             pass
         self.after(100,self.poll)
+
+
+def inspection_text(info):
+    lines = [f"Libros en el catálogo: {info['books']} · originales visibles: {info['visible_originals']}.",
+             f"Capacidad disponible ahora: {info['legacy_capacity']} libros "
+             f"(≈{info['state_bytes_per_book']} bytes de catálogo por libro; límite Android {info['legacy_limit_bytes'] // 1024**2} MiB / {info['legacy_limit_receipts']} recibos).",
+             f"Envíos pendientes de Android: {info['pending_books']} libros. Bajas históricas: {info['deleted']}."]
+    if info["receipts_not_visible"]:
+        lines.append(f"Atención: {info['receipts_not_visible']} originales del catálogo no son visibles; espera a que Drive termine de sincronizar.")
+    if info["originals_without_receipt"]:
+        lines.append(f"{info['originals_without_receipt']} originales sin registro en el catálogo; Android los incorporará al sincronizar.")
+    lines.append("No se ha descargado, modificado ni escrito nada.")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

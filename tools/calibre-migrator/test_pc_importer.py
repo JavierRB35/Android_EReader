@@ -161,3 +161,78 @@ class PcImporterTest(unittest.TestCase):
     def test_source_cannot_include_destination(self):
         with self.assertRaises(ValueError):
             import_selection([self.base],self.root)
+
+    # --- #193: real library preflight, legacy capacity and efficient dedup ---
+
+    def full_state(self, books):
+        """State close to the 10.000 receipt limit, with `books` existing books."""
+        rows = [{"content_hash": f"{i:064x}", "size_bytes": 10} for i in range(books)]
+        receipts = [{"hash": f"{i:064x}", "name": f"Libro {i}.epub", "bytes": 10} for i in range(books)]
+        self.state.unlink()
+        self.state = write_state(self.root, rows, receipts, seq=2)
+
+    def test_capacity_guard_stops_before_exceeding_legacy_android_catalogue(self):
+        self.full_state(9998)
+        sources = [epub(self.base / "src" / f"B{i}.epub", f"T{i}", "A", str(i)) for i in range(5)]
+        result = import_selection([self.base / "src"], self.root)
+        self.assertEqual(result["capacity"], 2)
+        self.assertTrue(result["capacity_reached"])
+        self.assertEqual((result["copied"], result["queued"], result["not_processed"]), (2, 2, 3))
+        self.assertEqual(len(list(self.root.glob("*.epub"))), 2)
+        # A second run counts the queued package and copies nothing else.
+        again = import_selection([self.base / "src"], self.root)
+        self.assertEqual((again["capacity"], again["copied"], again["pending"]), (0, 0, 2))
+        self.assertTrue(again["capacity_reached"])
+        self.assertEqual(len(list(self.root.glob("*.epub"))), 2)
+        self.assertEqual(len(sources), 5)
+
+    def test_published_original_is_trusted_without_reading_destination_bytes(self):
+        import pc_importer
+        source = epub(self.base / "Book.epub", "Title", "Author", "one")
+        raw = source.read_bytes()
+        (self.root / "Book.epub").write_bytes(raw)
+        self.state.unlink()
+        write_state(self.root, [{"content_hash": sha(raw), "size_bytes": len(raw)}],
+                    [{"hash": sha(raw), "name": "Book.epub", "bytes": len(raw)}], seq=2)
+        read = []
+        original = pc_importer.digest_file
+        def spy(path, *args, **kwargs):
+            read.append(Path(path))
+            return original(path, *args, **kwargs)
+        with patch("pc_importer.digest_file", side_effect=spy):
+            result = import_selection([source], self.root)
+        self.assertEqual((result["duplicate"], result["copied"], result["queued"]), (1, 0, 0))
+        self.assertNotIn(self.root / "Book.epub", read)
+        # The explicit audit still verifies the destination bytes.
+        with patch("pc_importer.digest_file", side_effect=spy):
+            import_selection([source], self.root, verify_existing=True)
+        self.assertIn((self.root / "Book.epub").resolve(), [p.resolve() for p in read])
+
+    def test_metadata_is_extracted_only_for_books_that_are_sent(self):
+        source = epub(self.base / "src" / "New.epub", "Nuevo", "Autor", "new")
+        dup = self.base / "src" / "Copy.epub"
+        dup.write_bytes(source.read_bytes())
+        with patch("pc_importer.file_metadata", wraps=__import__("pc_importer").file_metadata) as meta:
+            result = import_selection([self.base / "src"], self.root)
+        self.assertEqual((result["queued"], result["duplicate"]), (1, 1))
+        self.assertEqual(meta.call_count, 1)
+
+    def test_inspect_library_is_read_only_and_reports_capacity(self):
+        from pc_importer import inspect_library
+        raw = epub(self.base / "x.epub", "T", "A", "x").read_bytes()
+        (self.root / "Visible.epub").write_bytes(raw)
+        (self.root / "Orphan.epub").write_bytes(raw + b"0")
+        self.state.unlink()
+        write_state(self.root, [{"content_hash": sha(raw), "size_bytes": len(raw)},
+                                {"content_hash": "b" * 64, "size_bytes": 7}],
+                    [{"hash": sha(raw), "name": "Visible.epub", "bytes": len(raw)},
+                     {"hash": "b" * 64, "name": "Missing.epub", "bytes": 7}], deleted=["c" * 64], seq=3)
+        before = sorted((p.name, p.stat().st_mtime_ns) for p in self.root.rglob("*"))
+        info = inspect_library(self.root)
+        self.assertEqual(sorted((p.name, p.stat().st_mtime_ns) for p in self.root.rglob("*")), before)
+        self.assertEqual((info["books"], info["receipts"], info["receipts_visible"], info["receipts_not_visible"],
+                          info["originals_without_receipt"], info["deleted"], info["generation"]),
+                         (2, 2, 1, 1, 1, 1, 3))
+        self.assertEqual(info["state_bytes_per_book"], 2048)
+        expected = min((int(16 * 1024**2 * 0.9) - info["state_bytes"]) // 2048, 10000 - 2)
+        self.assertEqual(info["legacy_capacity"], expected)
