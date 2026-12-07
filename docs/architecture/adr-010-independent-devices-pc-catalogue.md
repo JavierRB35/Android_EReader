@@ -31,3 +31,14 @@ Medición con Google Drive real: el proveedor de documentos entrega a las apps s
 - El paquete del catálogo añade `p` (carpeta relativa) a cada libro; `n` sigue siendo el nombre. Sin `p`, el original está en la raíz (compatibilidad).
 - Windows reubica la raíz existente con renombrados dentro de la misma unidad (sin copia, re-subida ni borrado) y actualiza el catálogo tras cada movimiento.
 - Android localiza `_Catalogo` y `_Libros` en la primera página de la raíz y solo lista carpetas pequeñas. La conexión y la comprobación de acceso son de solo lectura.
+
+## Enmienda 07/12/2026 — Android añade libros a la biblioteca
+
+Decisión del propietario: la carga masiva desde Windows es puntual y única; la vía habitual es añadir uno o dos libros desde Android, que deben incorporarse a la biblioteca y al catálogo automáticamente. Sustituye en lo incompatible al punto 2 («Android nunca escribe»):
+
+- Al importar un libro con la biblioteca conectada, Android sube el original verificado a `_Libros/NN/MM/<nombre original>` (misma regla que Windows), lo relee y comprueba SHA-256 y tamaño. Nunca sobrescribe: reutiliza un archivo idéntico o usa `Nombre (2).epub`. Solo borra un archivo que él mismo acaba de crear y no ha superado la verificación.
+- Cada dispositivo publica su propio catálogo `_Catalogo/bia-dispositivo-v1-<dispositivo>-<secuencia>-<sha256>.json.gz` (mismo formato de libro que los paquetes de Windows, con `cv64`: miniatura JPEG ≤ 24 KB en base64) con todos los libros que ha añadido. Tras escribir y verificar uno nuevo borra solo sus propias versiones anteriores; nunca toca archivos de Windows ni de otros dispositivos.
+- Todos los dispositivos leen el catálogo de Windows (si existe) y el último archivo verificado de cada otro dispositivo. Un archivo aún incompleto no retira los libros ya conocidos de ese dispositivo.
+- Si la subida falla, el libro queda pendiente en el dispositivo (se conserva su copia local) y se reintenta en la siguiente actualización del catálogo.
+- Siguen siendo locales posiciones, notas, marcas, colecciones e historial; las etiquetas, categorías y argumento se publican solo como metadatos iniciales del libro añadido.
+- La conexión y «Comprobar acceso» siguen siendo de solo lectura.

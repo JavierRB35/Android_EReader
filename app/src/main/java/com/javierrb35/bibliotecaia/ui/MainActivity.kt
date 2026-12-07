@@ -423,7 +423,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun openImportPicker() {
         if (importing || pickerOpen || batchRunning) return
-        pendingImportCentral = centralFlow.value.first
+        // ADR-010: with a library connected, every book added joins it automatically.
+        pendingImportCentral = centralFlow.value.first ||
+            (SharedLibrary.SYNC_DISABLED && SharedLibrary.configured(applicationContext))
         if (pendingImportCentral && !checkSharedImportAccess()) return
         pickerOpen = true
         try { importLauncher.launch(IMPORT_MIME_TYPES) }
@@ -1093,7 +1095,7 @@ class MainActivity : AppCompatActivity() {
                                     val sync = SharedLibrary.publishImports(app, db, requireNotNull(destination),
                                         books.map { it.contentHash }.toSet())
                                     require(sync.errors.isEmpty()) { sync.errors.joinToString(" · ") }
-                                    savedHashes = SharedLibrary.hashes(app)
+                                    savedHashes = SharedLibrary.libraryHashes(app)
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { saveError = e }
                             }
@@ -1251,7 +1253,7 @@ class MainActivity : AppCompatActivity() {
                         label.text = "Guardando originales nuevos en Drive…"
                         val synced = SharedLibrary.publishImports(app, db, target, books.map { it.contentHash }.toSet())
                         require(synced.errors.isEmpty()) { synced.errors.joinToString(" · ") }
-                        require(books.all { it.contentHash in SharedLibrary.hashes(app) }) {
+                        require(books.all { it.contentHash in SharedLibrary.libraryHashes(app) }) {
                             "No se han confirmado todos los originales en la biblioteca."
                         }
                     },

@@ -25,6 +25,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.UUID
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
@@ -43,13 +44,17 @@ import org.json.JSONObject
 
 /**
  * ADR-010: every device is independent. Windows publishes a read-only catalogue
- * in `_Catalogo/` (few large immutable files); this device reads it, adds the
- * books to its own Room as not downloaded, and downloads an original only when
- * asked, verifying SHA-256 and size. Nothing is ever written to the library.
- * Personal data (positions, notes, categories, collections…) stays local.
+ * in `_Catalogo/` once (the bulk load); every device reads it, adds the books to
+ * its own Room as not downloaded, and downloads an original only when asked,
+ * verifying SHA-256 and size. Books added on a device are uploaded to
+ * `_Libros/NN/MM` and listed in that device's own catalogue file, which every
+ * other device reads too. No existing file is ever overwritten. Personal data
+ * (positions, notes, collections…) stays local.
  */
 internal object PcCatalogue {
     const val FOLDER = "_Catalogo"
+    const val LIBROS = "_Libros"
+    private const val MAX_OWN_COVER = 24 * 1024
     private const val MAX_POINTER = 8L * 1024 * 1024
     private const val MAX_PACK = 128L * 1024 * 1024
     private const val MAX_SHARD = 128L * 1024 * 1024
@@ -61,12 +66,16 @@ internal object PcCatalogue {
     private val shardPattern = Regex("bia-covers-v1-([a-f0-9]{64})\\.zip")
     private val hashPattern = Regex("[a-f0-9]{64}")
     private val segmentPattern = Regex("[A-Za-z0-9_]{1,32}")
+    private val devicePattern = Regex("bia-dispositivo-v1-([a-f0-9]{8,32})-([1-9][0-9]{0,18})-([a-f0-9]{64})\\.json\\.gz")
+    private const val MAX_DEVICE = 128L * 1024 * 1024
+    private const val DIR_MIME = DocumentsContract.Document.MIME_TYPE_DIR
     private const val PREFS = "pc_catalogue_v2"
 
     val changes = MutableStateFlow(0)
     private val mutex = Mutex()
     private val coverLock = Any()
-    @Volatile private var cachedHashes: Pair<String, Set<String>>? = null
+    @Volatile private var cachedHashes: Pair<Int, Set<String>>? = null
+    @Volatile private var version = 0
 
     data class Doc(val name: String, val documentId: String, val size: Long, val directory: Boolean)
     data class Outcome(val pointer: String?, val books: Int, val added: Int)
@@ -78,6 +87,9 @@ internal object PcCatalogue {
         val rootId: String
         fun children(parentId: String): List<Doc>
         fun open(doc: Doc): InputStream
+        fun create(parentId: String, name: String, directory: Boolean): Doc = throw UnsupportedOperationException()
+        fun write(doc: Doc): java.io.OutputStream = throw UnsupportedOperationException()
+        fun delete(doc: Doc): Boolean = throw UnsupportedOperationException()
     }
     @Volatile internal var testSource: Source? = null
 
@@ -164,6 +176,10 @@ internal object PcCatalogue {
             db.execSQL("CREATE TABLE shards(n INTEGER PRIMARY KEY, name TEXT NOT NULL, sha TEXT NOT NULL, bytes INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE docs(parent TEXT NOT NULL, name TEXT NOT NULL, docId TEXT NOT NULL, size INTEGER NOT NULL, folder INTEGER NOT NULL, PRIMARY KEY(parent, name))")
             db.execSQL("CREATE TABLE applied(pack TEXT PRIMARY KEY)")
+            // Books this device added to the library and its catalogue file (one per device).
+            db.execSQL("CREATE TABLE own(hash TEXT PRIMARY KEY, entry TEXT NOT NULL, seq INTEGER NOT NULL)")
+            // Thumbnails published by other devices inside their catalogue file.
+            db.execSQL("CREATE TABLE covers(hash TEXT PRIMARY KEY, jpeg BLOB NOT NULL)")
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }
@@ -188,14 +204,15 @@ internal object PcCatalogue {
     /** Test/reset only: forget the local catalogue index (Room is untouched). */
     internal fun resetForTest(context: Context) {
         index(context).apply { delete("entries", null, null); delete("shards", null, null)
-            delete("docs", null, null); delete("applied", null, null) }
+            delete("docs", null, null); delete("applied", null, null)
+            delete("own", null, null); delete("covers", null, null) }
         prefs(context).edit().clear().apply()
         cachedHashes = null
     }
 
     /** Catalogue hashes ("Biblioteca completa"); cached per published pointer. */
     fun hashes(context: Context): Set<String> {
-        val key = pointer(context) ?: return emptySet()
+        val key = version
         cachedHashes?.let { if (it.first == key) return it.second }
         val set = HashSet<String>()
         index(context).rawQuery("SELECT hash FROM entries", null).use { c -> while (c.moveToNext()) set += c.getString(0) }
@@ -279,7 +296,11 @@ internal object PcCatalogue {
         val last = prefs(app).getLong("last_check", 0L)
         if (!force && System.currentTimeMillis() - last < REFRESH_INTERVAL_MS) return
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
-            try { refresh(app, AppDatabase.get(app)) }
+            try {
+                val db = AppDatabase.get(app)
+                refresh(app, db)
+                if (pendingWork(app)) publishLocal(app, db, emptySet())
+            }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { prefs(app).edit().putString("status", "Catálogo no actualizado: " + (e.message ?: "error")).apply() }
         }
@@ -302,12 +323,17 @@ internal object PcCatalogue {
             val local = index(app)
             saveDocs(local, "catalogue", listing)
             val byName = listing.associateBy { it.name }
+            var added = 0
+            var changed = false
+            val deleted = db.backupDao().deletedBooksAll().map { it.contentHash }.toHashSet()
+            val names = Names(db)
+            // 1) Initial catalogue published by Windows (bulk load; optional).
             val pointers = listing.mapNotNull { doc ->
                 pointerPattern.matchEntire(doc.name)?.let { it.groupValues[1].toLong() to doc }
             }.sortedByDescending { it.first }
             var chosen: Pair<Doc, JSONObject>? = null
             for ((_, doc) in pointers) {
-                if (doc.name == pointer(app)) return@withLock Outcome(doc.name, hashes(app).size, 0)
+                if (doc.name == pointer(app)) break
                 try {
                     val bytes = readBounded(app, tree, doc, MAX_POINTER)
                     val expected = pointerPattern.matchEntire(doc.name)!!.groupValues[2]
@@ -316,62 +342,94 @@ internal object PcCatalogue {
                     break
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
             }
-            val (pointerDoc, json) = chosen ?: return@withLock Outcome(null, 0, 0).also {
-                prefs(app).edit().putString("status", "Catálogo de Windows no disponible todavía; espera a que Drive termine de subirlo.").apply()
-            }
-            require(json.getInt("version") == 1) { "Versión de catálogo no compatible." }
-            val packs = json.getJSONArray("packs")
-            val current = HashSet<String>()
-            var added = 0
-            val deleted = db.backupDao().deletedBooksAll().map { it.contentHash }.toHashSet()
-            val names = Names(db)
-            for (i in 0 until packs.length()) {
-                currentCoroutineContext().ensureActive()
-                val pack = packs.getJSONObject(i)
-                val name = pack.getString("name")
-                val sha = requireNotNull(packPattern.matchEntire(name)).groupValues[1]
-                require(sha == pack.getString("sha256"))
-                current += sha
-                val already = local.rawQuery("SELECT 1 FROM applied WHERE pack=?", arrayOf(sha)).use { it.moveToFirst() }
-                if (already) continue
-                val doc = byName[name] ?: throw IOException("Falta un paquete del catálogo; espera a que Drive termine de subirlo.")
-                val file = File(app.cacheDir, "pc-pack-$sha.gz")
-                try {
-                    runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, pack.getLong("bytes"), MAX_PACK) }
-                    added += apply(app, db, local, sha, file, deleted, names)
-                } finally { file.delete() }
-                prefs(app).edit().putString("status", "Actualizando catálogo: ${i + 1}/${packs.length()} paquetes…").apply()
-            }
-            // Forget entries of packs that are no longer published (replaced last pack).
-            local.beginTransaction()
-            try {
-                val keep = current.joinToString(",") { "'$it'" }
-                local.execSQL(if (keep.isEmpty()) "DELETE FROM entries" else "DELETE FROM entries WHERE pack NOT IN ($keep)")
-                local.execSQL(if (keep.isEmpty()) "DELETE FROM applied" else "DELETE FROM applied WHERE pack NOT IN ($keep)")
-                local.delete("shards", null, null)
-                val covers = json.getJSONArray("covers")
-                val values = ContentValues()
-                for (i in 0 until covers.length()) {
-                    val shard = covers.getJSONObject(i)
-                    val name = shard.getString("name")
-                    val sha = requireNotNull(shardPattern.matchEntire(name)).groupValues[1]
-                    require(sha == shard.getString("sha256"))
-                    values.clear()
-                    values.put("n", shard.getInt("n")); values.put("name", name)
-                    values.put("sha", sha); values.put("bytes", shard.getLong("bytes"))
-                    local.insertWithOnConflict("shards", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            chosen?.let { (pointerDoc, json) ->
+                require(json.getInt("version") == 1) { "Versión de catálogo no compatible." }
+                val packs = json.getJSONArray("packs")
+                val current = HashSet<String>()
+                for (i in 0 until packs.length()) {
+                    currentCoroutineContext().ensureActive()
+                    val pack = packs.getJSONObject(i)
+                    val name = pack.getString("name")
+                    val sha = requireNotNull(packPattern.matchEntire(name)).groupValues[1]
+                    require(sha == pack.getString("sha256"))
+                    current += sha
+                    if (applied(local, sha)) continue
+                    val doc = byName[name] ?: throw IOException("Falta un paquete del catálogo; espera a que Drive termine de subirlo.")
+                    val file = File(app.cacheDir, "pc-pack-$sha.gz")
+                    try {
+                        runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, pack.getLong("bytes"), MAX_PACK) }
+                        added += apply(app, db, local, sha, file, deleted, names)
+                    } finally { file.delete() }
+                    prefs(app).edit().putString("status", "Actualizando catálogo: ${i + 1}/${packs.length()} paquetes…").apply()
                 }
-                local.setTransactionSuccessful()
-            } finally { local.endTransaction() }
-            cachedHashes = null
-            prefs(app).edit().putString("pointer", pointerDoc.name)
-                .putString("status", "Catálogo de Windows: ${json.getInt("books")} libros.").apply()
-            changes.value += 1
-            SharedLibrary.changes.value += 1
-            SharedLibrary.coverChanges.value += 1
-            Outcome(pointerDoc.name, hashes(app).size, added)
+                // Forget Windows packs no longer published (the last pack is replaced).
+                local.beginTransaction()
+                try {
+                    val keep = current.joinToString(",") { "'$it'" }.ifEmpty { "''" }
+                    local.execSQL("DELETE FROM entries WHERE pack NOT LIKE 'd:%' AND pack <> 'own' AND pack NOT IN ($keep)")
+                    local.execSQL("DELETE FROM applied WHERE pack NOT LIKE 'd:%' AND pack NOT IN ($keep)")
+                    local.delete("shards", null, null)
+                    val covers = json.getJSONArray("covers")
+                    val values = ContentValues()
+                    for (i in 0 until covers.length()) {
+                        val shard = covers.getJSONObject(i)
+                        val name = shard.getString("name")
+                        val sha = requireNotNull(shardPattern.matchEntire(name)).groupValues[1]
+                        require(sha == shard.getString("sha256"))
+                        values.clear()
+                        values.put("n", shard.getInt("n")); values.put("name", name)
+                        values.put("sha", sha); values.put("bytes", shard.getLong("bytes"))
+                        local.insertWithOnConflict("shards", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                    }
+                    local.setTransactionSuccessful()
+                } finally { local.endTransaction() }
+                prefs(app).edit().putString("pointer", pointerDoc.name).apply()
+                changed = true
+            }
+            // 2) Books added from Android: one catalogue file per device, newest wins.
+            val own = ReadingPositionSafSync.deviceId(app)
+            val latest = listing.mapNotNull { doc ->
+                devicePattern.matchEntire(doc.name)?.let { m -> Triple(m.groupValues[1], m.groupValues[2].toLong(), doc) }
+            }.filter { it.first != own }.groupBy { it.first }.mapValues { (_, files) -> files.maxBy { it.second } }
+            val keepDevices = HashSet<String>()
+            var complete = true
+            for ((_, entry) in latest) {
+                currentCoroutineContext().ensureActive()
+                val doc = entry.third
+                val sha = devicePattern.matchEntire(doc.name)!!.groupValues[3]
+                val key = "d:$sha"
+                if (applied(local, key)) { keepDevices += key; continue }
+                val file = File(app.cacheDir, "pc-device-$sha.gz")
+                try {
+                    runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, -1L, MAX_DEVICE) }
+                    added += apply(app, db, local, key, file, deleted, names)
+                    keepDevices += key
+                    changed = true
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { complete = false } // still uploading: keep its previous file's books
+                finally { file.delete() }
+            }
+            if (complete) {
+                val keep = keepDevices.joinToString(",") { "'$it'" }.ifEmpty { "''" }
+                local.execSQL("DELETE FROM entries WHERE pack LIKE 'd:%' AND pack NOT IN ($keep)")
+                local.execSQL("DELETE FROM applied WHERE pack LIKE 'd:%' AND pack NOT IN ($keep)")
+            }
+            if (chosen == null && pointer(app) == null && latest.isEmpty() && pointers.isNotEmpty())
+                prefs(app).edit().putString("status", "Catálogo no disponible todavía; espera a que Drive termine de subirlo.").apply()
+            if (changed) {
+                version++
+                cachedHashes = null
+                prefs(app).edit().putString("status", "Biblioteca: ${hashes(app).size} libros.").apply()
+                changes.value += 1
+                SharedLibrary.changes.value += 1
+                SharedLibrary.coverChanges.value += 1
+            }
+            Outcome(pointer(app), hashes(app).size, added)
         }
     }
+
+    private fun applied(local: SQLiteDatabase, key: String) =
+        local.rawQuery("SELECT 1 FROM applied WHERE pack=?", arrayOf(key)).use { it.moveToFirst() }
 
     private fun readBounded(context: Context, tree: Uri, doc: Doc, max: Long): ByteArray =
         open(context, tree, doc).use { input ->
@@ -412,7 +470,8 @@ internal object PcCatalogue {
 
     private data class PackBook(val hash: String, val size: Long, val dir: String, val file: String, val format: String,
                                 val title: String, val authors: String, val synopsis: String,
-                                val tags: List<String>, val categories: List<String>, val shard: Int?)
+                                val tags: List<String>, val categories: List<String>, val shard: Int?,
+                                val cover: ByteArray? = null)
 
     private fun readPack(file: File, consume: (PackBook) -> Unit) {
         JsonReader(InputStreamReader(GZIPInputStream(file.inputStream().buffered()), Charsets.UTF_8)).use { r ->
@@ -434,7 +493,7 @@ internal object PcCatalogue {
 
     private fun readBook(r: JsonReader): PackBook {
         var h = ""; var s = -1L; var p = ""; var n = ""; var f = ""; var t = ""; var a = ""; var d = ""
-        val g = ArrayList<String>(); val c = ArrayList<String>(); var cv: Int? = null
+        val g = ArrayList<String>(); val c = ArrayList<String>(); var cv: Int? = null; var cover: ByteArray? = null
         fun strings(into: MutableList<String>) { r.beginArray(); while (r.hasNext()) into += r.nextString().take(512); r.endArray() }
         r.beginObject()
         while (r.hasNext()) {
@@ -450,11 +509,13 @@ internal object PcCatalogue {
                 "g" -> strings(g)
                 "c" -> strings(c)
                 "cv" -> cv = r.nextInt()
+                "cv64" -> cover = runCatching { android.util.Base64.decode(r.nextString(), android.util.Base64.DEFAULT) }
+                    .getOrNull()?.takeIf { it.size in 1..MAX_COVER }
                 else -> r.skipValue()
             }
         }
         r.endObject()
-        return PackBook(h, s, p, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv)
+        return PackBook(h, s, p, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv, cover)
     }
 
     private suspend fun apply(context: Context, db: AppDatabase, local: SQLiteDatabase, packSha: String,
@@ -498,6 +559,8 @@ internal object PcCatalogue {
                 if (book.shard != null) values.put("shard", book.shard) else values.putNull("shard")
                 values.put("pack", packSha)
                 local.insertWithOnConflict("entries", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                if (book.cover != null) local.insertWithOnConflict("covers", null,
+                    ContentValues().apply { put("hash", book.hash); put("jpeg", book.cover) }, SQLiteDatabase.CONFLICT_REPLACE)
             }
             local.insertWithOnConflict("applied", null, ContentValues().apply { put("pack", packSha) },
                 SQLiteDatabase.CONFLICT_REPLACE)
@@ -613,12 +676,285 @@ internal object PcCatalogue {
             SharedLibrary.DownloadResult(completed, failures)
         }
 
+    // ------------------------------------------------- books added on Android
+
+    /** `_Libros/NN/MM`, the same layout as the Windows importer (64×64 folders). */
+    internal fun shardDir(hash: String): String = "%s/%02d/%02d".format(Locale.ROOT, LIBROS,
+        hash.substring(0, 2).toInt(16) shr 2, hash.substring(2, 4).toInt(16) shr 2)
+
+    private fun pending(context: Context): Set<String> =
+        prefs(context).getStringSet("pending_add", emptySet()).orEmpty().toSet()
+    private fun setPending(context: Context, hashes: Set<String>) {
+        check(prefs(context).edit().putStringSet("pending_add", hashes).commit()) { "No se pudo anotar la subida pendiente." }
+    }
+    private fun pendingWork(context: Context) = pending(context).isNotEmpty() || prefs(context).getBoolean("own_dirty", false)
+
+    private fun createDoc(context: Context, tree: Uri, parentId: String, name: String, mime: String): Doc {
+        val directory = mime == DIR_MIME
+        testSource?.let { return it.create(parentId, name, directory) }
+        val uri = DocumentsContract.createDocument(context.contentResolver,
+            DocumentsContract.buildDocumentUriUsingTree(tree, parentId), mime, name)
+            ?: throw IOException("Drive no permite crear «$name» en la biblioteca.")
+        val actual = runCatching {
+            context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()
+        return Doc(actual ?: name, DocumentsContract.getDocumentId(uri), if (directory) -1L else 0L, directory)
+    }
+
+    private fun writeDoc(context: Context, tree: Uri, doc: Doc): java.io.OutputStream =
+        testSource?.write(doc) ?: context.contentResolver.openOutputStream(
+            DocumentsContract.buildDocumentUriUsingTree(tree, doc.documentId), "wt")
+            ?: throw IOException("No se puede escribir «${doc.name}» en la biblioteca.")
+
+    /** Only for a file this device has just created and failed to verify. */
+    private fun discardCreated(context: Context, tree: Uri, doc: Doc) {
+        runCatching {
+            testSource?.delete(doc) ?: DocumentsContract.deleteDocument(context.contentResolver,
+                DocumentsContract.buildDocumentUriUsingTree(tree, doc.documentId))
+        }
+    }
+
+    private fun digest(input: InputStream, max: Long): Pair<String, Long> {
+        val md = MessageDigest.getInstance("SHA-256")
+        var count = 0L
+        input.use { source ->
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException("Cancelado.")
+                val n = source.read(buffer)
+                if (n < 0) break
+                count += n
+                if (count > max) throw IOException("Archivo mayor de lo esperado.")
+                md.update(buffer, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) } to count
+    }
+
+    private fun sameContent(context: Context, tree: Uri, doc: Doc, hash: String, size: Long): Boolean =
+        digest(open(context, tree, doc), size) == (hash to size)
+
+    private fun cacheDoc(local: SQLiteDatabase, parent: String, doc: Doc) {
+        local.insertWithOnConflict("docs", null, ContentValues().apply {
+            put("parent", parent); put("name", doc.name); put("docId", doc.documentId)
+            put("size", doc.size); put("folder", if (doc.directory) 1 else 0)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /**
+     * A root folder, created only when a complete listing proves it is absent
+     * (a partial Drive listing throws instead, so a folder is never duplicated).
+     */
+    private fun ensureRootFolder(context: Context, tree: Uri, name: String): Doc {
+        val local = index(context)
+        cachedDoc(local, "dir:", name)?.takeIf { it.directory }?.let { return it }
+        val found = rootChild(context, tree, name)
+        if (found != null && !found.directory) throw IOException("«$name» existe en la biblioteca pero no es una carpeta.")
+        return (found ?: createDoc(context, tree, rootId(tree), name, DIR_MIME)).also { cacheDoc(local, "dir:", it) }
+    }
+
+    /** `_Libros/NN/MM`, creating the small missing levels. */
+    private fun ensureDir(context: Context, tree: Uri, dir: String): Doc {
+        val local = index(context)
+        val segments = dir.split('/')
+        var parent = ensureRootFolder(context, tree, segments.first())
+        var key = segments.first()
+        for (segment in segments.drop(1)) {
+            val child = "$key/$segment"
+            parent = cachedDoc(local, "dir:$key", segment)?.takeIf { it.directory }
+                ?: listFolder(context, tree, key, parent).firstOrNull { it.name == segment }?.also {
+                    if (!it.directory) throw IOException("«$child» existe en la biblioteca pero no es una carpeta.")
+                }
+                ?: createDoc(context, tree, parent.documentId, segment, DIR_MIME).also { cacheDoc(local, "dir:$key", it) }
+            key = child
+        }
+        return parent
+    }
+
+    private fun mime(format: BookFormat) = when (format) {
+        BookFormat.EPUB -> "application/epub+zip"
+        BookFormat.MOBI -> "application/x-mobipocket-ebook"
+        BookFormat.PDF -> "application/pdf"
+    }
+
+    /**
+     * Upload one verified local original to its small folder with its original
+     * name. Never overwrites: an identical existing file is reused, another
+     * file with the same name keeps it and this one becomes `Name (2).epub`.
+     * The upload is read back and its SHA-256 and size checked.
+     */
+    private fun upload(context: Context, tree: Uri, book: BookEntity, source: File): Pair<String, String> {
+        val dir = shardDir(book.contentHash)
+        val folder = ensureDir(context, tree, dir)
+        val listing = listFolder(context, tree, dir, folder)
+        val ext = book.format.name.lowercase(Locale.ROOT)
+        val original = if (SharedNamedOriginals.validName(book.fileName) &&
+            book.fileName.substringAfterLast('.').lowercase(Locale.ROOT) == ext) book.fileName else {
+            val stem = book.fileName.substringBeforeLast('.', book.fileName)
+                .map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }.joinToString("")
+                .trim().trimStart('.').take(220).ifBlank { "Libro" }
+            "$stem.$ext"
+        }
+        val candidates = listing.filter { !it.directory && (it.size < 0 || it.size == book.sizeBytes) &&
+            it.name.lowercase(Locale.ROOT).endsWith(".$ext") }
+            .sortedBy { if (it.name == original) 0 else 1 }
+        for (doc in candidates) {
+            val same = try { sameContent(context, tree, doc, book.contentHash, book.sizeBytes) }
+                catch (e: InterruptedException) { throw e } catch (_: IOException) { false }
+            if (same) return dir to doc.name
+        }
+        val used = listing.map { it.name.lowercase(Locale.ROOT) }.toHashSet()
+        var name = original
+        var attempt = 2
+        while (name.lowercase(Locale.ROOT) in used) {
+            name = original.substringBeforeLast('.').take(220) + " (" + attempt++ + ")." + ext
+            if (attempt > 10_000) throw IOException("No hay un nombre libre para «$original».")
+        }
+        val doc = createDoc(context, tree, folder.documentId, name, mime(book.format))
+        try {
+            writeDoc(context, tree, doc).use { out -> source.inputStream().use { it.copyTo(out, 256 * 1024) } }
+            if (!sameContent(context, tree, doc, book.contentHash, book.sizeBytes))
+                throw IOException("El original subido no coincide con el del dispositivo.")
+        } catch (e: Throwable) {
+            discardCreated(context, tree, doc)
+            throw e
+        }
+        cacheDoc(index(context), "dir:$dir", doc.copy(size = book.sizeBytes))
+        return dir to doc.name
+    }
+
+    private suspend fun thumbnail(context: Context, book: BookEntity): ByteArray? = try {
+        com.javierrb35.bibliotecaia.ui.BookCoverLoader.load(context, book)?.let { bitmap ->
+            val scale = minOf(180f / bitmap.width, 270f / bitmap.height, 1f)
+            val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap,
+                maxOf(1, (bitmap.width * scale).toInt()), maxOf(1, (bitmap.height * scale).toInt()), true) else bitmap
+            java.io.ByteArrayOutputStream().also { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 65, it) }
+                .toByteArray().takeIf { it.size in 1..MAX_OWN_COVER }
+        }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    private suspend fun entryJson(context: Context, db: AppDatabase, book: BookEntity, dir: String, name: String): String {
+        val json = JSONObject().put("h", book.contentHash).put("s", book.sizeBytes).put("p", dir).put("n", name)
+            .put("f", book.format.name).put("t", book.title.take(2000))
+        book.authors?.takeIf { it.isNotBlank() }?.let { json.put("a", it.take(2000)) }
+        db.synopsisDao().byBook(book.id)?.text?.takeIf { it.isNotBlank() }?.let { json.put("d", it.take(100_000)) }
+        db.refsDao().tagNamesForBook(book.id).filter { it.isNotBlank() }.take(64)
+            .takeIf { it.isNotEmpty() }?.let { json.put("g", org.json.JSONArray(it)) }
+        db.refsDao().categoryNamesForBook(book.id).filter { it.isNotBlank() }.take(32)
+            .takeIf { it.isNotEmpty() }?.let { json.put("c", org.json.JSONArray(it)) }
+        thumbnail(context, book)?.let { json.put("cv64", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
+        return json.toString()
+    }
+
+    /**
+     * Rewrite this device's catalogue file (every book it has added), verify it
+     * and only then delete this device's previous files. Other devices' and
+     * Windows' files are never touched.
+     */
+    private fun writeDeviceCatalogue(context: Context, tree: Uri) {
+        val local = index(context)
+        val id = ReadingPositionSafSync.deviceId(context)
+        val folder = catalogueFolder(context, tree, refreshRoot = false)
+            ?: ensureRootFolder(context, tree, FOLDER).also { prefs(context).edit().putString("folder_doc", it.documentId).apply() }
+        val listing = children(context, tree, folder.documentId)
+        val mine = listing.mapNotNull { doc -> devicePattern.matchEntire(doc.name)
+            ?.takeIf { it.groupValues[1] == id }?.let { it.groupValues[2].toLong() to doc } }
+        val seq = maxOf(prefs(context).getLong("own_seq", 0L), mine.maxOfOrNull { it.first } ?: 0L) + 1
+        val file = File(context.cacheDir, "pc-own-$seq.gz")
+        try {
+            java.util.zip.GZIPOutputStream(file.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use { w ->
+                w.write("{\"version\":1,\"device\":\"$id\",\"books\":[")
+                var first = true
+                local.rawQuery("SELECT entry FROM own ORDER BY hash", null).use { c ->
+                    while (c.moveToNext()) { if (!first) w.write(","); w.write(c.getString(0)); first = false }
+                }
+                w.write("]}")
+            }
+            if (file.length() > MAX_DEVICE) throw IOException("El catálogo de este dispositivo es demasiado grande.")
+            val sha = digest(file.inputStream(), MAX_DEVICE).first
+            val doc = createDoc(context, tree, folder.documentId, "bia-dispositivo-v1-$id-$seq-$sha.json.gz", "application/gzip")
+            try {
+                writeDoc(context, tree, doc).use { out -> file.inputStream().use { it.copyTo(out) } }
+                if (!sameContent(context, tree, doc, sha, file.length()))
+                    throw IOException("El catálogo de este dispositivo no se ha guardado íntegro.")
+            } catch (e: Throwable) { discardCreated(context, tree, doc); throw e }
+            check(prefs(context).edit().putLong("own_seq", seq).putBoolean("own_dirty", false).commit())
+            for ((_, old) in mine) discardCreated(context, tree, old)
+        } finally { file.delete() }
+    }
+
+    /**
+     * Add books imported on this device to the shared library: upload the
+     * verified original to `_Libros/NN/MM` and list it in this device's
+     * catalogue file. Pending books are retried automatically on next refresh.
+     */
+    suspend fun publishLocal(context: Context, db: AppDatabase, selected: Set<String>): SharedLibrary.Result =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val app = context.applicationContext
+                val tree = tree(app) ?: return@withLock SharedLibrary.Result(0,
+                    listOf("Conecta primero la carpeta de la biblioteca."))
+                val local = index(app)
+                if (selected.isNotEmpty()) setPending(app, pending(app) + selected.filter { hashPattern.matches(it) })
+                val errors = ArrayList<String>()
+                var added = false
+                for (hash in pending(app)) {
+                    currentCoroutineContext().ensureActive()
+                    val book = db.bookDao().findByHash(hash)
+                    try {
+                        val known = local.rawQuery("SELECT 1 FROM entries WHERE hash=?", arrayOf(hash)).use { it.moveToFirst() }
+                        if (book != null && !known) {
+                            val file = File(book.localPath)
+                            require(book.localPath.isNotBlank() && file.isFile && file.length() == book.sizeBytes &&
+                                OriginalLinker(app.filesDir).sha256Hex(file) == hash) { "Original local no íntegro." }
+                            prefs(app).edit().putString("status", "Subiendo a la biblioteca: ${book.title.take(80)}…").apply()
+                            val (dir, name) = runInterruptible { upload(app, tree, book, file) }
+                            val entry = entryJson(app, db, book, dir, name)
+                            local.beginTransaction()
+                            try {
+                                local.insertWithOnConflict("own", null, ContentValues().apply {
+                                    put("hash", hash); put("entry", entry); put("seq", 0) }, SQLiteDatabase.CONFLICT_REPLACE)
+                                local.insertWithOnConflict("entries", null, ContentValues().apply {
+                                    put("hash", hash); put("dir", dir); put("file", name); put("size", book.sizeBytes)
+                                    putNull("shard"); put("pack", "own") }, SQLiteDatabase.CONFLICT_REPLACE)
+                                local.setTransactionSuccessful()
+                            } finally { local.endTransaction() }
+                            check(prefs(app).edit().putBoolean("own_dirty", true).commit())
+                            added = true
+                        }
+                        setPending(app, pending(app) - hash)
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { errors += (book?.title ?: hash.take(12)).take(80) + ": " + (e.message ?: "No se pudo subir.") }
+                }
+                if (prefs(app).getBoolean("own_dirty", false)) {
+                    try { runInterruptible { writeDeviceCatalogue(app, tree) } }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { errors += "Catálogo de este dispositivo: " + (e.message ?: "no se pudo guardar.") }
+                }
+                if (added) {
+                    version++
+                    cachedHashes = null
+                    changes.value += 1
+                    SharedLibrary.changes.value += 1
+                }
+                val confirmed = if (prefs(app).getBoolean("own_dirty", false)) emptySet()
+                    else selected.intersect(hashes(app))
+                prefs(app).edit().putString("status", if (errors.isEmpty()) "Biblioteca: ${hashes(app).size} libros."
+                    else "Subida pendiente; se reintentará: " + errors.joinToString(" · ").take(600)).apply()
+                SharedLibrary.Result(confirmed.size, errors)
+            }
+        }
+
     // ------------------------------------------------------------------ covers
 
     /** Thumbnail from the cover shard of this book (downloaded once, LRU cache). */
     fun readCover(context: Context, hash: String): ByteArray? {
         if (!active(context) || !hashPattern.matches(hash)) return null
         val local = index(context)
+        local.rawQuery("SELECT jpeg FROM covers WHERE hash=?", arrayOf(hash)).use { c ->
+            if (c.moveToFirst()) return c.getBlob(0)
+        }
         val shard = local.rawQuery("SELECT s.name, s.sha, s.bytes FROM entries e JOIN shards s ON s.n = e.shard WHERE e.hash=?",
             arrayOf(hash)).use { c -> if (c.moveToFirst()) Triple(c.getString(0), c.getString(1), c.getLong(2)) else null }
             ?: return null

@@ -44,6 +44,14 @@ class PcCatalogueDeviceTest {
             PcCatalogue.Doc(it.name, it.absolutePath, if (it.isDirectory) -1L else it.length(), it.isDirectory)
         }
         override fun open(doc: PcCatalogue.Doc): InputStream { opened++; return File(doc.documentId).inputStream() }
+        override fun create(parentId: String, name: String, directory: Boolean): PcCatalogue.Doc {
+            val file = File(parentId, name)
+            check(!file.exists()) { "nunca se sobrescribe" }
+            if (directory) check(file.mkdir()) else check(file.createNewFile())
+            return PcCatalogue.Doc(name, file.absolutePath, if (directory) -1L else 0L, directory)
+        }
+        override fun write(doc: PcCatalogue.Doc) = File(doc.documentId).outputStream()
+        override fun delete(doc: PcCatalogue.Doc) = File(doc.documentId).delete()
     }
 
     @Before fun setUp() {
@@ -226,5 +234,63 @@ class PcCatalogueDeviceTest {
         assertArrayEquals(jpeg, PcCatalogue.readCover(context, sha(bytes)))
         assertEquals("segunda lectura desde caché", 0, opened)
         assertNull(PcCatalogue.readCover(context, "f".repeat(64)))
+    }
+
+    private suspend fun localBook(bytes: ByteArray, name: String, title: String): com.javierrb35.bibliotecaia.data.BookEntity {
+        val file = File(context.filesDir, "pc-test-" + UUID.randomUUID() + ".epub").apply { writeBytes(bytes) }
+        val book = com.javierrb35.bibliotecaia.data.BookEntity(id = UUID.randomUUID().toString(), title = title,
+            authors = "Autor local", format = com.javierrb35.bibliotecaia.data.BookFormat.EPUB, fileName = name,
+            localPath = file.absolutePath, contentHash = sha(bytes), sizeBytes = bytes.size.toLong(), addedAt = 1L)
+        db.bookDao().insert(book)
+        return book
+    }
+
+    private fun deviceFiles() = folder.listFiles().orEmpty().filter { it.name.startsWith("bia-dispositivo-v1-") }
+
+    @Test fun booksAddedOnAndroidJoinTheLibraryAndOtherDevicesSeeThem() = runBlocking {
+        folder.deleteRecursively() // a library without any Windows catalogue yet
+        val first = epub()
+        val second = "segundo libro añadido en el móvil".toByteArray()
+        val one = localBook(first, "Mi libro.epub", "Mi libro")
+        // A different book already uses that name in its folder: it is kept.
+        val dir = File(root, PcCatalogue.shardDir(one.contentHash)).apply { mkdirs() }
+        File(dir, "Mi libro.epub").writeBytes("otro".toByteArray())
+
+        val result = PcCatalogue.publishLocal(context, db, setOf(one.contentHash))
+        assertEquals(listOf<String>(), result.errors)
+        assertEquals(1, result.verified)
+        assertArrayEquals("otro".toByteArray(), File(dir, "Mi libro.epub").readBytes())
+        assertArrayEquals(first, File(dir, "Mi libro (2).epub").readBytes())
+        assertTrue(one.contentHash in PcCatalogue.hashes(context))
+        assertEquals(1, deviceFiles().size)
+        assertTrue("el original local se conserva", File(one.localPath).isFile)
+
+        val two = localBook(second, "Segundo.epub", "Segundo")
+        assertEquals(1, PcCatalogue.publishLocal(context, db, setOf(two.contentHash)).verified)
+        assertArrayEquals(second, File(root, PcCatalogue.shardDir(two.contentHash) + "/Segundo.epub").readBytes())
+        val files = deviceFiles()
+        assertEquals("solo queda el último archivo de este dispositivo", 1, files.size)
+        // Same book again: nothing is uploaded twice.
+        assertEquals(0, PcCatalogue.publishLocal(context, db, emptySet()).errors.size)
+        assertEquals(1, File(root, PcCatalogue.shardDir(two.contentHash)).listFiles()!!.size)
+
+        // Another device: its own file is read like the Windows catalogue.
+        val raw = files.single().readBytes()
+        files.single().delete()
+        File(folder, "bia-dispositivo-v1-0123456789abcdef0123456789abcdef-7-${sha(raw)}.json.gz").writeBytes(raw)
+        db.close()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        PcCatalogue.resetForTest(context)
+        assertEquals(2, PcCatalogue.refresh(context, db).added)
+        val remote = requireNotNull(db.bookDao().findByHash(one.contentHash))
+        assertEquals("Mi libro", remote.title)
+        assertEquals("Mi libro (2).epub", remote.fileName)
+        assertEquals("", remote.localPath)
+        assertEquals(listOf<String>(), PcCatalogue.downloadBatch(context, db, listOf(one.contentHash, two.contentHash)).failures)
+        assertEquals(one.contentHash, sha(File(requireNotNull(db.bookDao().findByHash(one.contentHash)).localPath).readBytes()))
+        // Unchanged files are not read again.
+        opened = 0
+        assertEquals(0, PcCatalogue.refresh(context, db).added)
+        assertEquals(0, opened)
     }
 }
