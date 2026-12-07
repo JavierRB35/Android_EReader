@@ -620,6 +620,7 @@ class SettingsActivity : AppCompatActivity() {
             if (!SharedLibrary.configured(app) || !SharedLibrary.hasAccess(app)) {
                 Toast.makeText(this, "Conecta primero la carpeta de la biblioteca.", Toast.LENGTH_LONG).show()
             } else lifecycleScope.launch {
+                Toast.makeText(this@SettingsActivity, "Leyendo el catálogo de Windows; con muchos libros Drive puede tardar un minuto…", Toast.LENGTH_LONG).show()
                 val message = try {
                     val outcome = com.javierrb35.bibliotecaia.sync.PcCatalogue.refresh(app, db)
                     if (outcome.pointer == null) com.javierrb35.bibliotecaia.sync.PcCatalogue.status(app)

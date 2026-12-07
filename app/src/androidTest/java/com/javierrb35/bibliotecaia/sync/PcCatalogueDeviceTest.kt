@@ -167,6 +167,26 @@ class PcCatalogueDeviceTest {
         assertEquals(sha(bytes), sha(local.readBytes()))
     }
 
+    @Test fun partialCloudListingIsNeverTakenAsComplete() {
+        val columns = arrayOf("id", "name", "size", "mime")
+        fun cursor(loading: Boolean, vararg rows: Array<Any?>) = android.database.MatrixCursor(columns).apply {
+            rows.forEach { addRow(it) }
+            extras = android.os.Bundle().apply { putBoolean(android.provider.DocumentsContract.EXTRA_LOADING, loading) }
+        }
+        val folder = arrayOf<Any?>("d1", PcCatalogue.FOLDER, null, android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
+        val book = arrayOf<Any?>("b1", "Libro.epub", 10L, "application/epub+zip")
+        var calls = 0
+        val listing = PcCatalogue.completeListing(pauseMs = 1L) {
+            calls++
+            if (calls < 3) cursor(true, book) else cursor(false, book, folder)
+        }
+        assertEquals(3, calls)
+        assertEquals(listOf("Libro.epub", PcCatalogue.FOLDER), listing.map { it.name })
+        assertTrue(listing.last().directory)
+        val failure = runCatching { PcCatalogue.completeListing(attempts = 2, pauseMs = 1L) { cursor(true, book) } }
+        assertTrue(failure.exceptionOrNull() is java.io.IOException)
+    }
+
     @Test fun coversComeFromVerifiedShards() = runBlocking {
         val bytes = epub()
         val jpeg = ByteArrayOutputStream().also {
