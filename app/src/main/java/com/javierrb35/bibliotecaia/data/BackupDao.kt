@@ -105,6 +105,9 @@ interface BackupDao {
     // The leading >= predicate is indexable even on the first inclusive page.
     // Empty historical IDs are retained. No OFFSET and no whole-table DTO lists.
 
+    @Query("SELECT contentHash FROM books")
+    suspend fun bookHashes(): List<String>
+
     @Query("SELECT * FROM books WHERE contentHash >= :after AND (:inclusive OR contentHash > :after) ORDER BY contentHash LIMIT :limit")
     suspend fun catalogueBooks(after: String, inclusive: Boolean, limit: Int): List<BookEntity>
 

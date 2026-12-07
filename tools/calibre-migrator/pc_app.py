@@ -164,9 +164,13 @@ class App(tk.Tk):
 
 def inspection_text(info):
     lines = [f"Libros en el catálogo: {info['books']} · originales visibles: {info['visible_originals']}.",
-             f"Capacidad disponible ahora: {info['legacy_capacity']} libros "
-             f"(≈{info['state_bytes_per_book']} bytes de catálogo por libro; límite Android {info['legacy_limit_bytes'] // 1024**2} MiB / {info['legacy_limit_receipts']} recibos).",
+             (f"Capacidad disponible ahora: {info['capacity']} libros (catálogo paginado: todos los Android están actualizados)."
+              if info["catalogue_mode"] == "paged" else
+              f"Capacidad disponible ahora: {info['capacity']} libros "
+              f"(catálogo legado, ≈{info['state_bytes_per_book']} bytes por libro; límite Android {info['legacy_limit_bytes'] // 1024**2} MiB / {info['legacy_limit_receipts']} recibos)."),
              f"Envíos pendientes de Android: {info['pending_books']} libros. Bajas históricas: {info['deleted']}."]
+    if info["catalogue_mode"] != "paged":
+        lines.append(f"Para superar ese límite, actualiza y sincroniza todos los Android ({len(info['devices_not_updated'])} sin catálogo paginado).")
     if info["receipts_not_visible"]:
         lines.append(f"Atención: {info['receipts_not_visible']} originales del catálogo no son visibles; espera a que Drive termine de sincronizar.")
     if info["originals_without_receipt"]:

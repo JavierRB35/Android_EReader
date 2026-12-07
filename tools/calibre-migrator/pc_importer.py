@@ -30,6 +30,12 @@ LEGACY_RECEIPTS = 10000
 LEGACY_STATE_MARGIN = 0.9
 MIN_STATE_BYTES_PER_BOOK = 2048
 LIBRARY_FORMATS = (".epub", ".mobi", ".pdf")
+# Paged catalogue (#193): each updated Android publishes an immutable head. The
+# Android stress gate covers 160.000-200.000 books; never promise more.
+PAGED_BOOK_LIMIT = 200000
+HEAD = re.compile(r"bia-catalog-head-v1-([a-f0-9]{32})-([1-9][0-9]{0,18})-([a-f0-9]{64})\.json")
+HEAD_PAYLOAD = re.compile(r'\{"version":1,"owner":"([a-f0-9]{32})","sequence":([1-9][0-9]{0,18}),'
+                          r'"manifest":"(bia-catalog-manifest-v[34]-[a-f0-9]{64}\.json)"\}')
 
 
 def check_cancel(cancelled):
@@ -119,8 +125,43 @@ def read_catalogue_details(root):
     # Freeze the recipient in the immutable manifest. A changing Drive view
     # must not cause two Android devices to claim the same IA request.
     return dict(root=root, tech=tech, receipts=receipts, deleted=deleted,
-                owner=max(named_owners)[1], owners=len(owners), generation=generation,
+                owner=max(named_owners)[1], owners=len(owners), legacy_owners=set(owners),
+                paged_owners=paged_owners(root, tech), generation=generation,
                 state_bytes=state_bytes, books=state_books, state_receipts=state_receipts)
+
+
+def paged_owners(root, tech):
+    """Owners with an intact paged head whose manifest is visible. Small files only."""
+    result = set()
+    for folder in (root, tech):
+        names = {p.name for p in folder.iterdir()}
+        for name in names:
+            match = HEAD.fullmatch(name)
+            if not match:
+                continue
+            path = folder / name
+            if is_link(path) or not path.is_file() or path.stat().st_size > 4096:
+                continue
+            raw = path.read_bytes()
+            payload = HEAD_PAYLOAD.fullmatch(raw.decode("utf-8", "replace"))
+            if (hashlib.sha256(raw).hexdigest() != match.group(3) or not payload or
+                    payload.group(1) != match.group(1) or payload.group(2) != match.group(2)):
+                continue
+            if any((f / payload.group(3)).is_file() for f in (root, tech)):
+                result.add(match.group(1))
+    return result
+
+
+def import_capacity(details, pending=0):
+    """(capacity, bytes_per_book, mode). Paged only when every legacy writer is updated.
+
+    An Android that only knows the legacy state would keep a stale view and could
+    not publish a larger library, so one non-updated device keeps the legacy cap.
+    """
+    legacy, per_book = legacy_capacity(details, pending)
+    if details.get("paged_owners") and details["legacy_owners"] <= details["paged_owners"]:
+        return max(0, PAGED_BOOK_LIMIT - details["books"] - pending), per_book, "paged"
+    return legacy, per_book, "legacy"
 
 
 def legacy_capacity(details, pending=0):
@@ -409,7 +450,7 @@ def inspect_library(root, cancelled=lambda: False):
     details = read_catalogue_details(root)
     index = DestinationIndex(details["root"], cancelled)
     pending = pending_hashes(details["tech"], cancelled) - set(details["receipts"])
-    capacity, per_book = legacy_capacity(details, len(pending))
+    capacity, per_book, mode = import_capacity(details, len(pending))
     receipt_names = {name for rows in details["receipts"].values() for name, _ in rows}
     visible = sum(len(v) for v in index.by_size.values())
     matched = sum(1 for rows in details["receipts"].values() for name, size in rows
@@ -422,7 +463,9 @@ def inspect_library(root, cancelled=lambda: False):
                 receipts_visible=matched,
                 receipts_not_visible=sum(len(v) for v in details["receipts"].values()) - matched,
                 originals_without_receipt=unregistered, pending_books=len(pending),
-                state_bytes_per_book=per_book, legacy_capacity=capacity,
+                state_bytes_per_book=per_book, legacy_capacity=legacy_capacity(details, len(pending))[0],
+                capacity=capacity, catalogue_mode=mode,
+                devices_not_updated=sorted(details["legacy_owners"] - details["paged_owners"]),
                 legacy_limit_bytes=int(MAX_JSON * LEGACY_STATE_MARGIN), legacy_limit_receipts=LEGACY_RECEIPTS)
 
 
@@ -444,11 +487,11 @@ def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: F
             raise ValueError("El origen no puede contener la biblioteca de destino.")
     warnings = []
     pending = pending_hashes(tech, cancelled)
-    capacity, _ = legacy_capacity(details, len(pending - set(receipts)))
+    capacity, _, mode = import_capacity(details, len(pending - set(receipts)))
     index = DestinationIndex(root, cancelled)
     seen, batch = set(), []
     report = {"copied": 0, "queued": 0, "duplicate": 0, "pending": 0, "deleted": 0,
-              "warnings": warnings, "packages": [], "capacity": capacity,
+              "warnings": warnings, "packages": [], "capacity": capacity, "catalogue_mode": mode,
               "capacity_reached": False, "not_processed": 0}
     def flush():
         if batch:

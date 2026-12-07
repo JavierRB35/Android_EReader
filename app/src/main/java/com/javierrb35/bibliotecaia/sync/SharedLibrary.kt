@@ -625,7 +625,9 @@ object SharedLibrary {
                                                   owner: String, privateParent: File,
                                                   onProgress: (String) -> Unit = {},
                                                   pcHandoff: CompleteBackupArchive.Contents? = null,
-                                                  pcItems: List<SharedDocumentStore.Item> = emptyList()): SharedPagedHeads.Head =
+                                                  pcItems: List<SharedDocumentStore.Item> = emptyList(),
+                                                  localDb: AppDatabase? = null,
+                                                  onAdopted: (SharedDocumentStore.Item, CompleteBackupArchive.Contents) -> Unit = { _, _ -> }): SharedPagedHeads.Head =
         withContext(Dispatchers.IO) {
             require(store.namedOriginals && privateParent.isDirectory)
             require(owner.matches(Regex("[a-f0-9]{32}")))
@@ -676,6 +678,20 @@ object SharedLibrary {
                                 }
                             }
                             onProgress("Generación de catálogo reconciliada.")
+                        }
+                        // #193 activation: this device's own Room (notes, positions,
+                        // edits, tombstones) joins the same merge, through the same
+                        // verified page transport and restorer as every peer.
+                        if (localDb != null) {
+                            CatalogueExporter(localDb).prepare(scratch).use { local ->
+                                val manifest = CataloguePages.encodeCompactManifest(local.references)
+                                CataloguePages.stage(manifest, CataloguePages.hash(manifest), scratch, 4) { ref ->
+                                    local.open(ref)
+                                }.use { staged ->
+                                    CatalogueRestorer(db, BuildConfig.VERSION_NAME).restoreCatalogue(staged, scratch)
+                                }
+                            }
+                            onProgress("Cambios locales incorporados.")
                         }
                         suspend fun adopt(pcHandoff: CompleteBackupArchive.Contents) {
                             SharedPcImports.validate(pcHandoff)
@@ -740,7 +756,9 @@ object SharedLibrary {
                             coroutineContext.ensureActive()
                             val packageStage = java.nio.file.Files.createTempDirectory(scratch.toPath(), "bia-pc-").toFile()
                             try {
-                                adopt(SharedPcImports.read(store, item, packageStage))
+                                val content = SharedPcImports.read(store, item, packageStage)
+                                adopt(content)
+                                onAdopted(item, content)
                             } finally { packageStage.deleteRecursively() }
                         }
                         CatalogueReceiptIndex.create(scratch).use { active ->
@@ -775,6 +793,20 @@ object SharedLibrary {
                                             }
                                         }
                                         cursor = CatalogueReceiptCodec.key(batch.last())
+                                    }
+                                    if (!listed && localDb != null) {
+                                        // A book first published by this device: its own
+                                        // exact named original, same trust as receipts above.
+                                        inv.items[book.fileName].orEmpty().singleOrNull()
+                                            ?.takeIf { SharedPcImports.trustedListing(it, book.fileName, book.sizeBytes) }
+                                            ?.let {
+                                                output.add(Receipt(book.contentHash, it.name, book.sizeBytes))
+                                                if (output.size == CataloguePages.MAX_ROWS) {
+                                                    active.addBatch(output)
+                                                    output.clear()
+                                                }
+                                                listed = true
+                                            }
                                     }
                                     require(listed) { "Original anterior no listado: " + book.title.take(80) }
                                     count++
@@ -824,6 +856,73 @@ object SharedLibrary {
             }
             SharedPagedCatalogue.restore(store, head.manifest, db, BuildConfig.VERSION_NAME, privateParent)
             head
+        }
+
+    internal data class PagedOutcome(val ran: Boolean, val fingerprint: String,
+                                     val adopted: Int, val retired: Int)
+
+    /** Everything a paged cycle depends on, without opening any document. */
+    internal suspend fun pagedFingerprint(store: SharedStore, owner: String, revision: Long): String {
+        val listing = store.list()
+        require(store.readErrors.isEmpty()) { "Listado incompleto." }
+        val legacy = listing.filter { stateName.matches(it.name) }.map { it.name }.sorted()
+        val heads = SharedPagedHeads.read(store).map { "${it.owner}:${it.sequence}:${it.manifest}" }.sorted()
+        val packages = store.pcImports().map { it.name }.sorted()
+        return SharedDocumentStore.hash((listOf(owner, revision.toString()) + legacy + heads + packages)
+            .joinToString("\n").toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * #193 production paged cycle. Merges legacy writers, every visible paged
+     * head, this device's Room and all visible Windows requests in one private
+     * reconciliation; publishes this device's head; replays the verified
+     * generation into the live Room; reconciles history; then retires requests
+     * this device may retire. Skips all work when nothing it depends on changed.
+     * Never deletes originals, states or pages.
+     */
+    internal suspend fun syncPagedStore(context: Context, store: SharedStore, db: AppDatabase,
+                                        owner: String, privateParent: File, revision: Long,
+                                        previous: String?, onProgress: (String) -> Unit = {}): PagedOutcome =
+        withContext(Dispatchers.IO) {
+            require(store.namedOriginals && privateParent.isDirectory)
+            val before = pagedFingerprint(store, owner, revision)
+            if (before == previous) return@withContext PagedOutcome(false, before, 0, 0)
+            val packages = store.pcImports().sortedBy { it.name }
+            val adopted = ArrayList<Pair<SharedDocumentStore.Item, CompleteBackupArchive.Contents>>()
+            val stage = java.nio.file.Files.createTempDirectory(privateParent.toPath(), "bia-paged-sync-").toFile()
+            try {
+                val head = reconcilePagedCandidate(context, store, owner, stage, onProgress = onProgress,
+                    pcItems = packages, localDb = db) { item, content ->
+                    // Only metadata needed after publication; staged files are released.
+                    adopted.add(item to content.copy(staged = emptyMap(), coverFiles = emptyMap()))
+                }
+                require(SharedPagedHeads.read(store).any { it == head }) {
+                    "Generación publicada aún no confirmada."
+                }
+                SharedPagedCatalogue.restore(store, head.manifest, db, BuildConfig.VERSION_NAME, stage)
+                require(SharedReadingHistory.reconcile(store, db, store.list())) {
+                    "Historial pendiente de reconciliar."
+                }
+                var retired = 0
+                for ((item, content) in adopted) {
+                    coroutineContext.ensureActive()
+                    if (!SharedPcImports.mayRetire(content, owner)) continue
+                    if (SharedPcImports.shouldEnqueue(content, owner) &&
+                        com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
+                        val incoming = BackupCodec.fromJson(content.json).books.map { it.contentHash }
+                        val ids = incoming.mapNotNull { db.bookDao().findByHash(it)?.id }.filter { id ->
+                            val row = db.classificationDao().byBook(id)
+                            row == null || row.status ==
+                                com.javierrb35.bibliotecaia.data.BookClassificationEntity.STATUS_PENDING
+                        }
+                        if (ids.isNotEmpty())
+                            com.javierrb35.bibliotecaia.catalog.AutoCatalogQueue.enqueue(context, all = false, ids = ids)
+                    }
+                    if (store.retirePcImport(item)) retired++
+                }
+                store.commit()
+                PagedOutcome(true, pagedFingerprint(store, owner, revision), adopted.size, retired)
+            } finally { stage.deleteRecursively() }
         }
 
     /**
@@ -883,7 +982,7 @@ object SharedLibrary {
         val version = if (store.namedOriginals) 2 else 1
         val bytes = JSONObject().put("version", version).put("snapshot", json)
             .put("originals", array).toString().toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_STATE)
+        if (bytes.size > MAX_STATE) throw LegacyCapacityExceeded(bytes.size)
         val hash = SharedDocumentStore.hash(bytes)
         val own = listing.mapNotNull { item ->
             stateName.matchEntire(item.name)?.takeIf { it.groupValues[1] == owner && it.groupValues[2].toLongOrNull() != null }?.let { it to item }
@@ -975,6 +1074,11 @@ object SharedLibrary {
         }
     }
 
+    /** #193: the monolithic legacy state can no longer hold this library. Old
+     * clients keep their last legacy view; current clients continue on paged heads. */
+    internal class LegacyCapacityExceeded(val bytes: Int) :
+        IllegalArgumentException("Catálogo legado lleno ($bytes bytes); se continúa con el catálogo paginado.")
+
     internal data class StoreResult(val hashes: Set<String>, val errors: List<String>,
                                     val verifiedNow: Set<String> = emptySet())
     suspend fun sync(context: Context, db: AppDatabase, expectedUri: Uri? = null): Result = withContext(Dispatchers.IO) {
@@ -994,9 +1098,29 @@ object SharedLibrary {
     suspend fun syncMetadata(context: Context, db: AppDatabase): Result = withContext(Dispatchers.IO) {
         if (!namedFolderMode(context)) return@withContext sync(context, db)
         mutex.withLock {
-            val result = store(context).use {
-                syncStore(it, db, ReadingPositionSafSync.deviceId(context), context.filesDir,
-                    verifyOriginals = false)
+            val owner = ReadingPositionSafSync.deviceId(context)
+            val result = store(context).use { store ->
+                // Legacy state keeps old APKs working while it fits (#193).
+                val legacy = try {
+                    syncStore(store, db, owner, context.filesDir, verifyOriginals = false)
+                } catch (e: LegacyCapacityExceeded) { null }
+                val key = "paged_fingerprint:" + uri(context)
+                val paged = try {
+                    syncPagedStore(context, store, db, owner, context.cacheDir, revision(context),
+                        prefs(context).getString(key, null)).also {
+                        prefs(context).edit().putString(key, it.fingerprint)
+                            .putString("paged_status", if (it.ran) "Catálogo paginado publicado; envíos Windows integrados: ${it.adopted}." else "Catálogo paginado al día.")
+                            .apply()
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    prefs(context).edit().putString("paged_status", "Catálogo paginado pendiente: " + (e.message ?: "error")).apply()
+                    if (legacy == null) return@use StoreResult(emptySet(), listOf("Catálogo paginado pendiente: " + (e.message ?: "error")))
+                    null
+                }
+                legacy ?: StoreResult(db.backupDao().bookHashes().toSet(), emptyList()).also {
+                    check(paged != null)
+                }
             }
             val previouslyVerified = hashes(context).intersect(result.hashes) + result.verifiedNow
             val edit = prefs(context).edit().putStringSet("hashes", previouslyVerified)
@@ -1405,6 +1529,13 @@ object SharedLibrary {
                         if (retired) "envío incorporado." else "envío incorporado; retirada pendiente.")
                     pcImportContinuation(pending, retired)
                 } catch (e: CancellationException) { throw e }
+                catch (e: LegacyCapacityExceeded) {
+                    // #193: the paged cycle (syncMetadata) adopts and retires the
+                    // remaining requests in one reconciliation; do not spin here.
+                    pcImportStatus(context, "Envíos pendientes; se integran con el catálogo paginado.")
+                    schedule(context, immediate = true)
+                    CatalogRepairOutcome.DONE
+                }
                 catch (e: Exception) {
                     pcImportStatus(context, "Envío pendiente: " + (e.message ?: e.javaClass.simpleName).take(1000))
                     CatalogRepairOutcome.RETRY

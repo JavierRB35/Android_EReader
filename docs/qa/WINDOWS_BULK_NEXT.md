@@ -155,3 +155,7 @@ reales en GitHub. No descargar el ZIP web de2,19 GB ni originales en masa.
   (legado y paginado); la descarga verifica SHA-256. Windows declara el nombre instalado.
   Ver REGRESSION_REGISTER. Siguiente en el camino crítico: punto 1 (activación del
   catálogo paginado en sincronización/descargas/publicación) y punto 3 (búsqueda Room).
+- 07/12: catálogo paginado conectado a `syncMetadata` (ver SHARED_CATALOGUE_PAGES
+  «Activación»); puerta Windows por cabezas de todos los escritores legados.
+  Biblioteca real hoy: modo legado, 1 dispositivo sin cabeza (se publicará al
+  instalar la nueva APK). Siguiente: caché de páginas y búsqueda Room paginada.

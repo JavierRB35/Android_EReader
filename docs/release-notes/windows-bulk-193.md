@@ -6,3 +6,5 @@
 - El importador Windows comprueba la biblioteca antes de importar (sin descargar ni modificar nada) y se detiene con un aviso claro si el catálogo actual de Android no admite más libros.
 - Importación Windows más rápida: no vuelve a leer los libros que ya están en la biblioteca.
 - Los libros importados desde Windows aparecen en Android sin descargarse al móvil; se comprueban al descargarlos para leer.
+- Android publica también el catálogo paginado en cada sincronización, preparado para bibliotecas de más de 10.000 libros; las versiones anteriores siguen funcionando mientras el catálogo actual tenga espacio.
+- El importador Windows indica qué dispositivos Android faltan por actualizar antes de permitir importaciones mayores que el catálogo actual.

@@ -248,3 +248,35 @@ class PcImporterTest(unittest.TestCase):
             raw = source.read_bytes()
             self.assertEqual(declared[sha(raw)], (name, len(raw)))
             self.assertEqual((self.root / name).read_bytes(), raw)
+
+    def head(self, owner, sequence=1):
+        manifest = "bia-catalog-manifest-v4-" + "e" * 64 + ".json"
+        (self.tech / manifest).write_text("{}")
+        raw = ('{"version":1,"owner":"%s","sequence":%d,"manifest":"%s"}' % (owner, sequence, manifest)).encode()
+        (self.tech / f"bia-catalog-head-v1-{owner}-{sequence}-{sha(raw)}.json").write_bytes(raw)
+
+    def test_paged_capacity_only_when_every_legacy_writer_is_updated(self):
+        from pc_importer import inspect_library, PAGED_BOOK_LIMIT
+        self.full_state(9998)
+        info = inspect_library(self.root)
+        self.assertEqual((info["catalogue_mode"], info["capacity"]), ("legacy", 2))
+        self.head("a" * 32)
+        info = inspect_library(self.root)
+        self.assertEqual((info["catalogue_mode"], info["capacity"]), ("paged", PAGED_BOOK_LIMIT - 9998))
+        self.assertEqual(info["devices_not_updated"], [])
+        # A second Android still on the legacy contract restores the legacy cap.
+        write_state(self.root, owner="b" * 32)
+        info = inspect_library(self.root)
+        self.assertEqual(info["catalogue_mode"], "legacy")
+        self.assertEqual(info["devices_not_updated"], ["b" * 32])
+        # A damaged head never counts as an updated device.
+        self.head("b" * 32)
+        damaged = next(self.tech.glob("bia-catalog-head-v1-" + "b" * 32 + "-*.json"))
+        damaged.write_bytes(damaged.read_bytes().replace(b'"sequence":1', b'"sequence":2'))
+        self.assertEqual(inspect_library(self.root)["catalogue_mode"], "legacy")
+        damaged.unlink()
+        self.head("b" * 32)
+        sources = [epub(self.base / "src" / f"B{i}.epub", f"T{i}", "A", str(i)) for i in range(5)]
+        result = import_selection([self.base / "src"], self.root)
+        self.assertEqual((result["catalogue_mode"], result["copied"], result["capacity_reached"]), ("paged", 5, False))
+        self.assertEqual(len(sources), 5)

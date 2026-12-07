@@ -142,3 +142,30 @@ siguen siendo condiciones anteriores a activar el formato.
 
 ## Recepción agrupada y replay Room (candidato, 07/12/2026)
 `receivePagedWindowsCandidate` descubre los envíos visibles y ejecuta una única reconciliación/publicación para todos; cada ZIP se prepara y libera por separado, sin materializar todos los metadatos de entrada. Tras confirmar el anuncio, restaura la generación verificada en la Room suministrada (reconciliación normal, preservando posiciones más recientes). No elimina solicitudes, no las marca recibidas ni activa WorkManager. Un paquete corrupto impide anunciar un catálogo parcial; el reintento conserva todos los envíos y vuelve a comprobar los pendientes. Prueba de 66 envíos/526 libros, tamaños desconocidos, corrupción del último, una generación, 526 comprobaciones de bytes de originales nuevos, repetición sin duplicados y posición local posterior. Pendiente CI. Limitaciones: relectura de paquetes retenidos, reintento de lote completo ante corrupción, escritura local/descarga y coordinación de versiones antiguas todavía no conectadas; no activar en producción.
+
+
+## Activación en la sincronización rutinaria (07/12/2026)
+`syncMetadata` ejecuta, bajo el mismo mutex, el ciclo legado (mientras su estado
+quepa: mantiene a los APK antiguos) y después `syncPagedStore`:
+fusiona estados legados, todas las cabezas visibles, **la Room local** (exportada y
+reproducida con el mismo transporte/restaurador verificado) y todos los envíos
+Windows visibles en una Room privada; publica la cabeza de este dispositivo;
+restaura la generación verificada en la Room real; reconcilia historial
+(`SharedReadingHistory`, que también publica bloques locales) y retira los envíos
+que este dispositivo puede retirar (`mayRetire`, cola IA del destinatario).
+- Salto: huella de estados legados, cabezas, envíos, propietario y revisión local;
+  sin cambios no se lee ni publica nada.
+- Recibo de libro publicado por este dispositivo sin recibo previo: documento con
+  nombre exacto y tamaño conocido idéntico (misma política que Windows; descarga verifica).
+- Estado legado lleno: `LegacyCapacityExceeded`; el ciclo paginado pasa a ser la
+  única ruta (sus errores bloquean como antes) y el trabajador Windows legado cede.
+  Con el legado sano, un fallo paginado se registra en `paged_status` sin bloquear.
+- Compatibilidad: el importador Windows sólo supera la capacidad legada cuando cada
+  propietario con estado legado tiene cabeza íntegra (SHA y manifiesto visibles);
+  un APK antiguo mantiene el tope legado. Límite paginado ofrecido: 200.000 libros.
+- Pendiente: caché local de páginas por contenido (hoy cada ciclo con cambios
+  descarga las páginas de las cabezas), medición en dispositivo real a 160k y
+  búsqueda/lista Room paginada.
+- Prueba: `productionPagedSyncPublishesLocalChangesAdoptsWindowsAndSkipsWhenUnchanged`
+  (A/B, nota/posición/libro local, envío Windows adoptado sin leer originales y
+  retirado, salto sin cambios, convergencia y conservación de originales).
