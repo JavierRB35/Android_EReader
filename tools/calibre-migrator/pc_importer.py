@@ -14,8 +14,8 @@ import uuid
 import zipfile
 
 from migrator import (BookMeta, Record, FORMATS, CHUNK, MAX_BOOK, MAX_JSON,
-                      file_metadata, identify, safe_filename, prepare_cover,
-                      build_snapshot)
+                      SYNOPSIS_LIMIT, file_metadata, identify, safe_filename,
+                      prepare_cover, build_snapshot)
 
 TECH = "_Sincronizacion"
 STATE = re.compile(r"bia-state-([a-f0-9]{32})-([0-9]{1,19})-([a-f0-9]{64})-[a-f0-9-]{36}\.json")
@@ -256,16 +256,29 @@ def pending_hashes(tech, cancelled):
     return result
 
 
-def record_for(path, target=None):
+def record_for(path, target=None, indexed=None):
     """Metadata for one book. Only called for books that will really be sent.
 
     Metadata comes from the source; the record is keyed by the installed
     original so the handoff declares its exact library file name (#193:
     Android accepts that exact document by name and size without downloading).
+    `indexed` is a verified indice.csv row (same SHA-256 and size): its
+    non-empty fields take precedence; the EPUB still supplies the cover and
+    any field the index leaves empty.
     """
     title, authors, tags, synopsis, extended, cover = file_metadata(path)
-    meta = BookMeta(title or path.stem, authors or "", tuple(tags), synopsis,
-                    cover, "", "interno" if title else "nombre", tuple(extended))
+    source = "interno" if title else "nombre"
+    if indexed:
+        title = indexed["title"] or title
+        authors = indexed["authors"] or authors
+        synopsis = indexed["synopsis"] or synopsis
+        tags = tuple(dict.fromkeys((*indexed["tags"], *tags)))
+        merged = dict(extended)
+        merged.update((k, v) for k, v in indexed["extended"])
+        extended = tuple(merged.items())
+        source = "indice"
+    meta = BookMeta(title or path.stem, authors or "", tuple(tags), synopsis[:SYNOPSIS_LIMIT],
+                    cover, "", source, tuple(extended))
     target = target or path
     return Record(target.parent, ((target, meta),))
 
@@ -403,10 +416,12 @@ def write_handoff(tech, entries, cancelled, catalog_owner):
     """
     with tempfile.TemporaryDirectory(prefix="bia-pc-") as directory:
         work = Path(directory)
-        covers, extended = {}, {}
+        covers, extended, indexed = {}, {}, []
         for record, path, digest, _ in entries:
             check_cancel(cancelled)
             meta = record.meta_for(path)
+            if meta.source == "indice":
+                indexed.append(digest)
             if meta.extended:
                 extended[digest] = list(meta.extended)
             if meta.cover:
@@ -417,6 +432,10 @@ def write_handoff(tech, entries, cancelled, catalog_owner):
         snapshot["manifest"]["appVersion"] = "WindowsImporter-1"
         snapshot["manifest"]["pcCatalogOwner"] = catalog_owner
         snapshot["manifest"]["missingOriginals"] = sorted(b["content_hash"] for b in snapshot["books"])
+        if indexed:
+            # Android (>= v0.1.298) does not queue these books for automatic
+            # IA classification: indice.csv already supplied their metadata.
+            snapshot["manifest"]["pcIndexedHashes"] = sorted(indexed)
         raw = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()
         if len(raw) > MAX_JSON:
             raise ValueError("Manifiesto demasiado grande.")
@@ -470,13 +489,14 @@ def inspect_library(root, cancelled=lambda: False):
 
 
 def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: False,
-                     verify_existing=False):
+                     verify_existing=False, source_index=None):
     """Copy new originals and queue bounded metadata packages for Android.
 
     Books already published (receipt + same visible name and size) are skipped
     without reading their bytes, as Android does (#138); verify_existing=True
     restores the byte audit. Stops cleanly, before copying anything else, when
     the monolithic Android catalogue would exceed its limit; rerunning resumes.
+    `source_index` is an optional source_index.SourceIndex (indice.csv).
     """
     details = read_catalogue_details(root)
     root, tech = details["root"], details["tech"]
@@ -492,10 +512,17 @@ def import_selection(paths, root, progress=lambda msg: None, cancelled=lambda: F
     seen, batch = set(), []
     report = {"copied": 0, "queued": 0, "duplicate": 0, "pending": 0, "deleted": 0,
               "warnings": warnings, "packages": [], "capacity": capacity, "catalogue_mode": mode,
-              "capacity_reached": False, "not_processed": 0}
+              "capacity_reached": False, "not_processed": 0,
+              "index": {"matched": 0, "not_indexed": 0, "size_mismatch": 0, "ambiguous": 0} if source_index else None}
+    def indexed(digest, size):
+        if source_index is None:
+            return None
+        status, meta = source_index.lookup(digest, size)
+        report["index"][status] += 1
+        return meta
     def flush():
         if batch:
-            target = write_handoff(tech, [(record_for(p, t), t, d, s) for p, t, d, s in batch],
+            target = write_handoff(tech, [(record_for(p, t, indexed(d, s)), t, d, s) for p, t, d, s in batch],
                                    cancelled, catalog_owner)
             report["packages"].append(target.name)
             report["queued"] += len(batch)

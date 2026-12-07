@@ -1,0 +1,3 @@
+- El importador Windows vuelve a admitir el índice de metadatos `indice.csv` (o `indice.csv.gz`) de forma opcional: lo detecta junto a la carpeta elegida o se selecciona a mano.
+- Los libros cuyo contenido coincide exactamente con una fila del índice (misma huella y tamaño) reciben su título, autor, argumento, etiquetas, serie, fecha y páginas; el resto conserva los metadatos del propio EPUB.
+- Android no envía a la IA automática los libros que ya llegan catalogados por el índice; la clasificación manual sigue disponible.
