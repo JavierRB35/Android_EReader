@@ -1,0 +1,3 @@
+- Corregido: con bibliotecas grandes en Google Drive el móvil no encontraba el catálogo de Windows ni podía descargar los libros. Google Drive solo muestra a las apps los primeros 200 elementos de cada carpeta; ahora los libros se guardan en pequeñas subcarpetas (`_Libros/NN/MM`) y la app los localiza directamente.
+- Conectar la carpeta de la biblioteca y «Comprobar acceso» solo necesitan lectura: el móvil ya no crea archivos de prueba en Drive.
+- Importador de Windows: organiza automáticamente los libros existentes en subcarpetas (los mueve, sin copiarlos ni borrarlos) y coloca los nuevos directamente en su subcarpeta.

@@ -82,12 +82,19 @@ class SettingsActivity : AppCompatActivity() {
                         require(resolver.persistedUriPermissions.any {
                             it.uri == tree && it.isReadPermission && it.isWritePermission
                         }) { "No se han podido conservar ambos permisos de la carpeta." }
-                        com.javierrb35.bibliotecaia.sync.SharedDocumentStore(applicationContext, tree).use { it.probe() }
+                        if (SharedLibrary.SYNC_DISABLED) {
+                            // ADR-010: Android only reads the library.
+                            if (com.javierrb35.bibliotecaia.sync.PcCatalogue.checkAccess(applicationContext, tree))
+                                "Acceso de lectura comprobado y catálogo de Windows encontrado. No se ha cambiado tu biblioteca."
+                            else "Acceso de lectura comprobado, pero esta carpeta no contiene _Catalogo. Elige la carpeta BibliotecaAI donde publica el importador de Windows. No se ha cambiado tu biblioteca."
+                        } else {
+                            com.javierrb35.bibliotecaia.sync.SharedDocumentStore(applicationContext, tree).use { it.probe() }
+                            "Lectura, escritura y permiso persistente comprobados en este dispositivo. No se ha cambiado tu biblioteca. Falta comprobar que el otro dispositivo puede acceder a la misma carpeta."
+                        }
                     } finally {
                         if (newFlags != 0) runCatching { resolver.releasePersistableUriPermission(tree, newFlags) }
                     }
                 }
-                "Lectura, escritura y permiso persistente comprobados en este dispositivo. No se ha cambiado tu biblioteca. Falta comprobar que el otro dispositivo puede acceder a la misma carpeta."
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 "No se ha podido comprobar el acceso completo a la carpeta: " +

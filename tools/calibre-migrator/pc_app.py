@@ -61,7 +61,7 @@ class App(tk.Tk):
         self.index_btn.grid(row=0,column=1,padx=(8,0))
         self.index_clear = ttk.Button(index_row,text="Sin índice",command=lambda: self.index_path.set(""))
         self.index_clear.grid(row=0,column=2,padx=(8,0))
-        ttk.Label(frame,text="Los originales se copian a la biblioteca con su nombre y se publica el catálogo en _Catalogo. Cada Android lo lee al abrir la app; las notas, posiciones y clasificaciones quedan en cada dispositivo. Se requiere Biblioteca IA 0.1.301 o superior.",wraplength=690).grid(row=7,column=0,sticky="w",pady=12)
+        ttk.Label(frame,text="Los originales se copian con su nombre a subcarpetas _Libros/NN/MM (Drive solo muestra 200 elementos por carpeta al móvil) y se publica el catálogo en _Catalogo. Cada Android lo lee al abrir la app; las notas, posiciones y clasificaciones quedan en cada dispositivo. Se requiere Biblioteca IA 0.1.301 o superior.",wraplength=690).grid(row=7,column=0,sticky="w",pady=12)
         buttons = ttk.Frame(frame)
         buttons.grid(row=8,column=0,sticky="ew")
         self.go = ttk.Button(buttons,text="Importar libros",command=self.start)

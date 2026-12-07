@@ -83,7 +83,13 @@ class PcCatalogueTest(unittest.TestCase):
             data, books = self.latest()
             self.assertEqual((first["copied"], first["added"], len(books)), (7, 7, 7))
             self.assertEqual([p["books"] for p in data["packs"]], [3, 3, 1])
-            self.assertTrue(all((self.root / s.name).is_file() for s in [Path(f"L{i}.epub") for i in range(7)]))
+            # Originals in small subfolders (Drive lists only 200 children to Android).
+            for book in books.values():
+                location = self.root / book["p"] / book["n"]
+                self.assertTrue(location.is_file())
+                self.assertEqual(sha(location.read_bytes()), book["h"])
+                self.assertEqual(book["p"], pc_catalogue.shard_dir(book["h"]))
+            self.assertFalse([p for p in self.root.iterdir() if p.suffix == ".epub"])
             # No handoffs, no Android state: the catalogue is Windows-owned.
             self.assertFalse(list((self.root / "_Sincronizacion").glob("bia-pc-import-*")))
             epub(self.base / "more" / "L7.epub", "Libro 7", "Autor", "7")
@@ -142,6 +148,34 @@ class PcCatalogueTest(unittest.TestCase):
         files = {p.name for p in folder.iterdir()} - {p.name for _, p in pointers(folder)}
         self.assertEqual(files, referenced)
         self.assertEqual(inspect(self.root, self.db)["books"], 5)
+
+    def test_relocates_flat_library_by_moving_without_copying(self):
+        write_state(self.root)
+        flat = [epub(self.root / f"Plano{i}.epub", f"Plano {i}", "A", str(i)) for i in range(3)]
+        raws = {f.name: f.read_bytes() for f in flat}
+        identity = {f.name: f.stat().st_ino for f in flat}  # a rename keeps the file identity
+        # Same name already taken in the destination folder: never overwritten.
+        target = self.root / pc_catalogue.shard_dir(sha(raws["Plano0.epub"]))
+        target.mkdir(parents=True)
+        (target / "Plano0.epub").write_bytes(b"otro")
+        copies = []
+        original = pc_catalogue.publish_new
+        pc_catalogue.publish_new = lambda *a, **k: (copies.append(a[1]) if str(a[1]).endswith(".epub") else None) or original(*a, **k)
+        try:
+            report = import_books([], self.root, db=self.db)
+        finally:
+            pc_catalogue.publish_new = original
+        self.assertEqual((report["moved"], report["missing"], copies), (3, 0, []))
+        self.assertEqual((target / "Plano0.epub").read_bytes(), b"otro")
+        _, books = self.latest()
+        for name, raw in raws.items():
+            book = books[sha(raw)]
+            self.assertEqual((self.root / book["p"] / book["n"]).read_bytes(), raw)
+            self.assertEqual((self.root / book["p"] / book["n"]).stat().st_ino, identity[name])
+            self.assertFalse((self.root / name).exists())
+        self.assertEqual(books[sha(raws["Plano0.epub"])]["n"], "Plano0 (2).epub")
+        # Resuming is a no-op.
+        self.assertEqual(import_books([], self.root, db=self.db)["moved"], 0)
 
     def test_rejects_invalid_names_and_source_inside_library(self):
         with Catalogue(self.root, self.db) as cat:

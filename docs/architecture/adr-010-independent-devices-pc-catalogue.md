@@ -21,3 +21,13 @@
 - Migración: Windows genera el primer catálogo a partir del último `bia-state` (524 libros), de los envíos pendientes (4.213) y de los originales visibles, sin releer los EPUB ya identificados. Los datos personales del Android actual permanecen en su Room.
 - Entrega por incrementos: (1) generador Windows; (2) Android independiente + lector del catálogo; (3) retirada del código y pruebas de sincronización, registrando cada prueba retirada en `docs/qa/REGRESSION_REGISTER.md` con su motivo.
 - Se mantienen: permisos SAF, verificación SHA-256 de originales, lectura bajo demanda, copia de seguridad separada, índice de búsqueda para 160.000+ libros y el resto de funciones de lectura/IA.
+
+
+## Enmienda 07/12/2026 — originales en subcarpetas
+
+Medición con Google Drive real: el proveedor de documentos entrega a las apps solo los primeros 200 hijos de una carpeta (carpetas primero) y mantiene `EXTRA_LOADING` indefinidamente. Una raíz plana con decenas de miles de originales no puede leerse desde Android. Por ello:
+
+- Los originales se guardan en `_Libros/NN/MM/<nombre original>`, con `NN = byte0(SHA-256) >> 2` y `MM = byte1 >> 2` (64 × 64 carpetas; ≤ ~60 libros por carpeta con 250.000 libros). Los nombres originales se conservan y nunca se sobrescriben (`Nombre (2).epub`).
+- El paquete del catálogo añade `p` (carpeta relativa) a cada libro; `n` sigue siendo el nombre. Sin `p`, el original está en la raíz (compatibilidad).
+- Windows reubica la raíz existente con renombrados dentro de la misma unidad (sin copia, re-subida ni borrado) y actualiza el catálogo tras cada movimiento.
+- Android localiza `_Catalogo` y `_Libros` en la primera página de la raíz y solo lista carpetas pequeñas. La conexión y la comprobación de acceso son de solo lectura.
