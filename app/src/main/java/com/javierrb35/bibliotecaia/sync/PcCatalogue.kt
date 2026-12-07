@@ -88,17 +88,39 @@ internal object PcCatalogue {
     private fun children(context: Context, tree: Uri, parentId: String): List<Doc> {
         testSource?.let { return it.children(parentId) }
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
-        val result = ArrayList<Doc>()
-        context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE,
-            DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c ->
-            while (c.moveToNext()) {
-                val name = c.getString(1) ?: continue
-                result += Doc(name, c.getString(0), if (c.isNull(2)) -1L else c.getLong(2),
-                    c.getString(3) == DocumentsContract.Document.MIME_TYPE_DIR)
+        return completeListing {
+            context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)
+        }
+    }
+
+    /**
+     * Cloud providers (Google Drive) answer a large folder with a partial cursor
+     * flagged EXTRA_LOADING and fill it in later. A partial listing must never be
+     * taken as complete (it hid `_Catalogo` on a real 8.000-file library): query
+     * again until the provider finishes, or fail with a retryable message.
+     */
+    internal fun completeListing(attempts: Int = 45, pauseMs: Long = 2000L,
+                                 query: () -> android.database.Cursor?): List<Doc> {
+        repeat(attempts) { attempt ->
+            val cursor = query() ?: throw IOException("No se puede leer la carpeta de la biblioteca.")
+            cursor.use { c ->
+                val error = c.extras?.getString(DocumentsContract.EXTRA_ERROR)
+                if (!error.isNullOrBlank()) throw IOException("Drive no puede leer la carpeta: $error")
+                if (c.extras?.getBoolean(DocumentsContract.EXTRA_LOADING, false) != true) {
+                    val result = ArrayList<Doc>(c.count)
+                    while (c.moveToNext()) {
+                        val name = c.getString(1) ?: continue
+                        result += Doc(name, c.getString(0), if (c.isNull(2)) -1L else c.getLong(2),
+                            c.getString(3) == DocumentsContract.Document.MIME_TYPE_DIR)
+                    }
+                    return result
+                }
             }
-        } ?: throw IOException("No se puede leer la carpeta de la biblioteca.")
-        return result
+            if (attempt < attempts - 1) Thread.sleep(pauseMs)
+        }
+        throw IOException("Drive sigue cargando la carpeta de la biblioteca; vuelve a intentarlo en unos minutos.")
     }
 
     private fun open(context: Context, tree: Uri, doc: Doc): InputStream =
@@ -232,7 +254,7 @@ internal object PcCatalogue {
             prefs(app).edit().putLong("last_check", System.currentTimeMillis()).apply()
             var folder = catalogueFolder(app, tree, refreshRoot = false)
                 ?: return@withLock Outcome(null, 0, 0).also {
-                    prefs(app).edit().putString("status", "La biblioteca aún no tiene catálogo publicado desde Windows.").apply()
+                    prefs(app).edit().putString("status", "No se encuentra la carpeta _Catalogo en la biblioteca conectada. Comprueba que la carpeta conectada es BibliotecaAI y que el importador de Windows ya ha publicado el catálogo.").apply()
                 }
             val listing = try { children(app, tree, folder.documentId) } catch (e: Exception) {
                 folder = catalogueFolder(app, tree, refreshRoot = true) ?: throw e

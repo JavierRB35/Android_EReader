@@ -1,0 +1,1 @@
+- Corregido: con bibliotecas grandes en Google Drive, «Actualizar catálogo de Windows» podía decir que no había catálogo publicado porque Drive aún estaba cargando la lista de la carpeta. Ahora la app espera a que Drive termine antes de buscar el catálogo.
