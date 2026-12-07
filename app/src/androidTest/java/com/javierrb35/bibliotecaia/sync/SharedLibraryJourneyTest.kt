@@ -56,6 +56,97 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun pagedWindowsReceiverDrains66PackagesIntoOneGenerationAndRoom() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "paged-windows-batch-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val tech = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val delegate = TestStore(cloud, namedOriginals = true)
+        var verified = 0
+        val store = object : SharedStore by delegate {
+            override fun list() = delegate.list().map {
+                if (it.name.endsWith(".epub")) it.copy(size = -1L) else it
+            }
+            override fun pcImports(): List<SharedDocumentStore.Item> = delegate.list()
+                .filter { SharedPcImports.hash(it.name) != null }.map { it.copy(size = -1L) }
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                if (item.name.startsWith("Libro-")) verified++
+                return delegate.verify(item, hash, size)
+            }
+        }
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val existing = File(cloud, "Anterior.epub").apply { writeText("Original anterior") }
+            val old = BookEntity("old", "Título anterior", "Autor anterior", BookFormat.EPUB,
+                existing.name, "", SharedDocumentStore.hash(existing.readBytes()), existing.length(), 1L)
+            a.bookDao().insert(old)
+            a.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:3", .3f, 20L))
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            b.bookDao().insert(old)
+            b.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:5", .5f, 50L))
+            assertNull(SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging))
+            val books = (1..526).map { index ->
+                val name = "Libro-%04d.epub".format(java.util.Locale.ROOT, index)
+                val bytes = "Original sintético verificable $index".toByteArray()
+                File(cloud, name).writeBytes(bytes)
+                BookEntity("pc-$index", "Título $index", "Autor $index", BookFormat.EPUB,
+                    name, "", SharedDocumentStore.hash(bytes), bytes.size.toLong(), index.toLong())
+            }
+            for (batch in books.chunked(8)) {
+                val snapshot = com.javierrb35.bibliotecaia.backup.LibrarySnapshot(
+                    books = batch, categories = emptyList(), tags = emptyList(),
+                    collections = emptyList(), bookCategories = emptyList(), bookTags = emptyList(),
+                    collectionBooks = emptyList(), annotations = emptyList(), versions = emptyList(),
+                    positions = emptyList(), synopses = emptyList())
+                val json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                    com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot, "WindowsImporter-1", 1L),
+                    batch.map { it.contentHash }.toSet())
+                val output = java.io.ByteArrayOutputStream()
+                java.util.zip.ZipOutputStream(output).use { zip ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("biblioteca.json"))
+                    zip.write(json.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+                val bytes = output.toByteArray()
+                File(tech, "bia-pc-import-v1-" + SharedDocumentStore.hash(bytes) + ".zip").writeBytes(bytes)
+            }
+            val packages = store.pcImports()
+            assertEquals(66, packages.size)
+            val last = File(packages.maxByOrNull { it.name }!!.uri.path!!)
+            val intact = last.readBytes()
+            last.writeBytes(intact.copyOf().apply { this[0] = 0 })
+            try {
+                SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging)
+                fail("A corrupt last request must not publish a partial catalogue")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(SharedPagedHeads.read(store).isEmpty())
+            assertEquals(1, b.backupDao().booksAll().size)
+            assertTrue(staging.listFiles()!!.isEmpty())
+            last.writeBytes(intact)
+            verified = 0
+            val head = requireNotNull(SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging))
+            assertEquals(1L, head.sequence)
+            assertEquals(listOf(head), SharedPagedHeads.read(store))
+            assertEquals(526, verified)
+            assertEquals((books.map { it.contentHash } + old.contentHash).toSet(),
+                b.backupDao().booksAll().map { it.contentHash }.toSet())
+            assertEquals("chapter:5", b.readingDao().position(old.id)?.locator)
+            assertTrue(b.backupDao().booksAll().all { it.localPath.isBlank() })
+            assertEquals(66, store.pcImports().size)
+            verified = 0
+            requireNotNull(SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging))
+            assertEquals(0, verified)
+            assertEquals(527, b.backupDao().booksAll().size)
+            assertEquals("chapter:5", b.readingDao().position(old.id)?.locator)
+            assertEquals(66, store.pcImports().size)
+            assertTrue(staging.listFiles()!!.isEmpty())
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
     @Test fun migrationAndReconciliationAdvanceByHashAcrossMultipleBookPages() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "paged-hash-cursor-" + UUID.randomUUID()).apply { mkdirs() }
