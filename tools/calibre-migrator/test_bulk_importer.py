@@ -306,6 +306,33 @@ class BulkTests(unittest.TestCase):
                 journal.transfer()
         self.assertEqual(before, {str(p): p.read_bytes() for p in destination.rglob('*') if p.is_file()})
 
+    def test_routine_inventory_trusts_published_receipts_without_reading_bytes(self):
+        import bulk_importer
+        source = illustrated(self.source / 'book.epub')
+        destination = self.base / 'Drive'
+        destination.mkdir()
+        content = source.read_bytes()
+        (destination / 'original.epub').write_bytes(content)
+        (destination / 'duplicate.epub').write_bytes(content)
+        illustrated(destination / 'orphan.epub', 9)
+        write_state(destination, [{'content_hash': sha(content), 'size_bytes': len(content)}],
+                    [{'hash': sha(content), 'name': 'original.epub', 'bytes': len(content)}])
+        read = []
+        real = bulk_importer.digest_file
+        def spy(path, *args, **kwargs):
+            read.append(Path(path).name)
+            return real(path, *args, **kwargs)
+        with self.open(destination) as journal:
+            journal.discover()
+            journal.analyse()
+            with patch('bulk_importer.digest_file', side_effect=spy):
+                report = journal.refresh_destination()
+            self.assertNotIn('original.epub', read)
+            self.assertEqual(sorted(read), ['duplicate.epub', 'orphan.epub'])
+            self.assertEqual(report['physical_duplicate'], 1)
+            self.assertEqual(report['original_without_record'], 1)
+            self.assertEqual(journal.summary()['states']['existing'], 1)
+
     def test_partial_listing_never_becomes_missing_record_proof(self):
         destination = self.base / 'Drive'
         destination.mkdir()

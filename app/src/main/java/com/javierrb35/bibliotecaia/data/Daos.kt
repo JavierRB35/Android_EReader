@@ -36,6 +36,12 @@ interface BookDao {
     """)
     fun searchDocuments(): Flow<List<CatalogSearchDocument>>
 
+    /** #193 large-library window (LibraryIndex builds the bounded SQL). */
+    @androidx.room.RawQuery(observedEntities = [BookEntity::class, BookSynopsisEntity::class,
+        BookTagCrossRef::class, BookCategoryCrossRef::class, CollectionBookCrossRef::class,
+        TagEntity::class, CategoryEntity::class, CollectionEntity::class])
+    fun searchWindow(query: androidx.sqlite.db.SupportSQLiteQuery): List<CatalogSearchDocument>
+
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(book: BookEntity)

@@ -21,6 +21,19 @@ internal object SharedPcImports {
 
     fun validAdvertisedSize(size: Long): Boolean = size == -1L || size in 1..MAX_BYTES
 
+    /**
+     * #193: Windows hashes each original, copies it to the library root and
+     * re-reads the installed file before writing its handoff. Android accepts
+     * the exact declared document when its listed size is known and identical,
+     * without downloading it: a 160k import must not stream 151 GiB through a
+     * phone. The book stays "listed, not verified" (catalogue_hashes, not
+     * hashes); SharedStore.extract verifies SHA-256 and size on every download.
+     * An unknown provider size (-1) still requires reading the bytes.
+     */
+    fun trustedListing(item: SharedDocumentStore.Item, fileName: String, sizeBytes: Long): Boolean =
+        !item.directory && item.name == fileName && sizeBytes > 0 && item.size == sizeBytes &&
+            SharedNamedOriginals.validName(item.name)
+
     fun matchesVerifiedSize(advertised: Long, actual: Long): Boolean =
         validAdvertisedSize(advertised) && actual in 1..MAX_BYTES &&
             (advertised == -1L || advertised == actual)

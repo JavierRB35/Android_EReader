@@ -56,6 +56,335 @@ class SharedLibraryJourneyTest {
             return item
         }
     }
+    @Test fun pagedWindowsReceiverDrains66PackagesIntoOneGenerationAndRoom() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "paged-windows-batch-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val tech = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val delegate = TestStore(cloud, namedOriginals = true)
+        var verified = 0
+        val store = object : SharedStore by delegate {
+            override fun list() = delegate.list().map {
+                if (it.name.endsWith(".epub")) it.copy(size = -1L) else it
+            }
+            override fun pcImports(): List<SharedDocumentStore.Item> = delegate.list()
+                .filter { SharedPcImports.hash(it.name) != null }.map { it.copy(size = -1L) }
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                if (item.name.startsWith("Libro-")) verified++
+                return delegate.verify(item, hash, size)
+            }
+        }
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val existing = File(cloud, "Anterior.epub").apply { writeText("Original anterior") }
+            val old = BookEntity("old", "Título anterior", "Autor anterior", BookFormat.EPUB,
+                existing.name, "", SharedDocumentStore.hash(existing.readBytes()), existing.length(), 1L)
+            a.bookDao().insert(old)
+            a.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:3", .3f, 20L))
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            b.bookDao().insert(old)
+            b.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:5", .5f, 50L))
+            assertNull(SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging))
+            val books = (1..526).map { index ->
+                val name = "Libro-%04d.epub".format(java.util.Locale.ROOT, index)
+                val bytes = "Original sintético verificable $index".toByteArray()
+                File(cloud, name).writeBytes(bytes)
+                BookEntity("pc-$index", "Título $index", "Autor $index", BookFormat.EPUB,
+                    name, "", SharedDocumentStore.hash(bytes), bytes.size.toLong(), index.toLong())
+            }
+            for (batch in books.chunked(8)) {
+                val snapshot = com.javierrb35.bibliotecaia.backup.LibrarySnapshot(
+                    books = batch, categories = emptyList(), tags = emptyList(),
+                    collections = emptyList(), bookCategories = emptyList(), bookTags = emptyList(),
+                    collectionBooks = emptyList(), annotations = emptyList(), versions = emptyList(),
+                    positions = emptyList(), synopses = emptyList())
+                val json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                    com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot, "WindowsImporter-1", 1L),
+                    batch.map { it.contentHash }.toSet())
+                val output = java.io.ByteArrayOutputStream()
+                java.util.zip.ZipOutputStream(output).use { zip ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("biblioteca.json"))
+                    zip.write(json.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+                val bytes = output.toByteArray()
+                File(tech, "bia-pc-import-v1-" + SharedDocumentStore.hash(bytes) + ".zip").writeBytes(bytes)
+            }
+            val packages = store.pcImports()
+            assertEquals(66, packages.size)
+            val last = File(packages.maxByOrNull { it.name }!!.uri.path!!)
+            val intact = last.readBytes()
+            last.writeBytes(intact.copyOf().apply { this[0] = 0 })
+            try {
+                SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging)
+                fail("A corrupt last request must not publish a partial catalogue")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(SharedPagedHeads.read(store).isEmpty())
+            assertEquals(1, b.backupDao().booksAll().size)
+            assertTrue(staging.listFiles()!!.isEmpty())
+            last.writeBytes(intact)
+            verified = 0
+            val head = requireNotNull(SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging))
+            assertEquals(1L, head.sequence)
+            assertEquals(listOf(head), SharedPagedHeads.read(store))
+            assertEquals(526, verified)
+            assertEquals((books.map { it.contentHash } + old.contentHash).toSet(),
+                b.backupDao().booksAll().map { it.contentHash }.toSet())
+            assertEquals("chapter:5", b.readingDao().position(old.id)?.locator)
+            assertTrue(b.backupDao().booksAll().all { it.localPath.isBlank() })
+            assertEquals(66, store.pcImports().size)
+            verified = 0
+            requireNotNull(SharedLibrary.receivePagedWindowsCandidate(context, store, b, ownerB, staging))
+            assertEquals(0, verified)
+            assertEquals(527, b.backupDao().booksAll().size)
+            assertEquals("chapter:5", b.readingDao().position(old.id)?.locator)
+            assertEquals(66, store.pcImports().size)
+            assertTrue(staging.listFiles()!!.isEmpty())
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun pagedWindowsBatchWithKnownSizesListsBooksWithoutDownloadingOriginals() = runBlocking {
+        // #193: 160k imports must not stream every original through the phone.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "pc-known-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val tech = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val delegate = TestStore(cloud, namedOriginals = true)
+        var originalReads = 0
+        val store = object : SharedStore by delegate {
+            override fun pcImports(): List<SharedDocumentStore.Item> = delegate.list()
+                .filter { SharedPcImports.hash(it.name) != null }
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                if (item.name.startsWith("Libro-")) originalReads++
+                return delegate.verify(item, hash, size)
+            }
+        }
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val existing = File(cloud, "Anterior.epub").apply { writeText("Original anterior") }
+            val old = BookEntity("old", "Título anterior", "Autor anterior", BookFormat.EPUB,
+                existing.name, "", SharedDocumentStore.hash(existing.readBytes()), existing.length(), 1L)
+            a.bookDao().insert(old)
+            assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            b.bookDao().insert(old)
+            val books = (1..40).map { index ->
+                val name = "Libro-%04d.epub".format(java.util.Locale.ROOT, index)
+                val bytes = "Original Windows ya verificado $index".toByteArray()
+                File(cloud, name).writeBytes(bytes)
+                BookEntity("pc-$index", "Título $index", "Autor $index", BookFormat.EPUB,
+                    name, "", SharedDocumentStore.hash(bytes), bytes.size.toLong(), index.toLong())
+            }
+            for (batch in books.chunked(8)) {
+                val snapshot = com.javierrb35.bibliotecaia.backup.LibrarySnapshot(
+                    books = batch, categories = emptyList(), tags = emptyList(),
+                    collections = emptyList(), bookCategories = emptyList(), bookTags = emptyList(),
+                    collectionBooks = emptyList(), annotations = emptyList(), versions = emptyList(),
+                    positions = emptyList(), synopses = emptyList())
+                val json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                    com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot, "WindowsImporter-1", 1L),
+                    batch.map { it.contentHash }.toSet())
+                val output = java.io.ByteArrayOutputStream()
+                java.util.zip.ZipOutputStream(output).use { zip ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("biblioteca.json"))
+                    zip.write(json.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+                val bytes = output.toByteArray()
+                File(tech, "bia-pc-import-v1-" + SharedDocumentStore.hash(bytes) + ".zip").writeBytes(bytes)
+            }
+            // A different size is never trusted: the whole batch stays pending.
+            val first = File(cloud, books.first().fileName)
+            val intact = first.readBytes()
+            first.writeBytes(intact + 0)
+            try {
+                SharedLibrary.receivePagedWindowsCandidate(context, store, b, "b".repeat(32), staging)
+                fail("A Windows original of different size must keep the batch pending")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(SharedPagedHeads.read(store).isEmpty())
+            first.writeBytes(intact)
+            originalReads = 0
+            requireNotNull(SharedLibrary.receivePagedWindowsCandidate(context, store, b, "b".repeat(32), staging))
+            assertEquals(0, originalReads)
+            assertEquals((books.map { it.contentHash } + old.contentHash).toSet(),
+                b.backupDao().booksAll().map { it.contentHash }.toSet())
+            assertTrue(b.backupDao().booksAll().filter { it.id != old.id }.all { it.localPath.isBlank() })
+            // Downloading one book still verifies its bytes.
+            val item = store.list().single { it.name == books.first().fileName }
+            val sink = File(root, "download")
+            first.writeBytes(ByteArray(intact.size))
+            try {
+                store.extract(item, sink, books.first().contentHash, books.first().sizeBytes)
+                fail("Download must reject an equal-sized corrupt original")
+            } catch (_: IllegalArgumentException) { }
+            first.writeBytes(intact)
+            store.extract(item, sink, books.first().contentHash, books.first().sizeBytes)
+            assertArrayEquals(intact, sink.readBytes())
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun productionPagedSyncPublishesLocalChangesAdoptsWindowsAndSkipsWhenUnchanged() = runBlocking {
+        // #193 activation: routine cycle used by syncMetadata on every device.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "paged-sync-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val tech = File(cloud, "_Sincronizacion").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val delegate = TestStore(cloud, namedOriginals = true)
+        var originalReads = 0
+        val store = object : SharedStore by delegate {
+            override fun pcImports(): List<SharedDocumentStore.Item> = delegate.list()
+                .filter { SharedPcImports.hash(it.name) != null }
+            override fun retirePcImport(item: SharedDocumentStore.Item): Boolean =
+                SharedPcImports.hash(item.name) != null && File(item.uri.path!!).delete()
+            override fun verify(item: SharedDocumentStore.Item, hash: String, size: Long): Boolean {
+                if (item.name.endsWith(".epub")) originalReads++
+                return delegate.verify(item, hash, size)
+            }
+        }
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val ownerA = "a".repeat(32)
+        val ownerB = "b".repeat(32)
+        try {
+            val existing = File(cloud, "Anterior.epub").apply { writeText("Original anterior") }
+            val old = BookEntity("old", "Título anterior", "Autor anterior", BookFormat.EPUB,
+                existing.name, "", SharedDocumentStore.hash(existing.readBytes()), existing.length(), 1L)
+            a.bookDao().insert(old)
+            assertTrue(SharedLibrary.syncStore(store, a, ownerA).errors.isEmpty())
+            // First cycle publishes A's head from its live Room.
+            val first = SharedLibrary.syncPagedStore(context, store, a, ownerA, staging, 1L, null)
+            assertTrue(first.ran)
+            assertEquals(listOf(ownerA), SharedPagedHeads.read(store).map { it.owner })
+            // Nothing changed: no reconciliation, no publication.
+            val heads = SharedPagedHeads.read(store)
+            assertFalse(SharedLibrary.syncPagedStore(context, store, a, ownerA, staging, 1L, first.fingerprint).ran)
+            assertEquals(heads, SharedPagedHeads.read(store))
+            // A local note, a position and a book first published by A reach B.
+            val note = AnnotationEntity("paged-note", old.id, "chapter:2", "Cita", "Nota local A", "NOTE", 1, 1L, 30L)
+            a.backupDao().insertAnnotationsIgnore(listOf(note))
+            a.readingDao().savePosition(ReadingPositionEntity(old.id, "chapter:2", .2f, 30L))
+            val localBytes = "Libro publicado por A".toByteArray()
+            File(cloud, "Local A.epub").writeBytes(localBytes)
+            val local = BookEntity("local-a", "Local A", "Autor A", BookFormat.EPUB, "Local A.epub", "",
+                SharedDocumentStore.hash(localBytes), localBytes.size.toLong(), 2L)
+            a.bookDao().insert(local)
+            val second = SharedLibrary.syncPagedStore(context, store, a, ownerA, staging, 2L, first.fingerprint)
+            assertTrue(second.ran)
+            b.bookDao().insert(old)
+            assertTrue(SharedLibrary.syncPagedStore(context, store, b, ownerB, staging, 1L, null).ran)
+            assertEquals(note.copy(bookId = b.bookDao().findByHash(old.contentHash)!!.id),
+                b.readingDao().annotation(note.id))
+            assertEquals("chapter:2", b.readingDao().position(b.bookDao().findByHash(old.contentHash)!!.id)?.locator)
+            assertNotNull(b.bookDao().findByHash(local.contentHash))
+            // A Windows request is adopted by B without reading originals and retired.
+            val books = (1..8).map { index ->
+                val name = "Win-%02d.epub".format(java.util.Locale.ROOT, index)
+                val bytes = "Original Windows $index".toByteArray()
+                File(cloud, name).writeBytes(bytes)
+                BookEntity("w-$index", "Windows $index", "Autor W", BookFormat.EPUB,
+                    name, "", SharedDocumentStore.hash(bytes), bytes.size.toLong(), index.toLong())
+            }
+            val snapshot = com.javierrb35.bibliotecaia.backup.LibrarySnapshot(
+                books = books, categories = emptyList(), tags = emptyList(),
+                collections = emptyList(), bookCategories = emptyList(), bookTags = emptyList(),
+                collectionBooks = emptyList(), annotations = emptyList(), versions = emptyList(),
+                positions = emptyList(), synopses = emptyList())
+            val json = com.javierrb35.bibliotecaia.backup.CompleteBackupArchive.withMissingOriginals(
+                com.javierrb35.bibliotecaia.backup.BackupCodec.toJson(snapshot, "WindowsImporter-1", 1L),
+                books.map { it.contentHash }.toSet())
+            val output = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("biblioteca.json"))
+                zip.write(json.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            val payload = output.toByteArray()
+            File(tech, "bia-pc-import-v1-" + SharedDocumentStore.hash(payload) + ".zip").writeBytes(payload)
+            originalReads = 0
+            val windows = SharedLibrary.syncPagedStore(context, store, b, ownerB, staging, 1L, null)
+            assertEquals(1 to 1, windows.adopted to windows.retired)
+            assertEquals(0, originalReads)
+            assertTrue(store.pcImports().isEmpty())
+            assertTrue(books.all { b.bookDao().findByHash(it.contentHash) != null })
+            assertTrue(b.backupDao().booksAll().all { it.localPath.isBlank() })
+            // A converges from B's head and keeps its own note.
+            assertTrue(SharedLibrary.syncPagedStore(context, store, a, ownerA, staging, 3L, second.fingerprint).ran)
+            assertTrue(books.all { a.bookDao().findByHash(it.contentHash) != null })
+            assertEquals(note, a.readingDao().annotation(note.id))
+            assertEquals(setOf(ownerA, ownerB), SharedPagedHeads.read(store).map { it.owner }.toSet())
+            // All originals preserved.
+            assertEquals(10, cloud.listFiles()!!.count { it.extension == "epub" })
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun pagedSyncReusesVerifiedPageCacheAndOnlyDownloadsChangedPages() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "page-cache-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val cacheA = File(root, "cache-a")
+        val cacheB = File(root, "cache-b")
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val previousCache = SharedPagedCatalogue.pageCache
+        fun reads(cache: File, action: suspend () -> Unit): Long = runBlocking {
+            SharedPagedCatalogue.pageCache = cache
+            val before = SharedPagedCatalogue.remotePageReads
+            action()
+            SharedPagedCatalogue.remotePageReads - before
+        }
+        try {
+            val books = (1..120).map { i ->
+                val bytes = "Original $i".toByteArray()
+                File(cloud, "Libro $i.epub").writeBytes(bytes)
+                BookEntity("p$i", "Título $i", "Autor $i", BookFormat.EPUB, "Libro $i.epub", "",
+                    SharedDocumentStore.hash(bytes), bytes.size.toLong(), i.toLong())
+            }
+            a.backupDao().insertBooksIgnore(books)
+            assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            // First publication: only the remote read-back of the pages just uploaded;
+            // own pages are seeded, so the replay itself downloads nothing more.
+            val published = reads(cacheA) { SharedLibrary.syncPagedStore(context, store, a, "a".repeat(32), staging, 1L, null) }
+            val pages = cloud.walkTopDown().count { it.name.startsWith("bia-catalog-page-v1-") }.toLong()
+            assertEquals(pages, published)
+            // Republishing unchanged content uploads and downloads nothing.
+            assertEquals(0L, reads(cacheA) { SharedLibrary.syncPagedStore(context, store, a, "a".repeat(32), staging, 5L, null) })
+            // A second device downloads A's generation once.
+            val first = reads(cacheB) { SharedLibrary.syncPagedStore(context, store, b, "b".repeat(32), staging, 1L, null) }
+            assertTrue("first=$first", first > 0)
+            assertEquals(120, b.backupDao().booksAll().size)
+            // A adds one note (titles are never overwritten by peers: MetadataReconciler).
+            // B fetches only the pages that changed.
+            val note = AnnotationEntity("cache-note", "p7", "chapter:1", "Cita", "Nota nueva", "NOTE", 1, 1L, 5L)
+            a.backupDao().insertAnnotationsIgnore(listOf(note))
+            reads(cacheA) { SharedLibrary.syncPagedStore(context, store, a, "a".repeat(32), staging, 2L, null) }
+            val delta = reads(cacheB) { SharedLibrary.syncPagedStore(context, store, b, "b".repeat(32), staging, 2L, null) }
+            assertTrue("delta=$delta first=$first", delta in 1 until first)
+            assertEquals(note, b.readingDao().annotation(note.id))
+            // A damaged cached copy (same size) is ignored, re-downloaded and replaced.
+            val victim = cacheB.listFiles()!!.first { it.name.startsWith("bia-catalog-page-v1-") }
+            victim.writeBytes(ByteArray(victim.length().toInt()))
+            val repaired = reads(cacheB) { SharedLibrary.syncPagedStore(context, store, b, "b".repeat(32), staging, 3L, null) }
+            assertTrue("repaired=$repaired", repaired >= 1)
+            assertEquals(victim.name.removePrefix("bia-catalog-page-v1-").removeSuffix(".json"),
+                SharedDocumentStore.hash(victim.readBytes()))
+            // Bounded size: least recently used pages are evicted.
+            SharedPagedCatalogue.pageCache = cacheB
+            SharedPagedCatalogue.trimPageCache(limit = 4096)
+            assertTrue(cacheB.listFiles()!!.sumOf { it.length() } <= 4096)
+        } finally {
+            SharedPagedCatalogue.pageCache = previousCache
+            a.close(); b.close(); root.deleteRecursively()
+        }
+    }
+
     @Test fun migrationAndReconciliationAdvanceByHashAcrossMultipleBookPages() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "paged-hash-cursor-" + UUID.randomUUID()).apply { mkdirs() }
@@ -135,10 +464,12 @@ class SharedLibraryJourneyTest {
                 fail("A Windows handoff without its original must remain pending")
             } catch (_: IllegalArgumentException) { }
             assertTrue(SharedPagedHeads.read(store).isEmpty())
-            val file = File(cloud, newBook.fileName).apply { writeBytes(ByteArray(bytes.size)) }
+            // #193: an exact name with known identical size is listed without
+            // download; a different size never is. Downloads verify SHA-256.
+            val file = File(cloud, newBook.fileName).apply { writeBytes(ByteArray(bytes.size + 1)) }
             try {
                 SharedLibrary.reconcilePagedCandidate(context, store, ownerB, staging, pcHandoff = content)
-                fail("An equal-sized corrupt Windows original must remain pending")
+                fail("A Windows original of different size must remain pending")
             } catch (_: IllegalArgumentException) { }
             assertTrue(SharedPagedHeads.read(store).isEmpty())
             file.writeBytes(bytes)
@@ -484,7 +815,10 @@ class SharedLibraryJourneyTest {
             // Non-recipient B can publish first, even with A offline.
             val result = SharedLibrary.migrateZipStore(store, b, "b".repeat(32), content, strictExternal = true)
             assertTrue(result.errors.toString(), result.errors.isEmpty())
-            assertTrue(hash in result.verifiedNow)
+            // #193: the real Windows producer declares the installed name; Android
+            // lists it by exact name+size without downloading (verified on download).
+            assertTrue(hash in result.hashes)
+            assertFalse(hash in result.verifiedNow)
             assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
             val accepted = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
             assertTrue(accepted.errors.toString(), accepted.errors.isEmpty())
@@ -602,16 +936,30 @@ class SharedLibraryJourneyTest {
                 fail("An absent original must not be accepted")
             } catch (_: IllegalArgumentException) { }
             assertEquals(1, a.backupDao().booksAll().size)
-            val original = File(cloud, "pc.epub").apply { writeBytes(ByteArray(bytes.size) { 0 }) }
+            val original = File(cloud, "pc.epub").apply { writeBytes(ByteArray(bytes.size + 1) { 0 }) }
             try {
                 SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
-                fail("A corrupt original of equal size must not be accepted")
+                fail("An original of different size must not be accepted")
             } catch (_: IllegalArgumentException) { }
             assertEquals(1, a.backupDao().booksAll().size)
             original.writeBytes(bytes)
             val result = SharedLibrary.migrateZipStore(store, a, "a".repeat(32), content, strictExternal = true)
             assertTrue(result.errors.toString(), result.errors.isEmpty())
-            assertTrue(hash in result.verifiedNow)
+            // #193: listed by exact name and size without downloading it;
+            // never reported as byte-verified, and a download still verifies.
+            assertTrue(hash in result.hashes)
+            assertFalse(hash in result.verifiedNow)
+            val listedItem = store.list().single { it.name == "pc.epub" }
+            original.writeBytes(ByteArray(bytes.size) { 1 })
+            val sink = File(root, "download-check")
+            try {
+                store.extract(listedItem, sink, hash, bytes.size.toLong())
+                fail("A download must verify the listed Windows original")
+            } catch (_: IllegalArgumentException) { }
+            original.writeBytes(bytes)
+            store.extract(listedItem, sink, hash, bytes.size.toLong())
+            assertArrayEquals(bytes, sink.readBytes())
+            sink.delete()
             assertEquals(2, cloud.listFiles()!!.count { it.extension == "epub" })
             assertEquals("chapter:5", a.readingDao().position(old.id)?.locator)
             assertEquals("Argumento del usuario", a.synopsisDao().byBook(old.id)?.text)

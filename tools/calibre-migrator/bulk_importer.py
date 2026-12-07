@@ -323,6 +323,13 @@ class Journal:
         self.db.executemany('INSERT INTO receipts VALUES(?,?,?)',
                             ((h, name, size) for h, rows in receipts.items() for name, size in rows))
         self.db.commit()
+        # A published original (receipt with this exact name and size) is not
+        # re-read: over Drive for desktop that would download the whole library
+        # on every refresh (#138). full_hash=True keeps the byte audit.
+        published = {}
+        for h, rows in receipts.items():
+            for name, size in rows:
+                published.setdefault(name, set()).add((h, size))
         count = 0
         with os.scandir(root) as entries:
             for entry in entries:
@@ -336,9 +343,12 @@ class Journal:
                 current = encoded(list(stamp(path)))
                 cached = self.db.execute('SELECT * FROM inventory WHERE path=?', (str(path),)).fetchone()
                 error = ''
+                trusted = [h for h, s in published.get(path.name, ()) if s == entry.stat().st_size]
                 try:
                     if cached and cached['stamp'] == current and not full_hash and not cached['error']:
                         h, size = cached['hash'], cached['size']
+                    elif len(trusted) == 1 and not full_hash:
+                        h, size = trusted[0], entry.stat().st_size
                     else:
                         h, size = digest_file(path, MAX_BOOK, cancelled)
                         if encoded(list(stamp(path))) != current:

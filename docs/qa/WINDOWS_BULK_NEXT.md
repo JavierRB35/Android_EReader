@@ -120,3 +120,63 @@ local. Índice152.080 filas, hashes/rutas declarados distintos; NO verifica libr
 reales ni inventario Drive. Integrar lector incremental validado en disco y
 contraste por SHA/tamaño antes de aprovechar campos. No publicar CSV ni registros
 reales en GitHub. No descargar el ZIP web de2,19 GB ni originales en masa.
+
+## 07/12/2026 — importador Windows frente a la biblioteca real (550201e)
+
+- Objetivo confirmado por el propietario: importación de ~160.000 libros
+  (origen local completo: 152.080 EPUB, 151 GiB). Drive declara 400 GiB, 269 GiB libres.
+- Inspección de solo lectura de la biblioteca real (`pc_importer.py --inspect`, 0,9 s,
+  sin hashes, descargas ni escrituras): 1 propietario, generación 292, 524 libros,
+  524/524 recibos visibles por nombre y tamaño, 0 originales sin recibo, 4 bajas,
+  estado 1.669.507 bytes (3.187 bytes/libro). **Capacidad del contrato legado: 4.213 libros.**
+- Consecuencia: `import_selection` se detiene antes de copiar más libros de los que
+  admite el estado monolítico Android (16 MiB · 0,9 / 10.000 recibos, contando
+  envíos pendientes); reintentar reanuda sin duplicar. Prueba permanente.
+- Eficiencia: un índice de destino por ejecución; originales publicados se aceptan
+  por recibo nombre+tamaño sin releer bytes (#138; `verify_existing` para auditoría);
+  metadatos sólo de libros enviados. Medido con 1.169 EPUB reales en destino local
+  aislado: 112,9 s → 50,2 s; repetición 34,2 s → 3,4 s. `Journal.refresh_destination`
+  aplica la misma confianza en recibos (`full_hash` conserva la auditoría).
+- 50 pruebas Python locales OK; autocomprobación GUI OK. No se ha escrito en la biblioteca real.
+
+### Camino crítico para 160.000 (no resuelto)
+
+1. Activar en producción el catálogo paginado (#206–#208 hoy sólo `internal`/pruebas):
+   sincronización rutinaria, descargas y publicación de cambios locales.
+2. Compatibilidad: un APK antiguo sólo lee el estado legado. Antes de superar la
+   capacidad legada, todos los Android deben tener la versión paginada; el importador
+   debe exigir cabecera paginada acreditada y no limitarse al tope legado.
+3. Interfaz Android a 160k: `searchDocuments`/`LibrarySearch` materializan y filtran
+   todo en memoria; requiere consulta/paginación en Room (FTS) antes de la importación.
+4. Ejecutables, versión, aceptación física (Windows + dos Android) por lotes crecientes.
+
+### Hecho a continuación: adopción Windows sin descarga (decisión del propietario 07/12)
+- Android acepta originales Windows por nombre exacto + tamaño conocido sin leerlos
+  (legado y paginado); la descarga verifica SHA-256. Windows declara el nombre instalado.
+  Ver REGRESSION_REGISTER. Siguiente en el camino crítico: punto 1 (activación del
+  catálogo paginado en sincronización/descargas/publicación) y punto 3 (búsqueda Room).
+- 07/12: catálogo paginado conectado a `syncMetadata` (ver SHARED_CATALOGUE_PAGES
+  «Activación»); puerta Windows por cabezas de todos los escritores legados.
+  Biblioteca real hoy: modo legado, 1 dispositivo sin cabeza (se publicará al
+  instalar la nueva APK). Siguiente: caché de páginas y búsqueda Room paginada.
+
+### 07/12 — biblioteca grande en Android (capa de datos; pantalla pendiente)
+Medición Pixel 7a API 34 emulador, heap app 192 MiB (`LibraryScaleDeviceTest`,
+`-e libraryVolume`): flujo actual `searchDocuments`+`LibrarySearch` a 20k = carga
+1,8 s, índice 16,5 s, 90 MiB; **a 160k OOM**. `LibraryIndex` (FTS4 unicode61 sin
+diacríticos + tabla de orden indexada, ambas mantenidas por triggers, fuera del
+esquema Room, reconstruibles): 160k en caliente inicio 17 ms, «garcia» 22 ms, término
+casi universal 300 ms, recuentos ≤40 ms, heap ≈0; en frío primera consulta 0,7–2,2 s.
+Construcción inicial 33 s; con triggers activos durante la carga 160k: 163 s frente a
+82 s (+~0,5 ms/libro, una vez). `LibraryIndexDeviceTest`: acentos, prefijos, 9 filtros,
+relevancia, triggers (incluye renombre de etiqueta y borrado), ventanas sin duplicados,
+reconstrucción. Modo grande (>5.000 libros) sin tolerancia a erratas ni subcadenas
+internas; bibliotecas pequeñas conservan LibrarySearch íntegro.
+Siguiente: conectar MainActivity (ventanas al hacer scroll, opciones de filtros por
+consulta, ediciones agrupadas por ventana, modo central) y mejora visual.
+- 07/12 b55043b + siguiente: pantalla de biblioteca conectada (vista completa >5.000
+  libros por ventanas de 300 al hacer scroll; vista del dispositivo sólo copias
+  locales con LibrarySearch íntegro; filtros por SQL; ausentes por lotes).
+  Ajustes visuales: título autoajustable, cabecera compacta, texto de biblioteca
+  vacía actualizado (sin PDF). Captura: evidence/windows-bulk-193/library-home-20261207.png.
+  UI 29/29 en emulador. Pendiente: caché de páginas, APK y aceptación física.

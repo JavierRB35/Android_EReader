@@ -138,3 +138,48 @@ siguen siendo condiciones anteriores a activar el formato.
 
 ## Recepción Windows explícita en ciclo paginado (candidato)
 `reconcilePagedCandidate(..., pcHandoff=...)` acepta el paquete validado de hasta 32 identidades; excluye bajas y hashes ya existentes mediante consultas acotadas, verifica SHA/tamaño del nombre exacto de cada original nuevo, y añade únicamente los metadatos de nuevas identidades. Publica carátulas nuevas verificadas sin sustituir las anteriores. Prueba con el paquete real de la fixture Windows, ausencia/corrupción del original, alta, repetición, nota/argumento/posición y carátula anterior. Conserva el paquete original: no se retira ni se marca recibido por un dispositivo físico; falta integración con cola/Room real, protección de escritores antiguos y transferencia Windows de producción. CI pendiente.
+
+
+## Recepción agrupada y replay Room (candidato, 07/12/2026)
+`receivePagedWindowsCandidate` descubre los envíos visibles y ejecuta una única reconciliación/publicación para todos; cada ZIP se prepara y libera por separado, sin materializar todos los metadatos de entrada. Tras confirmar el anuncio, restaura la generación verificada en la Room suministrada (reconciliación normal, preservando posiciones más recientes). No elimina solicitudes, no las marca recibidas ni activa WorkManager. Un paquete corrupto impide anunciar un catálogo parcial; el reintento conserva todos los envíos y vuelve a comprobar los pendientes. Prueba de 66 envíos/526 libros, tamaños desconocidos, corrupción del último, una generación, 526 comprobaciones de bytes de originales nuevos, repetición sin duplicados y posición local posterior. Pendiente CI. Limitaciones: relectura de paquetes retenidos, reintento de lote completo ante corrupción, escritura local/descarga y coordinación de versiones antiguas todavía no conectadas; no activar en producción.
+
+
+## Activación en la sincronización rutinaria (07/12/2026)
+`syncMetadata` ejecuta, bajo el mismo mutex, el ciclo legado (mientras su estado
+quepa: mantiene a los APK antiguos) y después `syncPagedStore`:
+fusiona estados legados, todas las cabezas visibles, **la Room local** (exportada y
+reproducida con el mismo transporte/restaurador verificado) y todos los envíos
+Windows visibles en una Room privada; publica la cabeza de este dispositivo;
+restaura la generación verificada en la Room real; reconcilia historial
+(`SharedReadingHistory`, que también publica bloques locales) y retira los envíos
+que este dispositivo puede retirar (`mayRetire`, cola IA del destinatario).
+- Salto: huella de estados legados, cabezas, envíos, propietario y revisión local;
+  sin cambios no se lee ni publica nada.
+- Recibo de libro publicado por este dispositivo sin recibo previo: documento con
+  nombre exacto y tamaño conocido idéntico (misma política que Windows; descarga verifica).
+- Estado legado lleno: `LegacyCapacityExceeded`; el ciclo paginado pasa a ser la
+  única ruta (sus errores bloquean como antes) y el trabajador Windows legado cede.
+  Con el legado sano, un fallo paginado se registra en `paged_status` sin bloquear.
+- Compatibilidad: el importador Windows sólo supera la capacidad legada cuando cada
+  propietario con estado legado tiene cabeza íntegra (SHA y manifiesto visibles);
+  un APK antiguo mantiene el tope legado. Límite paginado ofrecido: 200.000 libros.
+- Pendiente: caché local de páginas por contenido (hoy cada ciclo con cambios
+  descarga las páginas de las cabezas), medición en dispositivo real a 160k y
+  búsqueda/lista Room paginada.
+- Prueba: `productionPagedSyncPublishesLocalChangesAdoptsWindowsAndSkipsWhenUnchanged`
+  (A/B, nota/posición/libro local, envío Windows adoptado sin leer originales y
+  retirado, salto sin cambios, convergencia y conservación de originales).
+
+## Caché verificada de páginas (07/12/2026)
+Las páginas son inmutables y su nombre es su SHA-256. `SharedPagedCatalogue.pageCache`
+(cacheDir/bia-catalog-pages, activa sólo durante `syncPagedStore`, máx. 768 MiB, LRU)
+guarda copias que sólo se usan si tamaño y SHA coinciden; una copia dañada se ignora,
+se borra y se descarga de nuevo. Publicar siembra la caché con las páginas propias.
+La relectura previa al anuncio lee de Drive las páginas subidas en esa publicación;
+las ya existentes (verificadas por quien las publicó) pueden validarse con la copia
+local. Prueba `pagedSyncReusesVerifiedPageCacheAndOnlyDownloadsChangedPages`:
+republicar sin cambios = 0 lecturas remotas; segundo dispositivo descarga una vez y
+después sólo páginas cambiadas; copia dañada reparada; expulsión por tamaño.
+Limitación previa, no introducida aquí: `MetadataReconciler` nunca sobrescribe
+título/autor de un libro existente desde otro dispositivo (salvo valores genéricos),
+igual que la sincronización legada; los títulos no tienen marca de tiempo.

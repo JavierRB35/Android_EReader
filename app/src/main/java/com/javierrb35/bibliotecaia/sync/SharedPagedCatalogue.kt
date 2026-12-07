@@ -66,11 +66,75 @@ internal object SharedPagedCatalogue {
             }
         }
 
+    /**
+     * #193: verified local copies of immutable, content-addressed pages. A copy
+     * is used only when its size and SHA-256 equal the reference (the name is
+     * that digest), so it is byte-identical to the remote page; a damaged copy
+     * is ignored and replaced. Lives in cacheDir (the OS may clear it), bounded
+     * by [PAGE_CACHE_BYTES]. Never a source of truth: remote pages stay intact.
+     */
+    @Volatile internal var pageCache: File? = null
+    internal const val PAGE_CACHE_BYTES = 768L * 1024 * 1024
+    @Volatile internal var remotePageReads = 0L
+
+    private fun cacheFile(ref: CataloguePages.Reference): File? = pageCache?.let { File(it, ref.name) }
+
+    private fun cached(ref: CataloguePages.Reference): ByteArray? {
+        val file = cacheFile(ref) ?: return null
+        if (file.length() != ref.bytes.toLong()) return null
+        val bytes = try { file.readBytes() } catch (_: java.io.IOException) { return null }
+        if (CataloguePages.hash(bytes) != ref.hash) { file.delete(); return null }
+        file.setLastModified(System.currentTimeMillis())
+        return bytes
+    }
+
+    private fun remember(ref: CataloguePages.Reference, bytes: ByteArray) {
+        val dir = pageCache ?: return
+        if (bytes.size != ref.bytes || CataloguePages.hash(bytes) != ref.hash) return
+        try {
+            if (!dir.isDirectory && !dir.mkdirs()) return
+            val target = File(dir, ref.name)
+            if (target.length() == bytes.size.toLong()) return
+            val partial = File(dir, ref.name + "." + java.util.UUID.randomUUID() + ".partial")
+            partial.writeBytes(bytes)
+            if (!partial.renameTo(target)) partial.delete()
+        } catch (_: java.io.IOException) { /* a cache miss is always safe */ }
+    }
+
+    /** Evict least recently used pages above the bound; partial files first. */
+    fun trimPageCache(limit: Long = PAGE_CACHE_BYTES) {
+        val files = pageCache?.listFiles()?.filter { it.isFile }.orEmpty()
+        files.filter { it.name.endsWith(".partial") }.forEach { it.delete() }
+        var total = files.filter { it.exists() }.sumOf { it.length() }
+        for (file in files.filter { it.exists() }.sortedBy { it.lastModified() }) {
+            if (total <= limit) break
+            total -= file.length()
+            file.delete()
+        }
+    }
+
     private fun openPage(store: SharedStore, items: Map<String, List<SharedDocumentStore.Item>>,
-                         ref: CataloguePages.Reference): InputStream =
-        store.open(requireNotNull(item(items, ref.name, ref.bytes.toLong())) {
+                         ref: CataloguePages.Reference, remoteOnly: Boolean = false): InputStream {
+        if (!remoteOnly) cached(ref)?.let { return it.inputStream() }
+        val item = requireNotNull(item(items, ref.name, ref.bytes.toLong())) {
             "Página de catálogo aún no disponible: " + ref.name
-        })
+        }
+        remotePageReads++
+        // Bounded read (pages are at most 1 MiB); the stager re-validates bytes.
+        val bytes = store.open(item).use { input ->
+            val out = ByteArrayOutputStream(ref.bytes)
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                require(out.size() + n <= ref.bytes) { "Página mayor que su declaración." }
+                out.write(buffer, 0, n)
+            }
+            out.toByteArray()
+        }
+        remember(ref, bytes)
+        return bytes.inputStream()
+    }
 
     /** Upload immutable pages, verify a fresh remote listing and EVERY referenced
      * page, then publish the manifest last. Interrupted pages are harmless
@@ -82,21 +146,27 @@ internal object SharedPagedCatalogue {
         val hash = CataloguePages.hash(manifest)
         val name = "bia-catalog-manifest-v4-$hash.json"
         val before = listing(store)
+        val uploaded = HashSet<String>()
         for (ref in prepared.references) {
             context.ensureActive()
             if (item(before, ref.name, ref.bytes.toLong()) == null) {
+                uploaded += ref.name
                 val created = prepared.open(ref).use {
                     store.create(ref.name, "application/json", it, ref.hash, ref.bytes.toLong())
                 }
                 require(created.name == ref.name && !created.directory &&
                     (created.size < 0 || created.size == ref.bytes.toLong()))
             }
+            // Our own page: seed the cache so the replay never downloads it back.
+            if (pageCache != null && cached(ref) == null) prepared.open(ref).use { remember(ref, it.readBytes()) }
         }
         // Never announce a generation that cannot be read back in full.
         val after = listing(store)
         CataloguePages.stage(manifest, hash, privateParent, 4) { ref ->
             context.ensureActive()
-            openPage(store, after, ref)
+            // Pages uploaded now are proven by a REMOTE read-back; a local cache must
+            // not stand in. Pre-existing pages were read back by their publisher.
+            openPage(store, after, ref, remoteOnly = ref.name in uploaded)
         }.use { /* full byte/structure validation already performed by stage */ }
         context.ensureActive()
         val existing = item(after, name, manifest.size.toLong())

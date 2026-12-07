@@ -20,7 +20,7 @@
     <string name="bia_importing">Importando libro…</string>
     <string name="bia_no_results">No hay libros con estos filtros. Prueba otra búsqueda o selecciona Todos.</string>
     <string name="bia_empty">Tu próxima lectura empieza aquí</string>
-    <string name="bia_empty_detail">Importa un EPUB, PDF o MOBI para crear tu biblioteca personal. Tus libros permanecen en este dispositivo.</string>
+    <string name="bia_empty_detail">Importa libros EPUB o MOBI para empezar. Con la biblioteca compartida quedan en tu carpeta de Drive y solo descargas los que vas a leer.</string>
     <string name="bia_no_cover">SIN PORTADA</string>
     <string name="bia_cover_description">Portada de %1$s</string>
     <string name="bia_missing_cover_description">%1$s, portada no disponible</string>
