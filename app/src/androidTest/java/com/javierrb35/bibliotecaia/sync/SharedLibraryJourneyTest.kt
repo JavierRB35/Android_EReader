@@ -811,6 +811,22 @@ class SharedLibraryJourneyTest {
             assertFalse(SharedPcImports.shouldEnqueue(content, "b".repeat(32)))
             assertTrue(SharedPcImports.mayRetire(content, "a".repeat(32)))
             assertFalse(SharedPcImports.mayRetire(content, "b".repeat(32)))
+            // #193: without indice.csv every incoming book is queued for IA;
+            // a verified index match is not. Foreign or malformed hashes are refused.
+            assertEquals(setOf(hash), SharedPcImports.classificationHashes(content))
+            fun withIndexed(vararg hashes: String) = content.copy(json = org.json.JSONObject(content.json).apply {
+                getJSONObject("manifest").put("pcIndexedHashes", org.json.JSONArray(hashes.toList()))
+            }.toString())
+            val indexed = withIndexed(hash)
+            SharedPcImports.validate(indexed)
+            assertEquals(setOf(hash), SharedPcImports.indexedHashes(indexed))
+            assertTrue(SharedPcImports.classificationHashes(indexed).isEmpty())
+            for (bad in listOf(withIndexed("f".repeat(64)), withIndexed(hash, hash), withIndexed("X"))) {
+                try {
+                    SharedPcImports.validate(bad)
+                    fail("A PC index declaration must only name the handoff's own books")
+                } catch (_: IllegalArgumentException) { }
+            }
             val original = File(cloud, "Libro.epub").apply { writeBytes(bytes) }
             // Non-recipient B can publish first, even with A offline.
             val result = SharedLibrary.migrateZipStore(store, b, "b".repeat(32), content, strictExternal = true)

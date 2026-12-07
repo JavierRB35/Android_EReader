@@ -913,7 +913,7 @@ object SharedLibrary {
                     if (!SharedPcImports.mayRetire(content, owner)) continue
                     if (SharedPcImports.shouldEnqueue(content, owner) &&
                         com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
-                        val incoming = BackupCodec.fromJson(content.json).books.map { it.contentHash }
+                        val incoming = SharedPcImports.classificationHashes(content)
                         val ids = incoming.mapNotNull { db.bookDao().findByHash(it)?.id }.filter { id ->
                             val row = db.classificationDao().byBook(id)
                             row == null || row.status ==
@@ -1512,8 +1512,9 @@ object SharedLibrary {
                     val retired = SharedPcImports.finish(item.name in queued, enqueue = {
                         if (SharedPcImports.shouldEnqueue(content, owner) &&
                             com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(context)) {
+                            val classify = SharedPcImports.classificationHashes(content)
                             val ids = db.backupDao().booksAll().filter { book ->
-                                if (book.contentHash !in incoming) false else {
+                                if (book.contentHash !in classify) false else {
                                     val row = db.classificationDao().byBook(book.id)
                                     row == null || row.status ==
                                         com.javierrb35.bibliotecaia.data.BookClassificationEntity.STATUS_PENDING

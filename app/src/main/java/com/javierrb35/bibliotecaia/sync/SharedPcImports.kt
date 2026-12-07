@@ -103,6 +103,26 @@ internal object SharedPcImports {
     fun shouldEnqueue(content: CompleteBackupArchive.Contents, deviceId: String): Boolean =
         catalogOwner(content) == deviceId
 
+    /**
+     * #193: books whose title, authors, synopsis and labels came from a
+     * verified indice.csv row (same SHA-256 and size) on Windows. They are not
+     * queued for automatic IA classification. Manual classification still works.
+     */
+    fun indexedHashes(content: CompleteBackupArchive.Contents): Set<String> {
+        val manifest = JSONObject(content.json).getJSONObject("manifest")
+        val list = manifest.optJSONArray("pcIndexedHashes") ?: return emptySet()
+        require(list.length() <= MAX_BOOKS) { "Índice de metadatos no válido." }
+        return (0 until list.length()).map { list.getString(it) }.toSet().also { hashes ->
+            require(hashes.size == list.length() && hashes.all { it.matches(Regex("[a-f0-9]{64}")) }) {
+                "Índice de metadatos no válido."
+            }
+        }
+    }
+
+    /** Incoming hashes the recipient queues for automatic IA classification. */
+    fun classificationHashes(content: CompleteBackupArchive.Contents): Set<String> =
+        BackupCodec.fromJson(content.json).books.map { it.contentHash }.toSet() - indexedHashes(content)
+
     fun mayRetire(content: CompleteBackupArchive.Contents, deviceId: String): Boolean =
         catalogOwner(content).let { it == null || it == deviceId }
 
@@ -110,6 +130,9 @@ internal object SharedPcImports {
         catalogOwner(content)
         val snapshot = BackupCodec.fromJson(content.json)
         val books = snapshot.books
+        require(indexedHashes(content).all { hash -> books.any { it.contentHash == hash } }) {
+            "El índice de metadatos no corresponde a los libros del envío."
+        }
         require(books.size in 1..MAX_BOOKS &&
             books.map { it.contentHash }.toSet().size == books.size &&
             books.map { it.id }.toSet().size == books.size)

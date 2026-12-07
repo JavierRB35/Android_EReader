@@ -6,16 +6,18 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from pc_importer import import_selection, inspect_library
+from source_index import SourceIndex, detect_index
 
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("BibliotecaAI · Importador de libros")
-        self.geometry("760x530")
-        self.minsize(620, 480)
+        self.geometry("760x600")
+        self.minsize(620, 540)
         self.paths = []
         self.root_path = tk.StringVar()
+        self.index_path = tk.StringVar()
         self.status = tk.StringVar(value="Selecciona libros EPUB/MOBI o carpetas.")
         self.stop = threading.Event()
         self.events = queue.Queue()
@@ -49,17 +51,28 @@ class App(tk.Tk):
         self.dest_btn.grid(row=0,column=1,padx=(8,0))
         self.check_btn = ttk.Button(dest,text="Comprobar biblioteca",command=self.check)
         self.check_btn.grid(row=0,column=2,padx=(8,0))
-        ttk.Label(frame,text="Los originales se conservan. Android incorpora los libros al sincronizar. La IA automática se asigna al dispositivo con el estado compartido más reciente; mantenlo conectado. No se modifican notas ni posiciones. Se requiere una versión Android compatible con el importador.",wraplength=690).grid(row=5,column=0,sticky="w",pady=12)
+        ttk.Label(frame,text="Índice de metadatos indice.csv (opcional: título, autor, argumento y etiquetas sin IA)").grid(row=5,column=0,sticky="w",pady=(12,3))
+        index_row = ttk.Frame(frame)
+        index_row.grid(row=6,column=0,sticky="ew")
+        index_row.columnconfigure(0,weight=1)
+        self.index_entry = ttk.Entry(index_row,textvariable=self.index_path)
+        self.index_entry.grid(row=0,column=0,sticky="ew")
+        self.index_btn = ttk.Button(index_row,text="Examinar…",command=self.pick_index)
+        self.index_btn.grid(row=0,column=1,padx=(8,0))
+        self.index_clear = ttk.Button(index_row,text="Sin índice",command=lambda: self.index_path.set(""))
+        self.index_clear.grid(row=0,column=2,padx=(8,0))
+        ttk.Label(frame,text="Los originales se conservan. Android incorpora los libros al sincronizar. La IA automática se asigna al dispositivo con el estado compartido más reciente; mantenlo conectado. No se modifican notas ni posiciones. Se requiere una versión Android compatible con el importador.",wraplength=690).grid(row=7,column=0,sticky="w",pady=12)
         buttons = ttk.Frame(frame)
-        buttons.grid(row=6,column=0,sticky="ew")
+        buttons.grid(row=8,column=0,sticky="ew")
         self.go = ttk.Button(buttons,text="Importar libros",command=self.start)
         self.go.pack(side="left")
         self.cancel = ttk.Button(buttons,text="Cancelar",command=self.stop.set,state="disabled")
         self.cancel.pack(side="left",padx=8)
         self.bar = ttk.Progressbar(frame,mode="indeterminate")
-        self.bar.grid(row=7,column=0,sticky="ew",pady=(12,8))
-        ttk.Label(frame,textvariable=self.status,wraplength=690).grid(row=8,column=0,sticky="w")
-        self.controls = [self.files_btn,self.folder_btn,self.remove_btn,self.entry,self.dest_btn,self.check_btn,self.go]
+        self.bar.grid(row=9,column=0,sticky="ew",pady=(12,8))
+        ttk.Label(frame,textvariable=self.status,wraplength=690).grid(row=10,column=0,sticky="w")
+        self.controls = [self.files_btn,self.folder_btn,self.remove_btn,self.entry,self.dest_btn,self.check_btn,
+                         self.index_entry,self.index_btn,self.index_clear,self.go]
         self.protocol("WM_DELETE_WINDOW",self.close)
         self.after(100,self.poll)
 
@@ -73,7 +86,22 @@ class App(tk.Tk):
         self.add(filedialog.askopenfilenames(filetypes=[("Libros EPUB/MOBI","*.epub *.mobi")]))
 
     def add_folder(self):
-        self.add([filedialog.askdirectory()])
+        folder = filedialog.askdirectory()
+        self.add([folder])
+        if folder and not self.index_path.get().strip():
+            try:
+                found = detect_index([folder])
+            except ValueError as exc:
+                found = ""
+                self.status.set(str(exc))
+            if found:
+                self.index_path.set(found)
+                self.status.set("Índice de metadatos detectado: " + found)
+
+    def pick_index(self):
+        result = filedialog.askopenfilename(filetypes=[("Índice CSV","*.csv *.csv.gz")])
+        if result:
+            self.index_path.set(result)
 
     def remove(self):
         for index in reversed(self.listbox.curselection()):
@@ -123,7 +151,15 @@ class App(tk.Tk):
             messagebox.showwarning("Faltan datos","Selecciona libros y la carpeta de la biblioteca.")
             return
         paths, root = tuple(self.paths), self.root_path.get().strip()
-        self.run(lambda: ("done", import_selection(paths,root,lambda msg:self.events.put(("progress",msg)),self.stop.is_set)))
+        index_path = self.index_path.get().strip()
+        progress = lambda msg: self.events.put(("progress",msg))
+        def task():
+            if not index_path:
+                return ("done", import_selection(paths,root,progress,self.stop.is_set))
+            progress("Leyendo índice de metadatos…")
+            with SourceIndex(index_path,self.stop.is_set,progress) as index:
+                return ("done", import_selection(paths,root,progress,self.stop.is_set,source_index=index))
+        self.run(task)
 
     def poll(self):
         try:
@@ -146,6 +182,11 @@ class App(tk.Tk):
                                f"Enviados para catalogación: {value['queued']}. "
                                f"Duplicados: {value['duplicate']}. Ya pendientes: {value['pending']}. "
                                f"Bajas históricas omitidas: {value['deleted']}. Avisos: {len(value['warnings'])}.")
+                    if value.get("index"):
+                        found = value["index"]
+                        summary += (f" Índice: {found['matched']} con metadatos del CSV (sin IA), "
+                                    f"{found['not_indexed']} no figuran, "
+                                    f"{found['size_mismatch'] + found['ambiguous']} con datos discrepantes (se usan los del EPUB).")
                     if value.get("capacity_reached"):
                         summary += (f" Capacidad actual del catálogo Android alcanzada: {value['not_processed']} libros sin procesar."
                                     " Abre Android, deja que incorpore los envíos y vuelve a importar; no se duplicará nada.")

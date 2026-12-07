@@ -280,3 +280,67 @@ class PcImporterTest(unittest.TestCase):
         result = import_selection([self.base / "src"], self.root)
         self.assertEqual((result["catalogue_mode"], result["copied"], result["capacity_reached"]), ("paged", 5, False))
         self.assertEqual(len(sources), 5)
+
+    def write_index(self, rows, name="indice.csv"):
+        import csv
+        from source_index import FIELDS
+        path = self.base / name
+        with path.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({key: row.get(key, "") for key in FIELDS})
+        return path
+
+    def test_optional_index_supplies_metadata_by_verified_hash_and_size(self):
+        from source_index import SourceIndex, detect_index
+        source = self.base / "Biblioteca"
+        indexed = epub(source / "Autor" / "Libro.epub", "Interno", "Autor interno", "1")
+        wrong_size = epub(source / "Otro.epub", "Otro interno", "Autor 2", "2")
+        absent = epub(source / "Ausente.epub", "Ausente interno", "Autor 3", "3")
+        raw, raw2 = indexed.read_bytes(), wrong_size.read_bytes()
+        csv_path = self.write_index([
+            dict(libid="40022726", title="Título del índice", authors="Autora Índice",
+                 description="Argumento del índice", labels="Novela & Histórica",
+                 published="2018", pagecount="312", filename="Autor/Libro.epub",
+                 sha256sum=sha(raw), size=str(len(raw)), serie="Saga", serieseq="2"),
+            dict(title="Discrepante", authors="X", filename="Otro.epub",
+                 sha256sum=sha(raw2), size=str(len(raw2) + 1)),
+            dict(title="Fila inválida", filename="../fuera.epub", sha256sum="zz", size="1"),
+        ])
+        self.assertEqual(detect_index([source]), str(csv_path.resolve()))
+        with SourceIndex(csv_path) as index:
+            self.assertEqual((index.summary["rows"], index.summary["valid"], index.summary["invalid"]), (3, 2, 1))
+            result = import_selection([source], self.root, source_index=index)
+        self.assertEqual(result["index"], {"matched": 1, "not_indexed": 1, "size_mismatch": 1, "ambiguous": 0})
+        self.assertEqual(result["queued"], 3)
+        with zipfile.ZipFile(self.tech / result["packages"][0]) as z:
+            snapshot = json.loads(z.read("biblioteca.json"))
+        books = {b["content_hash"]: b for b in snapshot["books"]}
+        book = books[sha(raw)]
+        self.assertEqual((book["title"], book["authors"]), ("Título del índice", "Autora Índice"))
+        self.assertEqual((books[sha(raw2)]["title"], books[sha(absent.read_bytes())]["title"]),
+                         ("Otro interno", "Ausente interno"))
+        synopsis = {s["book_id"]: s for s in snapshot["bookSynopses"]}[book["id"]]
+        self.assertEqual((synopsis["text"], synopsis["provider"]), ("Argumento del índice", "calibre"))
+        tags = {t["id"]: t["name"] for t in snapshot["tags"]}
+        own = {tags[r["second"]] for r in snapshot["bookTags"] if r["first"] == book["id"]}
+        self.assertEqual(own, {"Novela", "Histórica", "Historia"})
+        extended = {d["content_hash"]: dict(d["fields"]) for d in snapshot["bookExtendedMetadata"]}[sha(raw)]
+        self.assertEqual((extended["serie"], extended["número de serie"], extended["ID del índice"]), ("Saga", "2", "40022726"))
+        # Only verified index matches skip automatic IA on Android.
+        self.assertEqual(snapshot["manifest"]["pcIndexedHashes"], [sha(raw)])
+
+    def test_without_index_handoff_is_unchanged(self):
+        book = epub(self.base / "src" / "Libro.epub", "T", "A", "1")
+        result = import_selection([book], self.root)
+        self.assertIsNone(result["index"])
+        with zipfile.ZipFile(self.tech / result["packages"][0]) as z:
+            self.assertNotIn("pcIndexedHashes", json.loads(z.read("biblioteca.json"))["manifest"])
+
+    def test_index_with_incompatible_header_is_rejected(self):
+        from source_index import SourceIndex
+        bad = self.base / "indice.csv"
+        bad.write_text("title,authors" + chr(10) + "A,B" + chr(10), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            SourceIndex(bad)
