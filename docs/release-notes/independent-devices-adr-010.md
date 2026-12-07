@@ -1,0 +1,6 @@
+- Cada dispositivo es ahora independiente: tus notas, posiciones, clasificaciones y colecciones se guardan solo en este dispositivo y ya no se sincronizan con otros.
+- La biblioteca se lee del catálogo que publica el importador de Windows en la carpeta `_Catalogo`: pocos archivos grandes, por lo que miles de libros aparecen en minutos y sin descargar nada.
+- Los libros se descargan solo cuando los abres o los pides, y cada original se comprueba (SHA-256 y tamaño) antes de usarlo.
+- Las carátulas llegan agrupadas desde Windows y se guardan en una caché local limitada.
+- Ajustes incluye «Actualizar catálogo de Windows»; el móvil ya no escribe en la carpeta de la biblioteca ni importa desde Calibre (hazlo desde el importador de Windows).
+- Requiere el importador de Windows de esta misma versión para publicar el catálogo.

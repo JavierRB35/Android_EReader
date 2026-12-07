@@ -17,3 +17,6 @@ build/
 
 # Volcados de heap JVM (OOM de dex merging); nunca publicar
 *.hprof
+
+# Generated in CI by tools/calibre-migrator/generate_pc_fixture.py
+app/src/androidTest/assets/pc-import-fixture/

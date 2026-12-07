@@ -1,0 +1,23 @@
+# ADR-010 — Dispositivos independientes y catálogo publicado por Windows
+
+- Estado: **aceptada por el propietario el 07/12/2026**. Sustituye a ADR-009 (biblioteca única coordinada) y a la sincronización entre dispositivos de #103/#193 en lo que se oponga.
+- Contexto medido: con el catálogo paginado (#206–#208) un Android real tardó más de 4 h en publicar 1.034 páginas para 524 libros a través del proveedor SAF de Google Drive (≈10–20 archivos/min) y no llegó a cerrar la generación. Con 150.000 libros el diseño «Android único publicador + envíos Windows de 8 libros» exige ~18.500 envíos y miles de páginas por cada cambio. El propietario lee 10–15 libros; necesita ver, buscar y descargar cualquiera, sin saturar el móvil.
+
+## Decisión
+
+1. **Sin sincronización entre dispositivos.** Cada Android es independiente: posiciones, notas, marcas, favoritos, estado de lectura, categorías, etiquetas personales, colecciones, clasificación IA e historial quedan sólo en el dispositivo (Room local) y en su copia de seguridad separada y opcional (que se conserva).
+2. **Drive = originales + catálogo de sólo lectura.** La carpeta compartida contiene los originales EPUB/MOBI con su nombre (importables por otros lectores) y la carpeta técnica `_Catalogo/`, que **sólo escribe Windows**. Android nunca escribe en la carpeta de la biblioteca.
+3. **Windows publica el catálogo** en pocos archivos grandes e inmutables:
+   - `bia-pack-v1-<sha256>.json.gz`: hasta 4.000 libros (hash, tamaño, archivo, formato, título, autores, argumento, etiquetas, serie, fecha, páginas, ID del índice, fragmento de carátula).
+   - `bia-covers-v1-<sha256>.zip`: miniaturas JPEG de hasta 1.000 libros.
+   - `bia-catalogo-v1-<secuencia>-<sha256>.json`: puntero con la lista de paquetes y fragmentos. Android usa el de mayor secuencia cuyo SHA-256 verifica.
+   Al añadir libros sólo cambian el último paquete y el último fragmento; el resto se reutiliza. Windows mantiene su estado en `%LOCALAPPDATA%\BibliotecaAI\catalogo.sqlite`.
+4. **Android lee el catálogo**: descarga sólo paquetes nuevos (verificados por SHA-256), los incorpora a Room como libros no descargados y alimenta el índice de búsqueda local. Las carátulas se descargan por fragmentos bajo demanda con caché limitada. Los originales se descargan al abrir/descargar un libro y se verifica SHA-256 y tamaño.
+5. **IA sólo bajo demanda.** Los libros del catálogo no se encolan para clasificación automática.
+
+## Consecuencias
+
+- Se dejan de usar `bia-state`, catálogo paginado, cabeceras, envíos `bia-pc-import`, historial compartido, posiciones por archivo SAF y carátulas `bia-cover-v1`. **No se borran** de Drive sin confirmación expresa del propietario.
+- Migración: Windows genera el primer catálogo a partir del último `bia-state` (524 libros), de los envíos pendientes (4.213) y de los originales visibles, sin releer los EPUB ya identificados. Los datos personales del Android actual permanecen en su Room.
+- Entrega por incrementos: (1) generador Windows; (2) Android independiente + lector del catálogo; (3) retirada del código y pruebas de sincronización, registrando cada prueba retirada en `docs/qa/REGRESSION_REGISTER.md` con su motivo.
+- Se mantienen: permisos SAF, verificación SHA-256 de originales, lectura bajo demanda, copia de seguridad separada, índice de búsqueda para 160.000+ libros y el resto de funciones de lectura/IA.

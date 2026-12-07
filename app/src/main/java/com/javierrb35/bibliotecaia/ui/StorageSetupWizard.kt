@@ -484,6 +484,13 @@ internal class StorageSetupWizard(
                     showIssue(StorageSetupOutcome.Issue.BACKUP_MISSING)
                     return@launch
                 }
+                if (SharedLibrary.SYNC_DISABLED) {
+                    // ADR-010: no progress is exchanged between devices.
+                    busy = false
+                    show("Todo preparado", "Tu biblioteca y tu copia de seguridad están comprobadas. Este dispositivo es independiente: tus notas, posiciones y clasificaciones se guardan solo aquí.",
+                        "Terminar" to { pause() }, closeLabel = null)
+                    return@launch
+                }
                 currentPhase = StorageSetupOutcome.Issue.PROGRESS_WRITE
                 val written = ReadingPositionSafSync.hasOwn(app) && ReadingPositionSafSync.publish(app, db)
                 currentPhase = StorageSetupOutcome.Issue.PROGRESS_READ

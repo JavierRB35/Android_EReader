@@ -165,6 +165,7 @@ object ReadingPositionSafSync {
     /** No dialog or picker is necessary when a shared folder is already granted. */
     suspend fun ensureAutomaticFolder(context: Context, database: AppDatabase) {
         val app = context.applicationContext
+        if (SharedLibrary.SYNC_DISABLED) return
         if (!SharedLibrary.configured(app) || SharedLibrary.fileMode(app) || SharedLibrary.namedFolderMode(app) ||
             !SharedLibrary.hasAccess(app)) return
         val tree = SharedLibrary.uri(app) ?: return
@@ -202,6 +203,7 @@ object ReadingPositionSafSync {
      * A single verified legacy pull seeds the JSON channel per configuration. */
     suspend fun refreshForRead(context: Context, database: AppDatabase): Boolean {
         val app = context.applicationContext
+        if (SharedLibrary.SYNC_DISABLED) return false
         if (!SharedLibrary.configured(app)) return refresh(app, database)
         if (SharedLibrary.namedFolderMode(app)) return try {
             SharedLibrary.refreshCatalogue(app, database).errors.isEmpty()
@@ -406,6 +408,7 @@ object ReadingPositionSafSync {
     /** Immediate in-process send, plus durable retry when offline or killed. */
     fun requestPublish(context: Context) {
         val app = context.applicationContext
+        if (SharedLibrary.SYNC_DISABLED) return
         if (SharedLibrary.namedFolderMode(app)) {
             // Room already committed the locator. Real reader exits flush.
             SharedLibrary.schedule(app, delaySeconds = 30L)
@@ -597,6 +600,7 @@ object ReadingPositionSafSync {
 
 class ReadingPositionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (SharedLibrary.SYNC_DISABLED) return Result.success()
         val app = applicationContext
         if (SharedLibrary.namedFolderMode(app) || !ReadingPositionSafSync.hasOwn(app)) return Result.success()
         val revision = ReadingPositionSafSync.revision(app)

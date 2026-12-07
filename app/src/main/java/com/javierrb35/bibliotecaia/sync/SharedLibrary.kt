@@ -42,6 +42,17 @@ import org.json.JSONObject
  * Never trust file names as proof of content; never overwrite a peer's data.
  */
 object SharedLibrary {
+    /**
+     * ADR-010 (07/12/2026): devices are independent. No device-to-device
+     * synchronization is scheduled or published; the library folder is read
+     * through PcCatalogue (catalogue published by Windows) and originals are
+     * downloaded on demand. The legacy engine remains only for tests and for
+     * reading existing data until it is removed.
+     */
+    val SYNC_DISABLED: Boolean get() = !legacyEngineForTests
+
+    /** Instrumented tests of the legacy engine only (removed with it, ADR-010 step 3). */
+    @Volatile internal var legacyEngineForTests = false
     private const val PREFS = "shared_library_v1"
     private const val MAX_STATE = 16 * 1024 * 1024
     private val mutex = Mutex()
@@ -63,6 +74,7 @@ object SharedLibrary {
 
     /** Fetch only derived thumbnails, independent of the original-audit mutex. */
     suspend fun readCover(context: Context, hash: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (SYNC_DISABLED) return@withContext runCatching { PcCatalogue.readCover(context, hash) }.getOrNull()
         if (!namedFolderMode(context)) return@withContext null
         val tree = uri(context) ?: return@withContext null
         folderStore(context, tree, named = true).use { source ->
@@ -1090,6 +1102,10 @@ object SharedLibrary {
     internal data class StoreResult(val hashes: Set<String>, val errors: List<String>,
                                     val verifiedNow: Set<String> = emptySet())
     suspend fun sync(context: Context, db: AppDatabase, expectedUri: Uri? = null): Result = withContext(Dispatchers.IO) {
+        if (SYNC_DISABLED) {
+            if (expectedUri != null) require(uri(context) == expectedUri) { "La ubicación de biblioteca ha cambiado." }
+            return@withContext readPcCatalogue(context, db)
+        }
         schedulePcImports(context)
         mutex.withLock {
             if (expectedUri != null) require(uri(context) == expectedUri) { "La ubicación de biblioteca ha cambiado." }
@@ -1147,6 +1163,8 @@ object SharedLibrary {
      * metadata, never a new verification of their bytes. */
     suspend fun publishImports(context: Context, db: AppDatabase, expectedUri: Uri,
                                selected: Set<String>): Result = withContext(Dispatchers.IO) {
+        // ADR-010: books added on this device stay on this device.
+        if (SYNC_DISABLED) return@withContext Result(0, emptyList())
         if (!namedFolderMode(context)) return@withContext sync(context, db, expectedUri)
         mutex.withLock {
             require(uri(context) == expectedUri && namedFolderMode(context)) { "La biblioteca ha cambiado." }
@@ -1588,6 +1606,10 @@ object SharedLibrary {
     internal suspend fun fetchTemp(context: Context, db: AppDatabase, book: BookEntity,
                                    onPhase: suspend (String) -> Unit = {}) =
         withContext(Dispatchers.IO) {
+            if (SYNC_DISABLED) {
+                PcCatalogue.fetchTemp(context.applicationContext, book, onPhase)
+                return@withContext
+            }
             val waitingAt = android.os.SystemClock.elapsedRealtime()
             onPhase("Esperando el acceso a la biblioteca…")
             mutex.withLock {
@@ -1626,6 +1648,10 @@ object SharedLibrary {
                                       onPhase: suspend (String) -> Unit = {},
                                       onProgress: suspend (Int, Int, String) -> Unit = { _, _, _ -> }): DownloadResult =
         withContext(Dispatchers.IO) {
+            if (SYNC_DISABLED) {
+                require(expectedUri == null || uri(context) == expectedUri) { "La biblioteca ha cambiado." }
+                return@withContext PcCatalogue.downloadBatch(context.applicationContext, db, hashes, onPhase, onProgress)
+            }
             val waitingAt = android.os.SystemClock.elapsedRealtime()
             onPhase("Esperando el acceso a la biblioteca…")
             mutex.withLock {
@@ -1741,6 +1767,16 @@ object SharedLibrary {
     internal suspend fun deletePermanent(context: Context, db: AppDatabase, expectedUri: Uri,
                                          selected: BookEntity, started: () -> Unit) =
         withContext(Dispatchers.IO) {
+            if (SYNC_DISABLED) {
+                // ADR-010: delete on THIS device only. The original stays in the
+                // library; the local tombstone keeps the catalogue from re-adding it.
+                started()
+                val removed = BookDeletion.remove(db, selected.id)
+                if (removed != null && removed.localPath.isNotBlank())
+                    com.javierrb35.bibliotecaia.importer.LocalBookCopyRemover.delete(context.filesDir, removed)
+                changes.value += 1
+                return@withContext
+            }
             mutex.withLock {
                 require(namedFolderMode(context) && uri(context) == expectedUri) { "La biblioteca ha cambiado." }
                 store(context).use {
@@ -2045,7 +2081,14 @@ object SharedLibrary {
     }
 
     /** Merge metadata without opening original streams or updating verified hashes. */
+    /** ADR-010: reading the Windows catalogue replaces every sync/refresh; nothing is written. */
+    private suspend fun readPcCatalogue(context: Context, db: AppDatabase): Result = try {
+        Result(PcCatalogue.refresh(context.applicationContext, db).books, emptyList())
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+    catch (e: Exception) { Result(0, listOf(e.message ?: "No se pudo leer el catálogo de Windows.")) }
+
     suspend fun refreshCatalogue(context: Context, db: AppDatabase): Result = withContext(Dispatchers.IO) {
+        if (SYNC_DISABLED) return@withContext readPcCatalogue(context, db)
         // A foreground catalogue refresh must also wake the independent PC importer.
         schedulePcImports(context)
         mutex.withLock {
@@ -2160,6 +2203,7 @@ object SharedLibrary {
     }
 
     internal fun scheduleCatalogRepair(context: Context) {
+        if (SYNC_DISABLED) return
         if (!namedFolderMode(context)) return
         val work = WorkManager.getInstance(context.applicationContext)
         work.enqueueUniqueWork("catalog-repair-v1", ExistingWorkPolicy.KEEP,
@@ -2462,6 +2506,7 @@ object SharedLibrary {
     }
     fun publishReadingExit(context: Context) {
         val app = context.applicationContext
+        if (SYNC_DISABLED) return
         if (!namedFolderMode(app)) ReadingPositionSafSync.requestPublish(app)
         if (!configured(app) || ReadingPositionSafSync.fastReady(app)) return
         schedule(app, immediate = true)
@@ -2476,7 +2521,7 @@ object SharedLibrary {
     private val requestLock = Any()
     internal fun revision(context: Context): Long = prefs(context).getLong("requested_revision", 0L)
     fun schedule(context: Context, immediate: Boolean = false, delaySeconds: Long = 3L) {
-        if (!configured(context)) return
+        if (SYNC_DISABLED || !configured(context)) return
         synchronized(requestLock) {
             val next = revision(context) + 1L
             prefs(context).edit().putLong("requested_revision", next).apply()
@@ -2491,6 +2536,7 @@ object SharedLibrary {
         scheduleCatalogRepair(context)
     }
     internal fun schedulePcImports(context: Context) {
+        if (SYNC_DISABLED) return
         if (!namedFolderMode(context)) return
         val work = WorkManager.getInstance(context.applicationContext)
         // Reset the legacy growing retry chain on update; the mutex protects in-flight work.
@@ -2500,6 +2546,7 @@ object SharedLibrary {
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
     }
     internal fun continuePcImports(context: Context) {
+        if (SYNC_DISABLED) return
         if (!namedFolderMode(context)) return
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniqueWork("shared-library-pc-imports-v2", ExistingWorkPolicy.APPEND_OR_REPLACE,
@@ -2507,6 +2554,7 @@ object SharedLibrary {
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS).build())
     }
     internal fun continueCovers(context: Context) {
+        if (SYNC_DISABLED) return
         if (!namedFolderMode(context)) return
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniqueWork("shared-library-covers", ExistingWorkPolicy.APPEND_OR_REPLACE,
@@ -2514,6 +2562,7 @@ object SharedLibrary {
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
     }
     internal fun scheduleCovers(context: Context) {
+        if (SYNC_DISABLED) return
         if (!namedFolderMode(context)) return
         val work = WorkManager.getInstance(context.applicationContext)
         work.enqueueUniqueWork("shared-library-covers", ExistingWorkPolicy.KEEP,
@@ -2524,6 +2573,7 @@ object SharedLibrary {
 
 class SharedLibraryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (SharedLibrary.SYNC_DISABLED) return Result.success()
         if (!SharedLibrary.configured(applicationContext)) return Result.success()
         return try {
             val revision = SharedLibrary.revision(applicationContext)
@@ -2549,7 +2599,7 @@ class SharedLibraryWorker(context: Context, params: WorkerParameters) : Coroutin
 
 /** Windows handoffs are independent from routine metadata and cover workers. */
 class SharedPcImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = try {
+    override suspend fun doWork(): Result = if (SharedLibrary.SYNC_DISABLED) Result.success() else try {
         when (SharedLibrary.consumePcImports(applicationContext, AppDatabase.get(applicationContext))) {
             SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
             SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
@@ -2567,7 +2617,7 @@ class SharedPcImportWorker(context: Context, params: WorkerParameters) : Corouti
 
 /** Thumbnail work never holds the catalogue/download mutex and cannot delay metadata publication. */
 class SharedCoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
+    override suspend fun doWork(): Result = if (SharedLibrary.SYNC_DISABLED) Result.success() else
         when (SharedLibrary.maintainCovers(applicationContext, AppDatabase.get(applicationContext))) {
             SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
             SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
@@ -2580,7 +2630,7 @@ class SharedCoverWorker(context: Context, params: WorkerParameters) : CoroutineW
 
 /** Reparación incremental de fichas con placeholders (#155): lotes de 16/60 s, reanudable. */
 class CatalogRepairWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
+    override suspend fun doWork(): Result = if (SharedLibrary.SYNC_DISABLED) Result.success() else
         when (SharedLibrary.repairCatalogBatch(applicationContext, AppDatabase.get(applicationContext))) {
             SharedLibrary.CatalogRepairOutcome.DONE -> Result.success()
             SharedLibrary.CatalogRepairOutcome.RETRY -> Result.retry()
