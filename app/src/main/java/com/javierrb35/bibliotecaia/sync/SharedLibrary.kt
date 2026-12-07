@@ -102,6 +102,8 @@ object SharedLibrary {
     fun uri(context: Context): Uri? = prefs(context).getString("tree", null)?.let(Uri::parse)
     fun configured(context: Context) = uri(context) != null
     fun hashes(context: Context): Set<String> = prefs(context).getStringSet("hashes", emptySet()).orEmpty().toSet()
+    /** Books in the library catalogue: ADR-010 catalogue, or the legacy verified set. */
+    fun libraryHashes(context: Context): Set<String> = if (SYNC_DISABLED) PcCatalogue.hashes(context) else hashes(context)
     fun peerCount(context: Context): Int = filePeers(context).size
     fun connectedName(context: Context): String {
         val selected = uri(context) ?: return ""
@@ -1174,8 +1176,8 @@ object SharedLibrary {
      * metadata, never a new verification of their bytes. */
     suspend fun publishImports(context: Context, db: AppDatabase, expectedUri: Uri,
                                selected: Set<String>): Result = withContext(Dispatchers.IO) {
-        // ADR-010: books added on this device stay on this device.
-        if (SYNC_DISABLED) return@withContext Result(0, emptyList())
+        // ADR-010: books added on Android join the library by themselves.
+        if (SYNC_DISABLED) return@withContext PcCatalogue.publishLocal(context, db, selected)
         if (!namedFolderMode(context)) return@withContext sync(context, db, expectedUri)
         mutex.withLock {
             require(uri(context) == expectedUri && namedFolderMode(context)) { "La biblioteca ha cambiado." }
@@ -1963,6 +1965,8 @@ object SharedLibrary {
      * Never touch a pre-existing downloaded copy (the importer rejects duplicates). */
     suspend fun evictVerifiedImports(context: Context, db: AppDatabase, expectedUri: Uri,
                                      books: List<BookEntity>) = withContext(Dispatchers.IO) {
+        // ADR-010: the device keeps its copy of a book it has just added to read it.
+        if (SYNC_DISABLED) return@withContext
         mutex.withLock {
             require(uri(context) == expectedUri) { "La ubicación de biblioteca ha cambiado." }
             store(context).use { store -> evictVerifiedBatch(store, db, context.filesDir, books) }

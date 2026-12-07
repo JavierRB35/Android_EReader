@@ -753,7 +753,7 @@ class SettingsActivity : AppCompatActivity() {
             SharedLibrary.healthy(app) && SharedLibrary.lastSuccess(app) > 0
         if (SharedLibrary.SYNC_DISABLED && SharedLibrary.configured(app)) {
             unifiedStatus.text = (if (SharedLibrary.hasAccess(app))
-                "Biblioteca conectada. Este dispositivo es independiente: lee el catálogo publicado desde Windows y descarga cada libro solo cuando lo pides. Tus notas, posiciones y clasificaciones se guardan solo aquí."
+                "Biblioteca conectada. Ves todos los libros del catálogo y descargas cada uno solo cuando lo pides. Los libros que importes en este dispositivo se suben solos a la biblioteca. Tus notas, posiciones y clasificaciones se guardan solo aquí."
             else "Falta acceso a la carpeta de la biblioteca. Repara la conexión; no se borrará ningún dato.")
             val catalogue = com.javierrb35.bibliotecaia.sync.PcCatalogue.status(app)
             if (catalogue.isNotBlank()) unifiedStatus.append("\n" + catalogue)

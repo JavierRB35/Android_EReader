@@ -1,0 +1,4 @@
+- Los libros que añades desde el móvil pasan a formar parte de la biblioteca de Drive automáticamente: el original se sube a su subcarpeta (`_Libros/NN/MM`) con su nombre, se comprueba que ha llegado íntegro y aparece en el catálogo de los demás dispositivos con su título, autor, argumento, etiquetas y carátula.
+- No hace falta Windows para añadir libros: el importador de Windows solo se usó para la carga inicial.
+- Nunca se sobrescribe un archivo existente: si ya hay otro libro con el mismo nombre, el nuevo se guarda como «Nombre (2).epub»; si el mismo libro ya estaba, no se sube dos veces.
+- Si Drive no está disponible al añadir un libro, la subida queda pendiente y se reintenta sola al volver a abrir la biblioteca. El libro sigue disponible en el móvil.
