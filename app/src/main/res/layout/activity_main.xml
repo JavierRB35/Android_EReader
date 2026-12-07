@@ -37,6 +37,7 @@
             android:text="@string/library_title" android:fontFamily="serif"
             android:textStyle="bold" android:textSize="24sp" android:textColor="@color/bia_text"
             android:maxLines="1" android:ellipsize="end"
+            app:autoSizeTextType="uniform" app:autoSizeMinTextSize="16sp" app:autoSizeMaxTextSize="24sp"
             android:accessibilityHeading="true"/>
         <ImageButton android:id="@+id/btnReadingAnalytics" android:layout_width="48dp"
             android:layout_height="48dp" android:padding="12dp"
@@ -165,6 +166,7 @@
             style="@style/Widget.MaterialComponents.Button.TextButton"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="Configurar copia y sincronización" android:textAllCaps="false"
+            android:letterSpacing="0" android:minHeight="40dp" android:insetTop="0dp" android:insetBottom="0dp"
             android:visibility="gone" />
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -192,6 +194,7 @@
             android:layout_height="wrap_content"
             android:text="@string/central_missing_title"
             android:textAllCaps="false"
+            android:letterSpacing="0" android:minHeight="40dp" android:insetTop="0dp" android:insetBottom="0dp"
             android:visibility="gone" />
 
 

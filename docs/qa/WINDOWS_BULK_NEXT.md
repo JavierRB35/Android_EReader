@@ -174,3 +174,9 @@ reconstrucción. Modo grande (>5.000 libros) sin tolerancia a erratas ni subcade
 internas; bibliotecas pequeñas conservan LibrarySearch íntegro.
 Siguiente: conectar MainActivity (ventanas al hacer scroll, opciones de filtros por
 consulta, ediciones agrupadas por ventana, modo central) y mejora visual.
+- 07/12 b55043b + siguiente: pantalla de biblioteca conectada (vista completa >5.000
+  libros por ventanas de 300 al hacer scroll; vista del dispositivo sólo copias
+  locales con LibrarySearch íntegro; filtros por SQL; ausentes por lotes).
+  Ajustes visuales: título autoajustable, cabecera compacta, texto de biblioteca
+  vacía actualizado (sin PDF). Captura: evidence/windows-bulk-193/library-home-20261207.png.
+  UI 29/29 en emulador. Pendiente: caché de páginas, APK y aceptación física.
