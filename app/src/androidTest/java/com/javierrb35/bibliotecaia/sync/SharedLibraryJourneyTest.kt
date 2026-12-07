@@ -323,6 +323,68 @@ class SharedLibraryJourneyTest {
         } finally { a.close(); b.close(); root.deleteRecursively() }
     }
 
+    @Test fun pagedSyncReusesVerifiedPageCacheAndOnlyDownloadsChangedPages() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "page-cache-" + UUID.randomUUID()).apply { mkdirs() }
+        val cloud = File(root, "cloud").apply { mkdirs() }
+        val staging = File(root, "private").apply { mkdirs() }
+        val cacheA = File(root, "cache-a")
+        val cacheB = File(root, "cache-b")
+        val store = TestStore(cloud, namedOriginals = true)
+        val a = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val previousCache = SharedPagedCatalogue.pageCache
+        fun reads(cache: File, action: suspend () -> Unit): Long = runBlocking {
+            SharedPagedCatalogue.pageCache = cache
+            val before = SharedPagedCatalogue.remotePageReads
+            action()
+            SharedPagedCatalogue.remotePageReads - before
+        }
+        try {
+            val books = (1..120).map { i ->
+                val bytes = "Original $i".toByteArray()
+                File(cloud, "Libro $i.epub").writeBytes(bytes)
+                BookEntity("p$i", "Título $i", "Autor $i", BookFormat.EPUB, "Libro $i.epub", "",
+                    SharedDocumentStore.hash(bytes), bytes.size.toLong(), i.toLong())
+            }
+            a.backupDao().insertBooksIgnore(books)
+            assertTrue(SharedLibrary.syncStore(store, a, "a".repeat(32)).errors.isEmpty())
+            // First publication: only the remote read-back of the pages just uploaded;
+            // own pages are seeded, so the replay itself downloads nothing more.
+            val published = reads(cacheA) { SharedLibrary.syncPagedStore(context, store, a, "a".repeat(32), staging, 1L, null) }
+            val pages = cloud.walkTopDown().count { it.name.startsWith("bia-catalog-page-v1-") }.toLong()
+            assertEquals(pages, published)
+            // Republishing unchanged content uploads and downloads nothing.
+            assertEquals(0L, reads(cacheA) { SharedLibrary.syncPagedStore(context, store, a, "a".repeat(32), staging, 5L, null) })
+            // A second device downloads A's generation once.
+            val first = reads(cacheB) { SharedLibrary.syncPagedStore(context, store, b, "b".repeat(32), staging, 1L, null) }
+            assertTrue("first=$first", first > 0)
+            assertEquals(120, b.backupDao().booksAll().size)
+            // A adds one note (titles are never overwritten by peers: MetadataReconciler).
+            // B fetches only the pages that changed.
+            val note = AnnotationEntity("cache-note", "p7", "chapter:1", "Cita", "Nota nueva", "NOTE", 1, 1L, 5L)
+            a.backupDao().insertAnnotationsIgnore(listOf(note))
+            reads(cacheA) { SharedLibrary.syncPagedStore(context, store, a, "a".repeat(32), staging, 2L, null) }
+            val delta = reads(cacheB) { SharedLibrary.syncPagedStore(context, store, b, "b".repeat(32), staging, 2L, null) }
+            assertTrue("delta=$delta first=$first", delta in 1 until first)
+            assertEquals(note, b.readingDao().annotation(note.id))
+            // A damaged cached copy (same size) is ignored, re-downloaded and replaced.
+            val victim = cacheB.listFiles()!!.first { it.name.startsWith("bia-catalog-page-v1-") }
+            victim.writeBytes(ByteArray(victim.length().toInt()))
+            val repaired = reads(cacheB) { SharedLibrary.syncPagedStore(context, store, b, "b".repeat(32), staging, 3L, null) }
+            assertTrue("repaired=$repaired", repaired >= 1)
+            assertEquals(victim.name.removePrefix("bia-catalog-page-v1-").removeSuffix(".json"),
+                SharedDocumentStore.hash(victim.readBytes()))
+            // Bounded size: least recently used pages are evicted.
+            SharedPagedCatalogue.pageCache = cacheB
+            SharedPagedCatalogue.trimPageCache(limit = 4096)
+            assertTrue(cacheB.listFiles()!!.sumOf { it.length() } <= 4096)
+        } finally {
+            SharedPagedCatalogue.pageCache = previousCache
+            a.close(); b.close(); root.deleteRecursively()
+        }
+    }
+
     @Test fun migrationAndReconciliationAdvanceByHashAcrossMultipleBookPages() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "paged-hash-cursor-" + UUID.randomUUID()).apply { mkdirs() }

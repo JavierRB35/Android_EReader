@@ -169,3 +169,17 @@ que este dispositivo puede retirar (`mayRetire`, cola IA del destinatario).
 - Prueba: `productionPagedSyncPublishesLocalChangesAdoptsWindowsAndSkipsWhenUnchanged`
   (A/B, nota/posición/libro local, envío Windows adoptado sin leer originales y
   retirado, salto sin cambios, convergencia y conservación de originales).
+
+## Caché verificada de páginas (07/12/2026)
+Las páginas son inmutables y su nombre es su SHA-256. `SharedPagedCatalogue.pageCache`
+(cacheDir/bia-catalog-pages, activa sólo durante `syncPagedStore`, máx. 768 MiB, LRU)
+guarda copias que sólo se usan si tamaño y SHA coinciden; una copia dañada se ignora,
+se borra y se descarga de nuevo. Publicar siembra la caché con las páginas propias.
+La relectura previa al anuncio lee de Drive las páginas subidas en esa publicación;
+las ya existentes (verificadas por quien las publicó) pueden validarse con la copia
+local. Prueba `pagedSyncReusesVerifiedPageCacheAndOnlyDownloadsChangedPages`:
+republicar sin cambios = 0 lecturas remotas; segundo dispositivo descarga una vez y
+después sólo páginas cambiadas; copia dañada reparada; expulsión por tamaño.
+Limitación previa, no introducida aquí: `MetadataReconciler` nunca sobrescribe
+título/autor de un libro existente desde otro dispositivo (salvo valores genéricos),
+igual que la sincronización legada; los títulos no tienen marca de tiempo.

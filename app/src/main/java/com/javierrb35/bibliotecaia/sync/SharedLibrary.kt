@@ -890,6 +890,10 @@ object SharedLibrary {
             val packages = store.pcImports().sortedBy { it.name }
             val adopted = ArrayList<Pair<SharedDocumentStore.Item, CompleteBackupArchive.Contents>>()
             val stage = java.nio.file.Files.createTempDirectory(privateParent.toPath(), "bia-paged-sync-").toFile()
+            // Scoped to this cycle (callers hold the sync mutex); tests may preset a cache.
+            val previousCache = SharedPagedCatalogue.pageCache
+            if (previousCache == null)
+                SharedPagedCatalogue.pageCache = File(context.cacheDir, "bia-catalog-pages")
             try {
                 val head = reconcilePagedCandidate(context, store, owner, stage, onProgress = onProgress,
                     pcItems = packages, localDb = db) { item, content ->
@@ -922,7 +926,11 @@ object SharedLibrary {
                 }
                 store.commit()
                 PagedOutcome(true, pagedFingerprint(store, owner, revision), adopted.size, retired)
-            } finally { stage.deleteRecursively() }
+            } finally {
+                stage.deleteRecursively()
+                SharedPagedCatalogue.trimPageCache()
+                SharedPagedCatalogue.pageCache = previousCache
+            }
         }
 
     /**

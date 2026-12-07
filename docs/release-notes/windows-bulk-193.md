@@ -10,3 +10,4 @@
 - El importador Windows indica qué dispositivos Android faltan por actualizar antes de permitir importaciones mayores que el catálogo actual.
 - La biblioteca completa se abre y busca al instante aunque tenga más de 100.000 libros: se cargan por tandas al desplazarse, sin agotar la memoria.
 - Cabecera de la biblioteca más compacta y título siempre visible.
+- La sincronización reutiliza las partes del catálogo ya descargadas y comprobadas: con bibliotecas grandes solo se descarga lo que ha cambiado.
