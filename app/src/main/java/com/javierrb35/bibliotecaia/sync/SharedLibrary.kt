@@ -345,6 +345,17 @@ object SharedLibrary {
                                    onProgress: (String) -> Unit = {}): Result =
         withContext(Dispatchers.IO) {
             var stage = NamedFolderSetupFailure.Stage.FOLDER_ACCESS
+            if (SYNC_DISABLED) {
+                // ADR-010: read-only connection. The Drive provider lists only the
+                // first 200 children of a large folder, so no full inventory/probe.
+                onProgress("Comprobando el acceso de lectura a la carpeta…")
+                try { PcCatalogue.checkAccess(context, tree) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { throw NamedFolderSetupFailure(stage, e) }
+                mutex.withLock { activate(context, SavedConnection(tree, false, emptySet(), named = true)) }
+                onProgress("Leyendo el catálogo de Windows…")
+                return@withContext readPcCatalogue(context, db)
+            }
             try {
             // Verify the selected destination independently of the previous
             // connection. A stale legacy URI must not masquerade as a Drive error.

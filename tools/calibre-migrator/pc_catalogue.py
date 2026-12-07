@@ -9,6 +9,10 @@ owns `_Catalogo/` and publishes a few large immutable files:
 
 Books are assigned to a pack/shard once, in insertion order, so adding books
 only changes the last pack and shard. State lives in a local SQLite file.
+
+Originals live in small folders `_Libros/NN/MM/` (64×64, by SHA-256): Google
+Drive's document provider gives Android only the first 200 children of a
+folder, so a flat library of thousands of books cannot be read on the phone.
 """
 import gzip
 import hashlib
@@ -28,6 +32,8 @@ from pc_importer import (TECH, STATE, PENDING, DestinationIndex, check_cancel,
                          publish_new, record_for, _valid_receipt_name)
 
 CATALOGUE = "_Catalogo"
+LIBROS = "_Libros"
+SEGMENT = re.compile(r"[A-Za-z0-9_]{1,32}")
 PACK_BOOKS = 4000
 SHARD_COVERS = 1000
 BOOK_LIMIT = 250000
@@ -43,6 +49,20 @@ try:
     from PIL import Image as _Image
 except ImportError:  # covers are optional; metadata never depends on Pillow
     _Image = None
+
+
+def shard_dir(digest):
+    """Folder of an original: 64 × 64 folders, ≤ ~60 books each at 250.000."""
+    return f"{LIBROS}/{int(digest[0:2], 16) >> 2:02d}/{int(digest[2:4], 16) >> 2:02d}"
+
+
+def valid_location(file):
+    """`Name.epub` (legacy root) or `_Libros/NN/MM/Name.epub`."""
+    if not isinstance(file, str) or "\\" in file:
+        return False
+    parts = file.split("/")
+    return (len(parts) <= 4 and all(SEGMENT.fullmatch(p) for p in parts[:-1])
+            and _valid_receipt_name(parts[-1]))
 
 
 def db_path(root):
@@ -126,7 +146,7 @@ class Catalogue:
             return False
         if self.count() >= BOOK_LIMIT:
             raise ValueError("El catálogo ha alcanzado su límite de libros.")
-        if not _valid_receipt_name(file) or Path(file).suffix.lower().lstrip(".") not in FORMATS:
+        if not valid_location(file) or Path(file).suffix.lower().lstrip(".") not in FORMATS:
             raise ValueError("Nombre de original no válido: " + str(file))
         cover = thumbnail(cover) if cover else None
         seq = self.db.execute("SELECT COALESCE(MAX(seq),0)+1 FROM books").fetchone()[0]
@@ -264,6 +284,44 @@ def scan_unregistered(cat, progress=lambda msg: None, cancelled=lambda: False, s
     return added
 
 
+def _free_name(folder, name):
+    """Never overwrite: `Name (2).epub` when the name is taken in that folder."""
+    stem, suffix = Path(name).stem, Path(name).suffix
+    for attempt in range(1, 10001):
+        candidate = folder / (name if attempt == 1 else f"{stem} ({attempt}){suffix}")
+        if not os.path.lexists(candidate):
+            return candidate
+    raise ValueError("No hay un nombre libre para " + name)
+
+
+def relocate(cat, progress=lambda msg: None, cancelled=lambda: False):
+    """Move catalogued originals from the root into `_Libros/NN/MM/`.
+
+    A move inside the same drive is a rename: nothing is copied, re-uploaded or
+    deleted. Only a file with the catalogued name and size is moved, and the
+    catalogue is updated right after each move (safe to interrupt and resume).
+    """
+    rows = cat.db.execute("SELECT hash, size, file FROM books WHERE file NOT LIKE '%/%' ORDER BY seq").fetchall()
+    moved = missing = 0
+    for digest, size, name in rows:
+        check_cancel(cancelled)
+        source = cat.root / name
+        if is_link(source) or not source.is_file() or source.stat().st_size != size:
+            missing += 1
+            continue
+        folder = cat.root / shard_dir(digest)
+        folder.mkdir(parents=True, exist_ok=True)
+        target = _free_name(folder, name)
+        os.rename(source, target)  # fails instead of replacing an existing file
+        with cat.db:
+            cat.db.execute("UPDATE books SET file=? WHERE hash=?",
+                           (target.relative_to(cat.root).as_posix(), digest))
+        moved += 1
+        if moved % 500 == 0:
+            progress(f"Organizando la biblioteca en subcarpetas: {moved}/{len(rows)}")
+    return moved, missing
+
+
 def _cover_bytes(ref):
     if ref is None:
         return None
@@ -287,7 +345,10 @@ def _pack_bytes(cat, pack):
     books = []
     for digest, size, file, meta, shard in cat.db.execute(
             "SELECT hash, size, file, meta, shard FROM books WHERE pack=? ORDER BY seq", (pack,)):
-        entry = {"h": digest, "s": size, "n": file, **json.loads(meta)}
+        folder, _, name = file.rpartition("/")
+        entry = {"h": digest, "s": size, "n": name, **json.loads(meta)}
+        if folder:
+            entry["p"] = folder
         if shard is not None:
             entry["cv"] = shard
         books.append(entry)
@@ -415,7 +476,11 @@ def import_books(paths, root, progress=lambda msg: None, cancelled=lambda: False
     with prepare(root, progress, cancelled, source_index, db) as cat:
         progress("Comprobando originales sin catalogar en la biblioteca…")
         scan_unregistered(cat, progress, cancelled, source_index)
-        index = DestinationIndex(root, cancelled)
+        moved, missing = relocate(cat, progress, cancelled)
+        report["moved"], report["missing"] = moved, missing
+        if moved:
+            publish(cat, progress, cancelled)
+        indexes = {}
         pending = 0
         for path in iter_selection(paths, report["warnings"]):
             check_cancel(cancelled)
@@ -427,9 +492,14 @@ def import_books(paths, root, progress=lambda msg: None, cancelled=lambda: False
             if cat.has(digest):
                 report["duplicate"] += 1
                 continue
+            folder = root / shard_dir(digest)
+            if folder not in indexes:
+                folder.mkdir(parents=True, exist_ok=True)
+                indexes[folder] = DestinationIndex(folder, cancelled)
+            index = indexes[folder]
             existing = index.find(path.suffix, digest, size)
             if existing is None:
-                existing, copied = ensure_original(root, path, digest, size, cancelled, index)
+                existing, copied = ensure_original(folder, path, digest, size, cancelled, index)
                 report["copied"] += int(copied)
             indexed = None
             if source_index:
@@ -437,7 +507,8 @@ def import_books(paths, root, progress=lambda msg: None, cancelled=lambda: False
                 report["index"][status] += 1
             record = record_for(path, existing, indexed)
             meta = meta_from_record(record, existing)
-            cat.add(digest, size, existing.name, meta, _cover_bytes(record.meta_for(existing).cover))
+            cat.add(digest, size, existing.relative_to(root).as_posix(), meta,
+                    _cover_bytes(record.meta_for(existing).cover))
             report["added"] += 1
             pending += 1
             if report["added"] % 100 == 0:

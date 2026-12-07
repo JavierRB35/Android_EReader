@@ -35,10 +35,13 @@ def generate(destination):
             raise RuntimeError(f"Catalogue producer failed: {report}")
         # Zipped: Android asset packaging renames and inflates *.gz files.
         shutil.rmtree(destination / "catalogue", ignore_errors=True)
+        # The whole library as published: _Catalogo/ plus _Libros/NN/MM/originals.
         with zipfile.ZipFile(destination / "catalogue.zip", "w") as archive:
-            for item in sorted((library / CATALOGUE).iterdir()):
-                archive.write(item, item.name)
-        shutil.copyfile(library / "Catálogo.epub", destination / "catalogue-original.epub")
+            for item in sorted(library.rglob("*")):
+                if item.is_file():
+                    archive.write(item, item.relative_to(library).as_posix())
+        original = next(library.rglob("Catálogo.epub"))
+        shutil.copyfile(original, destination / "catalogue-original.epub")
 
 
 if __name__ == "__main__":

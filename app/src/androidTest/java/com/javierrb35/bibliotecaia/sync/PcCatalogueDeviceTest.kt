@@ -91,10 +91,13 @@ class PcCatalogueDeviceTest {
 
     @Test fun windowsProducedCatalogueIsReadWithoutConversion() = runBlocking {
         java.util.zip.ZipInputStream(assets.open("pc-import-fixture/catalogue.zip")).use { zip ->
-            while (true) { val item = zip.nextEntry ?: break; write(item.name, zip.readBytes()) }
+            while (true) {
+                val item = zip.nextEntry ?: break
+                File(root, item.name).apply { parentFile?.mkdirs() }.writeBytes(zip.readBytes())
+            }
         }
         val original = assets.open("pc-import-fixture/catalogue-original.epub").use { it.readBytes() }
-        File(root, "Catálogo.epub").writeBytes(original)
+        assertTrue("original en subcarpeta", File(root, "_Libros").isDirectory && !File(root, "Catálogo.epub").exists())
         val outcome = PcCatalogue.refresh(context, db)
         assertEquals(1, outcome.added)
         val book = requireNotNull(db.bookDao().findByHash(sha(original)))
@@ -185,6 +188,24 @@ class PcCatalogueDeviceTest {
         assertTrue(listing.last().directory)
         val failure = runCatching { PcCatalogue.completeListing(attempts = 2, pauseMs = 1L) { cursor(true, book) } }
         assertTrue(failure.exceptionOrNull() is java.io.IOException)
+    }
+
+    @Test fun largeDriveRootIsSearchedInItsFirstPageWithoutWaitingForever() {
+        val columns = arrayOf("id", "name", "size", "mime")
+        fun cursor(loading: Boolean, vararg names: String) = android.database.MatrixCursor(columns).apply {
+            names.forEach { addRow(arrayOf<Any?>(it, it, -1L, if (it.startsWith("_")) android.provider.DocumentsContract.Document.MIME_TYPE_DIR else "application/epub+zip")) }
+            extras = android.os.Bundle().apply { putBoolean(android.provider.DocumentsContract.EXTRA_LOADING, loading) }
+        }
+        // Real Drive behaviour: 200 children, folders first, EXTRA_LOADING never clears.
+        var calls = 0
+        val found = PcCatalogue.findChild(pauseMs = 1L, query = { calls++; cursor(true, "_Catalogo", "_Libros", "A.epub") }, name = "_Libros")
+        assertEquals(1, calls)
+        assertTrue(requireNotNull(found).directory)
+        assertNull(PcCatalogue.findChild(pauseMs = 1L, query = { cursor(false, "A.epub") }, name = "_Catalogo"))
+        assertTrue(runCatching { PcCatalogue.findChild(attempts = 2, pauseMs = 1L, query = { cursor(true, "A.epub") }, name = "_Catalogo") }
+            .exceptionOrNull() is java.io.IOException)
+        assertTrue(PcCatalogue.validDir("_Libros/03/62"))
+        assertTrue(listOf("../x", "_Libros/../x", "a/b/c/d", "_Libros//1").none { PcCatalogue.validDir(it) })
     }
 
     @Test fun coversComeFromVerifiedShards() = runBlocking {

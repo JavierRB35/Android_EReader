@@ -60,7 +60,8 @@ internal object PcCatalogue {
     private val packPattern = Regex("bia-pack-v1-([a-f0-9]{64})\\.json\\.gz")
     private val shardPattern = Regex("bia-covers-v1-([a-f0-9]{64})\\.zip")
     private val hashPattern = Regex("[a-f0-9]{64}")
-    private const val PREFS = "pc_catalogue_v1"
+    private val segmentPattern = Regex("[A-Za-z0-9_]{1,32}")
+    private const val PREFS = "pc_catalogue_v2"
 
     val changes = MutableStateFlow(0)
     private val mutex = Mutex()
@@ -156,11 +157,12 @@ internal object PcCatalogue {
 
     // ---------------------------------------------------------- local index
 
-    private class Index(context: Context) : SQLiteOpenHelper(context.applicationContext, "pc_catalogue.db", null, 1) {
+    /** v2 (subfolders): a fresh index; the books already in Room are kept. */
+    private class Index(context: Context) : SQLiteOpenHelper(context.applicationContext, "pc_catalogue_v2.db", null, 1) {
         override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE entries(hash TEXT PRIMARY KEY, file TEXT NOT NULL, size INTEGER NOT NULL, shard INTEGER, pack TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE entries(hash TEXT PRIMARY KEY, dir TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, shard INTEGER, pack TEXT NOT NULL)")
             db.execSQL("CREATE TABLE shards(n INTEGER PRIMARY KEY, name TEXT NOT NULL, sha TEXT NOT NULL, bytes INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE docs(parent TEXT NOT NULL, name TEXT NOT NULL, docId TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(parent, name))")
+            db.execSQL("CREATE TABLE docs(parent TEXT NOT NULL, name TEXT NOT NULL, docId TEXT NOT NULL, size INTEGER NOT NULL, folder INTEGER NOT NULL, PRIMARY KEY(parent, name))")
             db.execSQL("CREATE TABLE applied(pack TEXT PRIMARY KEY)")
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
@@ -168,7 +170,13 @@ internal object PcCatalogue {
 
     @Volatile private var index: Index? = null
     private fun index(context: Context): SQLiteDatabase =
-        (index ?: synchronized(this) { index ?: Index(context).also { index = it } }).writableDatabase
+        (index ?: synchronized(this) {
+            index ?: Index(context).also {
+                index = it
+                context.applicationContext.deleteDatabase("pc_catalogue.db") // v1, flat layout
+                context.applicationContext.getSharedPreferences("pc_catalogue_v1", Context.MODE_PRIVATE).edit().clear().apply()
+            }
+        }).writableDatabase
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -201,10 +209,10 @@ internal object PcCatalogue {
             db.delete("docs", "parent=?", arrayOf(parent))
             val values = ContentValues()
             for (doc in docs) {
-                if (doc.directory) continue
                 values.clear()
                 values.put("parent", parent); values.put("name", doc.name)
                 values.put("docId", doc.documentId); values.put("size", doc.size)
+                values.put("folder", if (doc.directory) 1 else 0)
                 db.insertWithOnConflict("docs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
             db.setTransactionSuccessful()
@@ -212,22 +220,53 @@ internal object PcCatalogue {
     }
 
     private fun cachedDoc(db: SQLiteDatabase, parent: String, name: String): Doc? =
-        db.rawQuery("SELECT docId, size FROM docs WHERE parent=? AND name=?", arrayOf(parent, name)).use { c ->
-            if (c.moveToFirst()) Doc(name, c.getString(0), c.getLong(1), false) else null
+        db.rawQuery("SELECT docId, size, folder FROM docs WHERE parent=? AND name=?", arrayOf(parent, name)).use { c ->
+            if (c.moveToFirst()) Doc(name, c.getString(0), c.getLong(1), c.getInt(2) == 1) else null
         }
 
-    private fun rootDocs(context: Context, tree: Uri): Pair<String, List<Doc>> {
-        val root = rootId(tree)
-        val docs = children(context, tree, root)
-        saveDocs(index(context), "root", docs)
-        return root to docs
+    /**
+     * Find one child of a large folder (the library root). Google Drive returns
+     * only its first 200 children and keeps EXTRA_LOADING forever, so a partial
+     * listing is accepted when it contains the child (folders come first).
+     */
+    internal fun findChild(attempts: Int = 15, pauseMs: Long = 2000L,
+                           query: () -> android.database.Cursor?, name: String): Doc? {
+        repeat(attempts) { attempt ->
+            val cursor = query() ?: throw IOException("No se puede leer la carpeta de la biblioteca.")
+            cursor.use { c ->
+                val error = c.extras?.getString(DocumentsContract.EXTRA_ERROR)
+                if (!error.isNullOrBlank()) throw IOException("Drive no puede leer la carpeta: $error")
+                while (c.moveToNext()) if (c.getString(1) == name)
+                    return Doc(name, c.getString(0), if (c.isNull(2)) -1L else c.getLong(2),
+                        c.getString(3) == DocumentsContract.Document.MIME_TYPE_DIR)
+                if (c.extras?.getBoolean(DocumentsContract.EXTRA_LOADING, false) != true) return null
+            }
+            if (attempt < attempts - 1) Thread.sleep(pauseMs)
+        }
+        throw IOException("Drive sigue cargando la carpeta de la biblioteca; vuelve a intentarlo en unos minutos.")
     }
+
+    private fun rootChild(context: Context, tree: Uri, name: String): Doc? {
+        val root = rootId(tree)
+        testSource?.let { source -> return source.children(root).firstOrNull { it.name == name } }
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, root)
+        return findChild(query = {
+            context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)
+        }, name = name)
+    }
+
+    /**
+     * Read-only access check of a library folder (ADR-010: Android never writes).
+     * Returns whether the Windows catalogue folder is visible.
+     */
+    internal fun checkAccess(context: Context, tree: Uri): Boolean = rootChild(context, tree, FOLDER)?.directory == true
 
     private fun catalogueFolder(context: Context, tree: Uri, refreshRoot: Boolean): Doc? {
         val saved = prefs(context).getString("folder_doc", null)
         if (saved != null && !refreshRoot) return Doc(FOLDER, saved, -1, true)
-        val (_, docs) = rootDocs(context, tree)
-        val folder = docs.firstOrNull { it.directory && it.name == FOLDER } ?: return null
+        val folder = rootChild(context, tree, FOLDER)?.takeIf { it.directory } ?: return null
         prefs(context).edit().putString("folder_doc", folder.documentId).apply()
         return folder
     }
@@ -371,7 +410,7 @@ internal object PcCatalogue {
         }
     }
 
-    private data class PackBook(val hash: String, val size: Long, val file: String, val format: String,
+    private data class PackBook(val hash: String, val size: Long, val dir: String, val file: String, val format: String,
                                 val title: String, val authors: String, val synopsis: String,
                                 val tags: List<String>, val categories: List<String>, val shard: Int?)
 
@@ -394,7 +433,7 @@ internal object PcCatalogue {
     }
 
     private fun readBook(r: JsonReader): PackBook {
-        var h = ""; var s = -1L; var n = ""; var f = ""; var t = ""; var a = ""; var d = ""
+        var h = ""; var s = -1L; var p = ""; var n = ""; var f = ""; var t = ""; var a = ""; var d = ""
         val g = ArrayList<String>(); val c = ArrayList<String>(); var cv: Int? = null
         fun strings(into: MutableList<String>) { r.beginArray(); while (r.hasNext()) into += r.nextString().take(512); r.endArray() }
         r.beginObject()
@@ -403,6 +442,7 @@ internal object PcCatalogue {
                 "h" -> h = r.nextString()
                 "s" -> s = r.nextLong()
                 "n" -> n = r.nextString()
+                "p" -> p = r.nextString()
                 "f" -> f = r.nextString()
                 "t" -> t = r.nextString()
                 "a" -> a = r.nextString()
@@ -414,7 +454,7 @@ internal object PcCatalogue {
             }
         }
         r.endObject()
-        return PackBook(h, s, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv)
+        return PackBook(h, s, p, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv)
     }
 
     private suspend fun apply(context: Context, db: AppDatabase, local: SQLiteDatabase, packSha: String,
@@ -422,6 +462,7 @@ internal object PcCatalogue {
         val books = ArrayList<PackBook>()
         readPack(file) { book ->
             if (hashPattern.matches(book.hash) && book.size > 0 && SharedNamedOriginals.validName(book.file) &&
+                validDir(book.dir) &&
                 book.format in setOf("EPUB", "MOBI")) books += book
         }
         var added = 0
@@ -452,7 +493,8 @@ internal object PcCatalogue {
             val values = ContentValues()
             for (book in books) {
                 values.clear()
-                values.put("hash", book.hash); values.put("file", book.file); values.put("size", book.size)
+                values.put("hash", book.hash); values.put("dir", book.dir)
+                values.put("file", book.file); values.put("size", book.size)
                 if (book.shard != null) values.put("shard", book.shard) else values.putNull("shard")
                 values.put("pack", packSha)
                 local.insertWithOnConflict("entries", null, values, SQLiteDatabase.CONFLICT_REPLACE)
@@ -466,13 +508,41 @@ internal object PcCatalogue {
 
     // --------------------------------------------------------------- originals
 
-    /** Locate the original by its exact name and size in the library root. */
-    private fun locate(context: Context, tree: Uri, book: BookEntity): Doc {
+    internal fun validDir(dir: String): Boolean =
+        dir.isEmpty() || dir.split('/').let { parts -> parts.size <= 3 && parts.all { segmentPattern.matches(it) } }
+
+    /** Document of a small folder (`_Libros/NN/MM`), walking and caching each level. */
+    private fun folderDoc(context: Context, tree: Uri, dir: String): Doc {
         val local = index(context)
-        cachedDoc(local, "root", book.fileName)?.takeIf { it.size < 0 || it.size == book.sizeBytes }?.let { return it }
-        val (_, docs) = rootDocs(context, tree)
-        return docs.firstOrNull { !it.directory && it.name == book.fileName && (it.size < 0 || it.size == book.sizeBytes) }
-            ?: throw IOException("No se encuentra el original «${book.fileName}» en la biblioteca.")
+        var parentKey = ""
+        var parent = Doc("", rootId(tree), -1, true)
+        for (segment in dir.split('/')) {
+            val key = if (parentKey.isEmpty()) segment else "$parentKey/$segment"
+            parent = cachedDoc(local, "dir:$parentKey", segment)?.takeIf { it.directory }
+                ?: (if (parentKey.isEmpty()) rootChild(context, tree, segment) else listFolder(context, tree, parentKey, parent)
+                    .firstOrNull { it.name == segment })?.takeIf { it.directory }?.also {
+                    if (parentKey.isEmpty()) saveDocs(local, "dir:", listOf(it))
+                }
+                ?: throw IOException("No se encuentra la carpeta «$key» en la biblioteca; espera a que Drive termine de subirla.")
+            parentKey = key
+        }
+        return parent
+    }
+
+    private fun listFolder(context: Context, tree: Uri, key: String, folder: Doc): List<Doc> =
+        children(context, tree, folder.documentId).also { saveDocs(index(context), "dir:$key", it) }
+
+    /** Locate the original by exact name and size: its small folder, or the root (legacy). */
+    private fun locate(context: Context, tree: Uri, book: BookEntity, fresh: Boolean = false): Doc {
+        val local = index(context)
+        val dir = local.rawQuery("SELECT dir FROM entries WHERE hash=?", arrayOf(book.contentHash))
+            .use { if (it.moveToFirst()) it.getString(0) else "" }
+        fun fits(doc: Doc?) = doc != null && !doc.directory && (doc.size < 0 || doc.size == book.sizeBytes)
+        if (!fresh) cachedDoc(local, "dir:$dir", book.fileName)?.takeIf { fits(it) }?.let { return it }
+        val found = if (dir.isEmpty()) rootChild(context, tree, book.fileName)
+            else listFolder(context, tree, dir, folderDoc(context, tree, dir)).firstOrNull { it.name == book.fileName }
+        return found?.takeIf { fits(it) }
+            ?: throw IOException("No se encuentra el original «${book.fileName}» en la biblioteca; si se acaba de importar, espera a que Drive termine de subirlo.")
     }
 
     private fun copyOriginal(context: Context, book: BookEntity, target: File) {
@@ -482,9 +552,8 @@ internal object PcCatalogue {
         try {
             verifiedCopy(open(context, tree, doc), target, book.contentHash, book.sizeBytes, book.sizeBytes)
         } catch (e: IOException) {
-            // The cached document id may be stale (file replaced): list again once.
-            index(context).delete("docs", "parent='root' AND name=?", arrayOf(book.fileName))
-            val fresh = locate(context, tree, book)
+            // The cached document id may be stale (file moved or replaced): list again once.
+            val fresh = locate(context, tree, book, fresh = true)
             if (fresh.documentId == doc.documentId) throw e
             verifiedCopy(open(context, tree, fresh), target, book.contentHash, book.sizeBytes, book.sizeBytes)
         }
