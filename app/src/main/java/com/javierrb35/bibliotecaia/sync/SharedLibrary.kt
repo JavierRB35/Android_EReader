@@ -624,7 +624,8 @@ object SharedLibrary {
     internal suspend fun reconcilePagedCandidate(context: Context, store: SharedStore,
                                                   owner: String, privateParent: File,
                                                   onProgress: (String) -> Unit = {},
-                                                  pcHandoff: CompleteBackupArchive.Contents? = null): SharedPagedHeads.Head =
+                                                  pcHandoff: CompleteBackupArchive.Contents? = null,
+                                                  pcItems: List<SharedDocumentStore.Item> = emptyList()): SharedPagedHeads.Head =
         withContext(Dispatchers.IO) {
             require(store.namedOriginals && privateParent.isDirectory)
             require(owner.matches(Regex("[a-f0-9]{32}")))
@@ -676,7 +677,7 @@ object SharedLibrary {
                             }
                             onProgress("Generación de catálogo reconciliada.")
                         }
-                        if (pcHandoff != null) {
+                        suspend fun adopt(pcHandoff: CompleteBackupArchive.Contents) {
                             SharedPcImports.validate(pcHandoff)
                             val incoming = BackupCodec.fromJson(pcHandoff.json)
                             val hashes = incoming.books.map { it.contentHash }
@@ -725,6 +726,20 @@ object SharedLibrary {
                                 }
                             }
                             onProgress("Envío Windows verificado; nuevas identidades: " + additions.books.size)
+                        }
+                        require(pcItems.map { it.name }.distinct().size == pcItems.size) {
+                            "Envíos Windows ambiguos."
+                        }
+                        if (pcHandoff != null) adopt(pcHandoff)
+                        // A single reconciliation/export/publication for all the
+                        // selected packages. Stage and release each bounded ZIP
+                        // independently; no list of decoded snapshots in memory.
+                        for (item in pcItems.sortedBy { it.name }) {
+                            coroutineContext.ensureActive()
+                            val packageStage = java.nio.file.Files.createTempDirectory(scratch.toPath(), "bia-pc-").toFile()
+                            try {
+                                adopt(SharedPcImports.read(store, item, packageStage))
+                            } finally { packageStage.deleteRecursively() }
                         }
                         CatalogueReceiptIndex.create(scratch).use { active ->
                             val output = ArrayList<Receipt>(CataloguePages.MAX_ROWS)
@@ -783,6 +798,30 @@ object SharedLibrary {
                     }
                 } finally { db.close() }
             } finally { scratch.deleteRecursively() }
+        }
+
+    /**
+     * Explicit candidate receiver for all visible Windows requests. One
+     * independent publication, then a verified replay into the supplied Room.
+     * Requests remain durable even when replay fails or a device is offline.
+     * Not yet connected to the production WorkManager or legacy writers.
+     */
+    internal suspend fun receivePagedWindowsCandidate(context: Context, store: SharedStore,
+                                                       db: AppDatabase, owner: String,
+                                                       privateParent: File,
+                                                       onProgress: (String) -> Unit = {}): SharedPagedHeads.Head? =
+        withContext(Dispatchers.IO) {
+            require(store.namedOriginals && privateParent.isDirectory)
+            val packages = store.pcImports().sortedBy { it.name }
+            require(store.readErrors.isEmpty()) { "Listado de envíos Windows incompleto." }
+            if (packages.isEmpty()) return@withContext null
+            val head = reconcilePagedCandidate(context, store, owner, privateParent,
+                onProgress = onProgress, pcItems = packages)
+            require(SharedPagedHeads.read(store).any { it == head }) {
+                "Generación publicada aún no confirmada."
+            }
+            SharedPagedCatalogue.restore(store, head.manifest, db, BuildConfig.VERSION_NAME, privateParent)
+            head
         }
 
     /**
