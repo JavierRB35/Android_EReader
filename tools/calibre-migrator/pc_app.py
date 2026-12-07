@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from pc_importer import import_selection, inspect_library
+from pc_catalogue import import_books, inspect
 from source_index import SourceIndex, detect_index
 
 
@@ -61,18 +61,20 @@ class App(tk.Tk):
         self.index_btn.grid(row=0,column=1,padx=(8,0))
         self.index_clear = ttk.Button(index_row,text="Sin índice",command=lambda: self.index_path.set(""))
         self.index_clear.grid(row=0,column=2,padx=(8,0))
-        ttk.Label(frame,text="Los originales se conservan. Android incorpora los libros al sincronizar. La IA automática se asigna al dispositivo con el estado compartido más reciente; mantenlo conectado. No se modifican notas ni posiciones. Se requiere una versión Android compatible con el importador.",wraplength=690).grid(row=7,column=0,sticky="w",pady=12)
+        ttk.Label(frame,text="Los originales se copian a la biblioteca con su nombre y se publica el catálogo en _Catalogo. Cada Android lo lee al abrir la app; las notas, posiciones y clasificaciones quedan en cada dispositivo. Se requiere Biblioteca IA 0.1.301 o superior.",wraplength=690).grid(row=7,column=0,sticky="w",pady=12)
         buttons = ttk.Frame(frame)
         buttons.grid(row=8,column=0,sticky="ew")
         self.go = ttk.Button(buttons,text="Importar libros",command=self.start)
         self.go.pack(side="left")
+        self.publish_btn = ttk.Button(buttons,text="Actualizar catálogo",command=self.refresh)
+        self.publish_btn.pack(side="left",padx=(8,0))
         self.cancel = ttk.Button(buttons,text="Cancelar",command=self.stop.set,state="disabled")
         self.cancel.pack(side="left",padx=8)
         self.bar = ttk.Progressbar(frame,mode="indeterminate")
         self.bar.grid(row=9,column=0,sticky="ew",pady=(12,8))
         ttk.Label(frame,textvariable=self.status,wraplength=690).grid(row=10,column=0,sticky="w")
         self.controls = [self.files_btn,self.folder_btn,self.remove_btn,self.entry,self.dest_btn,self.check_btn,
-                         self.index_entry,self.index_btn,self.index_clear,self.go]
+                         self.index_entry,self.index_btn,self.index_clear,self.go,self.publish_btn]
         self.protocol("WM_DELETE_WINDOW",self.close)
         self.after(100,self.poll)
 
@@ -142,7 +144,17 @@ class App(tk.Tk):
             messagebox.showwarning("Faltan datos","Selecciona la carpeta de la biblioteca.")
             return
         self.status.set("Comprobando la biblioteca (solo lectura)…")
-        self.run(lambda: ("inspected", inspect_library(root, self.stop.is_set)))
+        self.run(lambda: ("inspected", inspect(root)))
+
+    def refresh(self):
+        if self.busy:
+            return
+        root = self.root_path.get().strip()
+        if not root:
+            messagebox.showwarning("Faltan datos","Selecciona la carpeta de la biblioteca.")
+            return
+        progress = lambda msg: self.events.put(("progress",msg))
+        self.run(lambda: ("done", import_books([],root,progress,self.stop.is_set)))
 
     def start(self):
         if self.busy:
@@ -155,10 +167,10 @@ class App(tk.Tk):
         progress = lambda msg: self.events.put(("progress",msg))
         def task():
             if not index_path:
-                return ("done", import_selection(paths,root,progress,self.stop.is_set))
+                return ("done", import_books(paths,root,progress,self.stop.is_set))
             progress("Leyendo índice de metadatos…")
             with SourceIndex(index_path,self.stop.is_set,progress) as index:
-                return ("done", import_selection(paths,root,progress,self.stop.is_set,source_index=index))
+                return ("done", import_books(paths,root,progress,self.stop.is_set,source_index=index))
         self.run(task)
 
     def poll(self):
@@ -178,22 +190,18 @@ class App(tk.Tk):
                     self.status.set(summary.splitlines()[0])
                     messagebox.showinfo("Biblioteca comprobada (sin cambios)", summary)
                 elif event == "done":
-                    summary = (f"Originales nuevos verificados en el PC: {value['copied']}. "
-                               f"Enviados para catalogación: {value['queued']}. "
-                               f"Duplicados: {value['duplicate']}. Ya pendientes: {value['pending']}. "
-                               f"Bajas históricas omitidas: {value['deleted']}. Avisos: {len(value['warnings'])}.")
+                    summary = (f"Originales copiados: {value['copied']}. Libros añadidos al catálogo: {value['added']}. "
+                               f"Ya catalogados: {value['duplicate']}. Avisos: {len(value['warnings'])}. "
+                               f"Catálogo publicado: {value['books']} libros.")
                     if value.get("index"):
                         found = value["index"]
-                        summary += (f" Índice: {found['matched']} con metadatos del CSV (sin IA), "
+                        summary += (f" Índice: {found['matched']} con metadatos del CSV, "
                                     f"{found['not_indexed']} no figuran, "
                                     f"{found['size_mismatch'] + found['ambiguous']} con datos discrepantes (se usan los del EPUB).")
-                    if value.get("capacity_reached"):
-                        summary += (f" Capacidad actual del catálogo Android alcanzada: {value['not_processed']} libros sin procesar."
-                                    " Abre Android, deja que incorpore los envíos y vuelve a importar; no se duplicará nada.")
-                    self.status.set(summary + " Espera a que Drive sincronice y comprueba Biblioteca completa en Android.")
+                    self.status.set(summary + " Drive subirá los archivos; Android verá los libros al abrir la app.")
                     details = "\n".join(f"{p}: {m}" for p,m in value["warnings"][:15])
-                    messagebox.showinfo("Envío preparado (aceptación Android pendiente)",summary + "\n\n"
-                        + "Los archivos se han verificado en el PC. No se acredita la sincronización en Drive hasta que Android procese el envío."
+                    messagebox.showinfo("Catálogo publicado",summary + "\n\n"
+                        + "Los originales y el catálogo se han verificado en el PC. Android los verá cuando Drive termine de subirlos."
                         + ("\n\n" + details if details else ""))
                 else:
                     self.status.set(value)
@@ -204,32 +212,27 @@ class App(tk.Tk):
 
 
 def inspection_text(info):
-    lines = [f"Libros en el catálogo: {info['books']} · originales visibles: {info['visible_originals']}.",
-             (f"Capacidad disponible ahora: {info['capacity']} libros (catálogo paginado: todos los Android están actualizados)."
-              if info["catalogue_mode"] == "paged" else
-              f"Capacidad disponible ahora: {info['capacity']} libros "
-              f"(catálogo legado, ≈{info['state_bytes_per_book']} bytes por libro; límite Android {info['legacy_limit_bytes'] // 1024**2} MiB / {info['legacy_limit_receipts']} recibos)."),
-             f"Envíos pendientes de Android: {info['pending_books']} libros. Bajas históricas: {info['deleted']}."]
-    if info["catalogue_mode"] != "paged":
-        lines.append(f"Para superar ese límite, actualiza y sincroniza todos los Android ({len(info['devices_not_updated'])} sin catálogo paginado).")
-    if info["receipts_not_visible"]:
-        lines.append(f"Atención: {info['receipts_not_visible']} originales del catálogo no son visibles; espera a que Drive termine de sincronizar.")
-    if info["originals_without_receipt"]:
-        lines.append(f"{info['originals_without_receipt']} originales sin registro en el catálogo; Android los incorporará al sincronizar.")
-    lines.append("No se ha descargado, modificado ni escrito nada.")
-    return "\n".join(lines)
+    if not info["published"]:
+        return ("Todavía no hay catálogo publicado en esta biblioteca.\n"
+                "Pulsa «Actualizar catálogo» para crearlo a partir de la biblioteca actual (no se relee ningún libro ya conocido).\n"
+                "No se ha descargado, modificado ni escrito nada.")
+    return (f"Catálogo publicado: {info['books']} libros en {info['packs']} paquetes y "
+            f"{info['covers']} fragmentos de carátulas.\nÚltima versión: {info['published']}\n"
+            "No se ha descargado, modificado ni escrito nada.")
 
 
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         import io
         import unittest
+        import test_pc_catalogue
         import test_pc_importer
         window = App()
         window.withdraw()
         window.update_idletasks()
         window.destroy()
         result = unittest.TextTestRunner(stream=io.StringIO()).run(
-            unittest.defaultTestLoader.loadTestsFromModule(test_pc_importer))
+            unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromModule(test_pc_importer),
+                                unittest.defaultTestLoader.loadTestsFromModule(test_pc_catalogue)]))
         sys.exit(0 if result.wasSuccessful() else 1)
     App().mainloop()

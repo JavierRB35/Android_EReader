@@ -604,7 +604,7 @@ class SettingsActivity : AppCompatActivity() {
 
         header(layout, getString(R.string.settings_title))
         hint(layout, getString(R.string.settings_subtitle))
-        section(layout, "Biblioteca y sincronización")
+        section(layout, if (SharedLibrary.SYNC_DISABLED) "Biblioteca" else "Biblioteca y sincronización")
         val setupCard = card(layout)
         unifiedStatus = hint(setupCard, "")
         unifiedAction = action(setupCard, "Configurar biblioteca", primary = true) { setupWizard.start() }
@@ -615,7 +615,21 @@ class SettingsActivity : AppCompatActivity() {
                 .setPositiveButton("Seleccionar carpeta") { _, _ -> sharedFolderProbe.launch(null) }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
-        action(setupCard, "Incorporar envíos de Windows") {
+        if (SharedLibrary.SYNC_DISABLED) action(setupCard, "Actualizar catálogo de Windows") {
+            val app = applicationContext
+            if (!SharedLibrary.configured(app) || !SharedLibrary.hasAccess(app)) {
+                Toast.makeText(this, "Conecta primero la carpeta de la biblioteca.", Toast.LENGTH_LONG).show()
+            } else lifecycleScope.launch {
+                val message = try {
+                    val outcome = com.javierrb35.bibliotecaia.sync.PcCatalogue.refresh(app, db)
+                    if (outcome.pointer == null) com.javierrb35.bibliotecaia.sync.PcCatalogue.status(app)
+                    else "Catálogo actualizado: ${outcome.books} libros; ${outcome.added} nuevos en este dispositivo."
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { "No se pudo leer el catálogo: " + (e.message ?: e.javaClass.simpleName) }
+                Toast.makeText(this@SettingsActivity, message, Toast.LENGTH_LONG).show()
+                refreshUnifiedStatus()
+            }
+        } else action(setupCard, "Incorporar envíos de Windows") {
             val app = applicationContext
             if (!SharedLibrary.namedFolderMode(app) || !SharedLibrary.hasAccess(app)) {
                 Toast.makeText(this, "Conecta primero la carpeta de la biblioteca.", Toast.LENGTH_LONG).show()
@@ -636,7 +650,8 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         }
-        action(setupCard, "Importar biblioteca de Calibre") { chooseSharedMigration() }
+        // ADR-010: books are added from Windows; Android never writes to the library.
+        if (!SharedLibrary.SYNC_DISABLED) action(setupCard, "Importar biblioteca de Calibre") { chooseSharedMigration() }
         // Restoration is not another configuration process.
         action(setupCard, "Recuperar una copia") {
             if (BackupRoutine.status(this).recoveryPending) recoverPreviousBackup()
@@ -646,6 +661,7 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { SharedLibrary.changes.collect { refreshUnifiedStatus() } }
+                launch { com.javierrb35.bibliotecaia.sync.PcCatalogue.changes.collect { refreshUnifiedStatus() } }
                 launch { ReadingPositionSafSync.changes.collect { refreshUnifiedStatus() } }
             }
         }
@@ -727,6 +743,15 @@ class SettingsActivity : AppCompatActivity() {
         val access = SharedLibrary.writeAccess(app)
         val lib = access == com.javierrb35.bibliotecaia.sync.SharedWriteAccess.READY &&
             SharedLibrary.healthy(app) && SharedLibrary.lastSuccess(app) > 0
+        if (SharedLibrary.SYNC_DISABLED && SharedLibrary.configured(app)) {
+            unifiedStatus.text = (if (SharedLibrary.hasAccess(app))
+                "Biblioteca conectada. Este dispositivo es independiente: lee el catálogo publicado desde Windows y descarga cada libro solo cuando lo pides. Tus notas, posiciones y clasificaciones se guardan solo aquí."
+            else "Falta acceso a la carpeta de la biblioteca. Repara la conexión; no se borrará ningún dato.")
+            val catalogue = com.javierrb35.bibliotecaia.sync.PcCatalogue.status(app)
+            if (catalogue.isNotBlank()) unifiedStatus.append("\n" + catalogue)
+            unifiedAction.text = if (SharedLibrary.hasAccess(app)) "Comprobar configuración" else "Resolver configuración"
+            return
+        }
         if (SharedLibrary.namedFolderMode(app)) {
             val catalogueReady = SharedLibrary.catalogueReady(app)
             unifiedStatus.text = if (lib)

@@ -24,6 +24,10 @@ import java.util.UUID
  * Room databases and a shared test folder. Does not assert Google Drive support. */
 @RunWith(AndroidJUnit4::class)
 class SharedLibraryJourneyTest {
+    // ADR-010: these exercise the legacy sync engine until it is removed (step 3).
+    @org.junit.Before fun enableLegacyEngine() { com.javierrb35.bibliotecaia.sync.SharedLibrary.legacyEngineForTests = true }
+    @org.junit.After fun disableLegacyEngine() { com.javierrb35.bibliotecaia.sync.SharedLibrary.legacyEngineForTests = false }
+
     private class TestStore(private val dir: File, override val namedOriginals: Boolean = false) : SharedStore {
         private val metadata get() = File(dir, "_Sincronizacion")
         override fun list() = (dir.listFiles().orEmpty().toList() +

@@ -143,7 +143,10 @@ object BackupRoutine {
 
     /** Browse-only candidate index; never use for eviction or integrity decisions. */
     fun browseHashes(context: Context): Set<String>? =
-        if (com.javierrb35.bibliotecaia.sync.SharedLibrary.namedFolderMode(context))
+        if (com.javierrb35.bibliotecaia.sync.PcCatalogue.active(context) &&
+            com.javierrb35.bibliotecaia.sync.PcCatalogue.pointer(context) != null)
+            com.javierrb35.bibliotecaia.sync.PcCatalogue.hashes(context)
+        else if (com.javierrb35.bibliotecaia.sync.SharedLibrary.namedFolderMode(context))
             com.javierrb35.bibliotecaia.sync.SharedLibrary.catalogueHashes(context)
         else centralHashes(context)
 

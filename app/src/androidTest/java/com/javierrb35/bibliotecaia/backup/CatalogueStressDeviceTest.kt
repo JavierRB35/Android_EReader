@@ -22,6 +22,10 @@ import org.junit.runner.RunWith
 /** Real Android SQLite/JSON/filesystem, synthetic metadata and receipt claims only. */
 @RunWith(AndroidJUnit4::class)
 class CatalogueStressDeviceTest {
+    // ADR-010: these exercise the legacy sync engine until it is removed (step 3).
+    @org.junit.Before fun enableLegacyEngine() { com.javierrb35.bibliotecaia.sync.SharedLibrary.legacyEngineForTests = true }
+    @org.junit.After fun disableLegacyEngine() { com.javierrb35.bibliotecaia.sync.SharedLibrary.legacyEngineForTests = false }
+
     private fun hash(i: Int) = CataloguePages.hash("synthetic-epub-$i".toByteArray())
     private fun id(kind: String, i: Int) = UUID.nameUUIDFromBytes("$kind-$i".toByteArray()).toString()
     private fun book(i: Int) = BookEntity(id("book", i), "Título sintético íntegro $i — 日本語 📚",

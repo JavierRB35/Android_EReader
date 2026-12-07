@@ -5,7 +5,15 @@ Referencia funcional: Scriptura para Android.
 
 **Remoto canónico:** `https://github.com/JavierRB35/Android_EReader.git` (renombrado desde `Androdi_EReader`; la URL antigua redirige, pero usar siempre la canónica).
 
-## Directriz funcional vigente — P0 biblioteca única
+## DIRECTRIZ VIGENTE — 07/12/2026: dispositivos independientes (ADR-010)
+
+Decisión del propietario: **se elimina la sincronización entre dispositivos; cada dispositivo es independiente.** Prevalece sobre la cabecera de #103 y sobre cualquier apartado de este documento que exija sincronizar posiciones, notas, marcas, categorías, etiquetas o colecciones entre dispositivos.
+- Windows (importador) es el único que escribe en la carpeta de la biblioteca: originales con nombre original y catálogo de solo lectura en `_Catalogo/`. Android solo lee ese catálogo y descarga originales bajo demanda verificando SHA-256 y tamaño.
+- Datos personales (posiciones, notas, marcas, clasificaciones, colecciones) quedan en el dispositivo; el backup íntegro SAF separado se mantiene.
+- No borrar archivos técnicos antiguos de `_Sincronizacion` sin confirmación expresa del propietario. Leer `docs/architecture/adr-010-independent-devices-pc-catalogue.md` antes de tocar almacenamiento, catálogo o importador.
+- Lo que sigue sobre biblioteca única/sincronización queda como histórico salvo en lo compatible (SAF, sin OAuth, originales con nombre, integridad, no destrucción).
+
+## Directriz funcional anterior — P0 biblioteca única (sustituida en lo relativo a sincronización por ADR-010)
 
 - #138 (26/11): operaciones habituales consultan el catálogo JSON/Room sin reauditar originales ya publicados; verificar bytes de nuevos originales y solicitudes de descarga/retirada, auditoría separada. Mantener navegación y cancelación, miniaturas independientes, variantes bibliográficas sin fusión destructiva; prioridad a recuperar operatividad de v0.1.198. No modificar búsqueda por el ejemplo descartado.
 

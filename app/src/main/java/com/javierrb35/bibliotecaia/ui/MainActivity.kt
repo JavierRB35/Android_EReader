@@ -437,6 +437,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // Queue PC adoption before waiting for any remote catalogue or position refresh.
         SharedLibrary.schedulePcImports(applicationContext)
+        // ADR-010: read the catalogue published by Windows (throttled; first time at once).
+        com.javierrb35.bibliotecaia.sync.PcCatalogue.refreshAsync(applicationContext,
+            force = com.javierrb35.bibliotecaia.sync.PcCatalogue.pointer(applicationContext) == null)
         findViewById<View>(R.id.btnStorageSetup).visibility =
             if (StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
         setCentralMode(centralFlow.value.first)

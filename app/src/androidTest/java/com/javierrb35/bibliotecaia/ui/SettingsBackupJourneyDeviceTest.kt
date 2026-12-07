@@ -26,9 +26,10 @@ class SettingsBackupJourneyDeviceTest {
             onView(withText("Recuperar una copia")).perform(scrollTo(), click())
             onView(withText("Conecta primero la biblioteca")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
-            onView(withText("Importar biblioteca de Calibre")).perform(scrollTo(), click())
-            onView(withText("Conecta primero la biblioteca")).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
+            // ADR-010: Calibre imports are done from Windows; Android only reads the catalogue.
+            onView(withText("Actualizar catálogo de Windows")).perform(scrollTo()).check(matches(isDisplayed()))
+            androidx.test.espresso.Espresso.onView(withText("Importar biblioteca de Calibre"))
+                .check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
             onView(withText("Configurar biblioteca")).perform(scrollTo(), click())
             onView(withText("Seleccionar carpeta")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Continuar más tarde")).inRoot(isDialog()).perform(click())

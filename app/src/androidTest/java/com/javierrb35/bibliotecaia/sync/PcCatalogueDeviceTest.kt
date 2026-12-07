@@ -1,0 +1,189 @@
+package com.javierrb35.bibliotecaia.sync
+
+import android.graphics.Bitmap
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.javierrb35.bibliotecaia.backup.TempReadingCache
+import com.javierrb35.bibliotecaia.data.AppDatabase
+import com.javierrb35.bibliotecaia.data.DeletedBookEntity
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** ADR-010: an independent device reads the Windows catalogue without writing to the library. */
+@RunWith(AndroidJUnit4::class)
+class PcCatalogueDeviceTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val assets = InstrumentationRegistry.getInstrumentation().context.assets
+    private lateinit var root: File
+    private lateinit var folder: File
+    private lateinit var db: AppDatabase
+    private var opened = 0
+
+    private inner class DirSource : PcCatalogue.Source {
+        override val rootId: String get() = root.absolutePath
+        override fun children(parentId: String) = File(parentId).listFiles().orEmpty().map {
+            PcCatalogue.Doc(it.name, it.absolutePath, if (it.isDirectory) -1L else it.length(), it.isDirectory)
+        }
+        override fun open(doc: PcCatalogue.Doc): InputStream { opened++; return File(doc.documentId).inputStream() }
+    }
+
+    @Before fun setUp() {
+        root = File(context.cacheDir, "pc-catalogue-" + UUID.randomUUID()).apply { mkdirs() }
+        folder = File(root, PcCatalogue.FOLDER).apply { mkdirs() }
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        PcCatalogue.testSource = DirSource()
+        PcCatalogue.resetForTest(context)
+        File(context.cacheDir, "pc-covers").deleteRecursively()
+    }
+
+    @After fun tearDown() {
+        PcCatalogue.resetForTest(context)
+        PcCatalogue.testSource = null
+        db.close()
+        root.deleteRecursively()
+    }
+
+    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun gzip(bytes: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(bytes) } }.toByteArray()
+
+    private fun write(name: String, bytes: ByteArray) = File(folder, name).writeBytes(bytes)
+
+    private fun pack(vararg books: JSONObject): JSONObject {
+        val raw = gzip(JSONObject().put("version", 1).put("books", JSONArray(books.toList())).toString().toByteArray())
+        val name = "bia-pack-v1-${sha(raw)}.json.gz"
+        write(name, raw)
+        return JSONObject().put("name", name).put("sha256", sha(raw)).put("bytes", raw.size).put("books", books.size)
+    }
+
+    private fun pointer(seq: Int, books: Int, packs: List<JSONObject>, covers: List<JSONObject> = emptyList()): String {
+        val raw = JSONObject().put("version", 1).put("seq", seq).put("books", books)
+            .put("packs", JSONArray(packs)).put("covers", JSONArray(covers)).toString().toByteArray()
+        val name = "bia-catalogo-v1-$seq-${sha(raw)}.json"
+        write(name, raw)
+        return name
+    }
+
+    private fun entry(bytes: ByteArray, file: String, title: String, extra: JSONObject.() -> Unit = {}) =
+        JSONObject().put("h", sha(bytes)).put("s", bytes.size).put("n", file).put("f", "EPUB").put("t", title).put("a", "Autora")
+            .apply(extra)
+
+    private fun epub(): ByteArray = assets.open("reader-sample.epub").use { it.readBytes() }
+
+    @Test fun windowsProducedCatalogueIsReadWithoutConversion() = runBlocking {
+        java.util.zip.ZipInputStream(assets.open("pc-import-fixture/catalogue.zip")).use { zip ->
+            while (true) { val item = zip.nextEntry ?: break; write(item.name, zip.readBytes()) }
+        }
+        val original = assets.open("pc-import-fixture/catalogue-original.epub").use { it.readBytes() }
+        File(root, "Catálogo.epub").writeBytes(original)
+        val outcome = PcCatalogue.refresh(context, db)
+        assertEquals(1, outcome.added)
+        val book = requireNotNull(db.bookDao().findByHash(sha(original)))
+        assertEquals("Título catálogo", book.title)
+        assertEquals("", book.localPath)
+        val result = PcCatalogue.downloadBatch(context, db, listOf(book.contentHash))
+        assertEquals(listOf<String>(), result.failures)
+        assertEquals(sha(original), sha(File(requireNotNull(db.bookDao().findByHash(book.contentHash)).localPath).readBytes()))
+    }
+
+    @Test fun refreshAddsRemoteBooksWithMetadataAndAppliesOnlyNewPacks() = runBlocking {
+        val first = epub()
+        val second = "segundo".toByteArray()
+        val deleted = "borrado".toByteArray()
+        db.backupDao().saveDeletedBook(DeletedBookEntity(sha(deleted), 1L))
+        val stable = pack(entry(first, "Primero.epub", "Primero") {
+            put("d", "Argumento del índice"); put("g", JSONArray(listOf("Clásico", "Clásico"))); put("c", JSONArray(listOf("Novela")))
+        }, entry(deleted, "Borrado.epub", "Borrado"))
+        val firstOutcome = PcCatalogue.refresh(context, db)
+        assertNull("sin puntero aún", firstOutcome.pointer)
+        val one = pointer(1, 2, listOf(stable))
+        assertEquals(1, PcCatalogue.refresh(context, db).added)
+        val book = requireNotNull(db.bookDao().findByHash(sha(first)))
+        assertEquals("", book.localPath)
+        assertEquals("Argumento del índice", db.synopsisDao().byBook(book.id)?.text)
+        assertEquals(listOf("Clásico"), db.refsDao().tagNamesForBook(book.id))
+        assertEquals(listOf("Novela"), db.refsDao().categoryNamesForBook(book.id))
+        assertNull("la baja local se respeta", db.bookDao().findByHash(sha(deleted)))
+        assertEquals(one, PcCatalogue.pointer(context))
+        assertEquals(setOf(sha(first), sha(deleted)), PcCatalogue.hashes(context))
+
+        // Local edits survive; same pointer is a no-op without reading packs.
+        db.bookDao().update(book.copy(title = "Editado en el móvil"))
+        opened = 0
+        assertEquals(0, PcCatalogue.refresh(context, db).added)
+        assertEquals(0, opened)
+
+        val tail = pack(entry(second, "Segundo.epub", "Segundo"))
+        pointer(2, 3, listOf(stable, tail))
+        opened = 0
+        assertEquals(1, PcCatalogue.refresh(context, db).added)
+        assertEquals(2, opened) // pointer + new pack only
+        assertEquals("Editado en el móvil", db.bookDao().findByHash(sha(first))?.title)
+        assertNotNull(db.bookDao().findByHash(sha(second)))
+        assertEquals(3, PcCatalogue.hashes(context).size)
+        assertTrue("nunca escribe en la biblioteca", root.listFiles().orEmpty().all { it.name == PcCatalogue.FOLDER })
+    }
+
+    @Test fun corruptPointerIsSkippedAndOriginalsAreVerifiedBeforeUse() = runBlocking {
+        val bytes = epub()
+        pointer(1, 1, listOf(pack(entry(bytes, "Libro.epub", "Libro"))))
+        write("bia-catalogo-v1-2-${"0".repeat(64)}.json", "{}".toByteArray())
+        assertEquals(1, PcCatalogue.refresh(context, db).added)
+        val book = requireNotNull(db.bookDao().findByHash(sha(bytes)))
+
+        val corrupt = bytes.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }
+        File(root, "Libro.epub").writeBytes(corrupt)
+        val failed = PcCatalogue.downloadBatch(context, db, listOf(book.contentHash))
+        assertEquals(1, failed.failures.size)
+        assertEquals("", db.bookDao().findByHash(book.contentHash)?.localPath)
+        assertNull(TempReadingCache.cached(context.cacheDir, book))
+
+        File(root, "Libro.epub").writeBytes(bytes)
+        PcCatalogue.fetchTemp(context, book)
+        val temp = requireNotNull(TempReadingCache.cached(context.cacheDir, book))
+        assertArrayEquals(bytes, temp.readBytes())
+        val done = PcCatalogue.downloadBatch(context, db, listOf(book.contentHash))
+        assertEquals(1, done.completed)
+        val local = File(requireNotNull(db.bookDao().findByHash(book.contentHash)).localPath)
+        assertEquals(sha(bytes), sha(local.readBytes()))
+    }
+
+    @Test fun coversComeFromVerifiedShards() = runBlocking {
+        val bytes = epub()
+        val jpeg = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(18, 27, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 65, it)
+        }.toByteArray()
+        val zip = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { z -> z.putNextEntry(ZipEntry(sha(bytes) + ".jpg")); z.write(jpeg); z.closeEntry() }
+        }.toByteArray()
+        val shardName = "bia-covers-v1-${sha(zip)}.zip"
+        write(shardName, zip)
+        val shard = JSONObject().put("n", 0).put("name", shardName).put("sha256", sha(zip)).put("bytes", zip.size).put("count", 1)
+        pointer(1, 1, listOf(pack(entry(bytes, "Libro.epub", "Libro") { put("cv", 0) })), listOf(shard))
+        PcCatalogue.refresh(context, db)
+        assertArrayEquals(jpeg, PcCatalogue.readCover(context, sha(bytes)))
+        opened = 0
+        assertArrayEquals(jpeg, PcCatalogue.readCover(context, sha(bytes)))
+        assertEquals("segunda lectura desde caché", 0, opened)
+        assertNull(PcCatalogue.readCover(context, "f".repeat(64)))
+    }
+}
