@@ -50,6 +50,43 @@ class LibraryIndexDeviceTest {
         } finally { db.close() }
     }
 
+    @Test fun upgradeFromV1KeepsTheTextIndexAndAddsYearAndSeries() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            db.backupDao().insertBooksIgnore(listOf(book(1, "Uno", "A").copy(publicationYear = 1990),
+                book(2, "Dos", "B").copy(publicationYear = 1950, series = "Saga Lunar", seriesIndex = 1.0),
+                book(3, "Tres", "C")))
+            LibraryIndex.ensure(db)
+            // Index as left by the previous version: v1 sort table and triggers, no series index.
+            val sql = db.openHelper.writableDatabase
+            listOf("library_rank_v1_bi2", "library_rank_v1_bu2", "library_series_v1_bi", "library_series_v1_bu",
+                "library_search_v1_bd2").forEach { sql.execSQL("DROP TRIGGER $it") }
+            sql.execSQL("DROP TABLE library_rank_v1"); sql.execSQL("DROP TABLE library_series_v1")
+            sql.execSQL("CREATE TABLE library_rank_v1(r INTEGER PRIMARY KEY, nul INTEGER NOT NULL, opened INTEGER NOT NULL, " +
+                "added INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL)")
+            sql.execSQL("INSERT INTO library_rank_v1 SELECT rowid, lastOpenedAt IS NULL, coalesce(lastOpenedAt,0), addedAt, id, title, coalesce(authors,'') FROM books")
+            val rankRow = "SELECT rowid, lastOpenedAt IS NULL, coalesce(lastOpenedAt,0), addedAt, id, title, coalesce(authors,'') FROM books"
+            sql.execSQL("CREATE TRIGGER library_rank_v1_bi AFTER INSERT ON books BEGIN DELETE FROM library_rank_v1 WHERE r=new.rowid; INSERT INTO library_rank_v1 $rankRow WHERE rowid=new.rowid; END")
+            sql.execSQL("CREATE TRIGGER library_rank_v1_bu AFTER UPDATE OF lastOpenedAt, addedAt, title, authors ON books BEGIN DELETE FROM library_rank_v1 WHERE r=new.rowid; INSERT INTO library_rank_v1 $rankRow WHERE rowid=new.rowid; END")
+            sql.execSQL("CREATE TRIGGER library_search_v1_bd AFTER DELETE ON books BEGIN DELETE FROM library_search_v1 WHERE docid=old.rowid; DELETE FROM library_rank_v1 WHERE r=old.rowid; END")
+            // Marker: survives only if the (slow) text index is not rebuilt.
+            sql.execSQL("UPDATE library_search_v1 SET title='centinela' WHERE id='b2'")
+            LibraryIndex.forget(db)
+            assertEquals(setOf("b2"), ids(db, "centinela"))
+            val asc = LibraryIndex.window(db, LibraryIndex.Request("", "ALL", false, "", LibrarySearch.Filters(sort = "year_asc")), 0)
+            assertEquals(listOf("b2", "b1", "b3"), asc.map { it.book.id })
+            assertEquals(setOf("b2"), ids(db, "lunar"))
+            db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id='b3'")
+            assertEquals(setOf("b1", "b2"), ids(db, ""))
+            // New books and later edits keep the upgraded keys current.
+            db.backupDao().insertBooksIgnore(listOf(book(4, "Cuatro", "D").copy(publicationYear = 1900)))
+            db.bookDao().update(requireNotNull(db.bookDao().findByHash(hash(1))).copy(publicationYear = 1800))
+            val again = LibraryIndex.window(db, LibraryIndex.Request("", "ALL", false, "", LibrarySearch.Filters(sort = "year_asc")), 0)
+            assertEquals(listOf("b1", "b4", "b2"), again.map { it.book.id })
+        } finally { db.close() }
+    }
+
     @Test fun accentCasePrefixFiltersTriggersWindowsAndRebuild() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
@@ -112,7 +149,7 @@ class LibraryIndexDeviceTest {
             assertEquals(690, all.toSet().size)
             assertEquals(690, LibraryIndex.count(db, request))
             // A damaged index is detected and rebuilt.
-            db.openHelper.writableDatabase.execSQL("DELETE FROM library_search_v2 WHERE id='b1'")
+            db.openHelper.writableDatabase.execSQL("DELETE FROM library_search_v1 WHERE id='b1'")
             LibraryIndex.forget(db)
             assertEquals(setOf("b1"), ids(db, "soledad"))
         } finally { db.close() }
