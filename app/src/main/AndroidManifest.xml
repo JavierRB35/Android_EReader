@@ -10,6 +10,14 @@
     <!-- Optional notifications on Android 13+; in-app checks work even if denied. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- «Enviar a Kindle»: saber si hay una aplicación de correo instalada (Android 11+). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+    </queries>
+
     <application
         android:name=".BibliotecaApplication"
         android:allowBackup="false"
@@ -31,6 +39,17 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_file_paths" />
+        </provider>
+
+        <!-- «Enviar a Kindle»: solo la bandeja cache/kindle-outbox/, para la app de correo. -->
+        <provider
+            android:name=".kindle.KindleFileProvider"
+            android:authorities="${applicationId}.kindle.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/kindle_file_paths" />
         </provider>
 
         <activity
@@ -58,6 +77,7 @@
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".ai.AiSetupActivity" android:exported="false" />
         <activity android:name=".ai.AiChatActivity" android:exported="false" />
+        <activity android:name=".kindle.KindleSetupActivity" android:exported="false" />
         <activity android:name=".reader.epub.EpubReaderActivity" android:exported="false" />
         <activity android:name=".reader.mobi.MobiReaderActivity" android:exported="false" />
     </application>

@@ -136,9 +136,18 @@ class BookDetailActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnRemoveLocalCopy).setOnClickListener { confirmRemoveLocalCopy() }
         findViewById<View>(R.id.btnDeleteEverywhere).setOnClickListener { anchor ->
             androidx.appcompat.widget.PopupMenu(this, anchor).apply {
+                // «Enviar a Kindle» vive en este menú para que la ficha siga
+                // cabiendo en pantalla sin desplazamiento (BookDetailOrganizationDeviceTest).
+                val current = book
+                val kindle = if (current?.format == com.javierrb35.bibliotecaia.data.BookFormat.EPUB)
+                    menu.add(getString(R.string.detail_send_kindle)) else null
                 menu.add("Eliminar de la biblioteca")
-                setOnMenuItemClickListener {
-                    confirmDeleteEverywhere()
+                setOnMenuItemClickListener { item ->
+                    if (item == kindle && current != null) {
+                        com.javierrb35.bibliotecaia.kindle.KindleSender.sendBook(this@BookDetailActivity, current)
+                    } else {
+                        confirmDeleteEverywhere()
+                    }
                     true
                 }
             }.show()
