@@ -47,9 +47,11 @@ internal data class MetadataRepairPlan(
     val title: String? = null, val authors: String? = null,
     val originalPublicationYear: Int? = null, val publicationYear: Int? = null,
     val publicationYearChecked: Boolean = false,
+    val series: String? = null, val seriesIndex: Double? = null,
 ) {
     val hasChanges: Boolean get() = title != null || authors != null ||
-        originalPublicationYear != null || publicationYear != null || publicationYearChecked
+        originalPublicationYear != null || publicationYear != null || publicationYearChecked ||
+        series != null
 }
 
 internal object MetadataReconciler {
@@ -75,7 +77,9 @@ internal object MetadataReconciler {
         return MetadataRepairPlan(title, authors,
             incoming.originalPublicationYear?.takeIf { existing.originalPublicationYear == null },
             incoming.publicationYear?.takeIf { existing.publicationYear == null },
-            incoming.publicationYearChecked && !existing.publicationYearChecked)
+            incoming.publicationYearChecked && !existing.publicationYearChecked,
+            incoming.series?.takeIf { existing.series == null },
+            incoming.seriesIndex?.takeIf { existing.series == null && incoming.series != null })
     }
 
     fun apply(existing: BookEntity, plan: MetadataRepairPlan): BookEntity = existing.copy(
@@ -84,6 +88,8 @@ internal object MetadataReconciler {
         originalPublicationYear = plan.originalPublicationYear ?: existing.originalPublicationYear,
         publicationYear = plan.publicationYear ?: existing.publicationYear,
         publicationYearChecked = plan.publicationYearChecked || existing.publicationYearChecked,
+        series = plan.series ?: existing.series,
+        seriesIndex = if (plan.series != null) plan.seriesIndex else existing.seriesIndex,
     )
 
     /**

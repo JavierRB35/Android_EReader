@@ -1,0 +1,5 @@
+- Nuevas formas de ordenar la biblioteca en «Filtros»: por año (más recientes o más antiguos primero) y por serie, con cada saga en su orden. Los libros sin año van al final.
+- Nuevo filtro «Época»: por décadas desde 1900, siglo XIX o antes de 1800.
+- Géneros: los libros del catálogo se clasifican en unos 60 géneros (Novela, Romántico, Policial, Ciencia ficción, Ensayo, Historia…) a partir de las etiquetas del índice, sin IA. Se filtran en «Género o categoría». Las etiquetas originales se conservan y se pueden buscar.
+- Series: la tarjeta de cada libro muestra su serie y número (por ejemplo «Star Wars nº 13»), y la búsqueda encuentra libros por el nombre de su serie.
+- La primera vez que se abra esta versión, la app vuelve a leer el catálogo una sola vez (unos minutos) para añadir serie y géneros a los libros que ya tenías, y reconstruye el índice de búsqueda. Solo completa datos que faltan; no borra ni cambia nada tuyo.

@@ -560,7 +560,7 @@ class BookDetailActivity : AppCompatActivity() {
                             require(!com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(app)) {
                                 "La eliminación definitiva compartida requiere la carpeta de biblioteca única."
                             }
-                            com.javierrb35.bibliotecaia.sync.SharedLibrary.deleteEverywhere(app, db, current.id)
+                            com.javierrb35.bibliotecaia.sync.SharedLibrary.deleteFromDevice(app, db, current.id)
                             BackupRoutine.refreshOnLibraryOpen(app, BuildConfig.VERSION_NAME)
                             setResult(RESULT_LOCAL_REMOVED)
                             finish()

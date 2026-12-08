@@ -17,10 +17,39 @@ internal object LibrarySearch {
     data class Filters(
         val category: String = "", val tag: String = "", val collection: String = "",
         val format: String = "", val availability: String = "",
-        val favorite: Boolean = false, val sort: String = "relevance"
+        val favorite: Boolean = false, val sort: String = "relevance", val decade: String = ""
     ) {
-        val count: Int get() = listOf(category, tag, collection, format, availability).count { it.isNotEmpty() } +
+        val count: Int get() = listOf(category, tag, collection, format, availability, decade).count { it.isNotEmpty() } +
             (if (favorite) 1 else 0) + (if (sort != "relevance") 1 else 0)
+    }
+
+    /** Year shown on the card: the sourced original year, else the catalogue/edition year. */
+    fun year(b: BookEntity): Int? = b.originalPublicationYear ?: b.publicationYear
+
+    /** Period filter values: "1900-1909", "1800-1899", "0-1799". */
+    fun range(value: String): IntRange? {
+        val parts = value.split('-')
+        if (parts.size != 2) return null
+        val from = parts[0].toIntOrNull() ?: return null
+        val to = parts[1].toIntOrNull() ?: return null
+        return if (from <= to) from..to else null
+    }
+
+    /** Periods offered by the filter, newest first; only those with books. */
+    fun periods(years: Collection<Int>): List<Pair<String, String>> {
+        val keys = years.map { y -> when {
+            y < 1800 -> "0-1799"
+            y < 1900 -> "1800-1899"
+            else -> (y / 10 * 10).let { "$it-${it + 9}" }
+        } }.toSet()
+        return keys.sortedByDescending { range(it)!!.first }.map { key ->
+            val r = range(key)!!
+            key to when {
+                r.first == 0 -> "Antes de 1800"
+                r.last - r.first > 9 -> "Siglo XIX (1800–1899)"
+                else -> "Años ${r.first} (${r.first}–${r.last})"
+            }
+        }
     }
     data class Field(val value: String, val tokens: List<String>, val weight: Int, val fuzzy: Boolean)
     data class Entry(val book: BookEntity, val categories: List<String>, val tags: List<String>,
@@ -38,7 +67,8 @@ internal object LibrarySearch {
             return Field(text, words(text).distinct(), weight, fuzzy)
         }
         return Entry(b, cats, tags, cols, names(doc.collectionIds).toSet(),
-            listOf(field(b.title, 100), field(b.authors.orEmpty(), 85), field(b.fileName, 70)) +
+            listOf(field(b.title, 100), field(b.authors.orEmpty(), 85), field(b.series.orEmpty(), 80),
+                field(b.fileName, 70)) +
                 cats.map { field(it, 60) } + tags.map { field(it, 55) } +
                 cols.map { field(it, 45) } + field(doc.synopsis.orEmpty(), 30, false), local)
     }
@@ -106,6 +136,7 @@ internal object LibrarySearch {
             (filters.tag.isEmpty() || filters.tag in e.tags) &&
             (filters.collection.isEmpty() || filters.collection in e.collections) &&
             (filters.format.isEmpty() || filters.format==b.format.name) &&
+            (filters.decade.isEmpty() || range(filters.decade).let { r -> r != null && year(b)?.let { it in r } == true }) &&
             (filters.availability.isEmpty() || (filters.availability=="local" && e.local) ||
                 (filters.availability=="remote" && !e.local))
         }
@@ -115,6 +146,14 @@ internal object LibrarySearch {
             "title" -> compareBy<Pair<Entry,Int>> { normalize(it.first.book.title) }.then(recent)
             "author" -> compareBy<Pair<Entry,Int>> { normalize(it.first.book.authors.orEmpty()) }.then(recent)
             "added" -> compareByDescending<Pair<Entry,Int>> { it.first.book.addedAt }.then(recent)
+            // Books without a year go last in both directions.
+            "year_asc" -> compareBy<Pair<Entry,Int>> { year(it.first.book) ?: Int.MAX_VALUE }
+                .thenBy { normalize(it.first.book.title) }.then(recent)
+            "year_desc" -> compareByDescending<Pair<Entry,Int>> { year(it.first.book) ?: Int.MIN_VALUE }
+                .thenBy { normalize(it.first.book.title) }.then(recent)
+            "series" -> compareBy<Pair<Entry,Int>> { if (it.first.book.series.isNullOrBlank()) 1 else 0 }
+                .thenBy { normalize(it.first.book.series.orEmpty()) }.thenBy { it.first.book.seriesIndex ?: Double.MAX_VALUE }
+                .thenBy { normalize(it.first.book.title) }.then(recent)
             "recent" -> recent
             else -> compareByDescending<Pair<Entry,Int>> { it.second }.then(recent)
         }
@@ -130,6 +169,7 @@ internal object LibrarySearch {
             for ((e,_) in matches) {
                 e.categories.forEach { add("Categoría",it) }; e.tags.forEach { add("Etiqueta",it) }
                 e.collections.forEach { add("Colección",it) }; add("Autor",e.book.authors.orEmpty())
+                e.book.series?.let { add("Serie",it) }
                 add("Libro",e.book.title)
                 if(candidates.size>=12) break
             }

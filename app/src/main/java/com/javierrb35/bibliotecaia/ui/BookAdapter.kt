@@ -135,9 +135,14 @@ class BookAdapter(
             ?: book.publicationYear
             ?: variants.firstNotNullOfOrNull { it.publicationYear }
         val yearLabel = year?.toString() ?: context.getString(R.string.library_card_unknown_year)
+        val seriesLabel = book.series?.takeIf { it.isNotBlank() }?.let { name ->
+            " · " + name.take(60) + (book.seriesIndex?.let { n ->
+                " nº " + (if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()) } ?: "")
+        }.orEmpty()
+        // Series last: a long name is ellipsized without hiding «No descargado».
         holder.format.text = (if (book.favorite) "$yearLabel  ★" else yearLabel) +
-            if (variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) })
-                " · " + context.getString(R.string.central_not_downloaded) else ""
+            (if (variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) })
+                " · " + context.getString(R.string.central_not_downloaded) else "") + seriesLabel
         val percent = (book.progress.coerceIn(0f, 1f) * 100).roundToInt()
         holder.progress.setProgressCompat(percent, false)
         holder.progress.visibility = if (percent > 0) View.VISIBLE else View.GONE

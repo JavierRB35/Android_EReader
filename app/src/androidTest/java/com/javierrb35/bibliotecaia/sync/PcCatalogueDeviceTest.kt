@@ -169,8 +169,15 @@ class PcCatalogueDeviceTest {
         val second = "segundo".toByteArray()
         val third = "tercero".toByteArray()
         val packed = pack(
-            entry(first, "Primero.epub", "Primero") { put("x", JSONArray().put(JSONArray().put("fecha de publicación").put("1998-05-01")).put(JSONArray().put("idioma").put("es"))) },
-            entry(second, "Segundo.epub", "Segundo") { put("x", JSONArray().put(JSONArray().put("año de publicación").put("1970"))) },
+            entry(first, "Primero.epub", "Primero") {
+                put("x", JSONArray().put(JSONArray().put("fecha de publicación").put("1998-05-01")).put(JSONArray().put("idioma").put("es"))
+                    .put(JSONArray().put("serie").put("Saga Lunar")).put(JSONArray().put("número de serie").put("2.0")))
+                put("g", JSONArray(listOf("Novela, Ciencia ficción", "control mental")))
+            },
+            entry(second, "Segundo.epub", "Segundo") {
+                put("x", JSONArray().put(JSONArray().put("año de publicación").put("1970")).put(JSONArray().put("serie").put("Otra")))
+                put("g", JSONArray(listOf("Policial")))
+            },
             entry(third, "Tercero.epub", "Tercero") { put("x", JSONArray().put(JSONArray().put("fecha de publicación").put("2001"))) })
         val name = pointer(1, 3, listOf(packed))
         context.getSharedPreferences("pc_catalogue_v2", android.content.Context.MODE_PRIVATE).edit().putString("pointer", name).commit()
@@ -185,12 +192,25 @@ class PcCatalogueDeviceTest {
         assertNull("las carátulas ya no fallan con el índice antiguo", PcCatalogue.readCover(context, sha(first)))
         assertNull("se vuelve a leer el catálogo una vez", PcCatalogue.pointer(context))
         assertEquals(1, PcCatalogue.refresh(context, db).added)
-        assertEquals(1998, db.bookDao().findByHash(sha(first))?.publicationYear)
-        assertEquals(1970, db.bookDao().findByHash(sha(second))?.publicationYear)
+        val added = requireNotNull(db.bookDao().findByHash(sha(first)))
+        assertEquals(1998, added.publicationYear)
+        assertEquals("Saga Lunar", added.series)
+        assertEquals(2.0, requireNotNull(added.seriesIndex), 0.0)
+        assertEquals("géneros del índice como categorías; el resto queda como etiqueta",
+            setOf("Novela", "Ciencia ficción"), db.refsDao().categoryNamesForBook(added.id).toSet())
+        assertTrue("control mental" in db.refsDao().tagNamesForBook(added.id))
+        val completed = requireNotNull(db.bookDao().findByHash(sha(second)))
+        assertEquals(1970, completed.publicationYear)
+        assertEquals("Otra", completed.series)
+        assertEquals(listOf("Policial"), db.refsDao().categoryNamesForBook(completed.id))
         val kept = requireNotNull(db.bookDao().findByHash(sha(third)))
         assertEquals("no se pisa un año ya conocido", 1890, kept.originalPublicationYear)
         assertNull(kept.publicationYear)
         assertEquals(name, PcCatalogue.pointer(context))
+        // A second read adds nothing twice.
+        PcCatalogue.resetForTest(context)
+        PcCatalogue.refresh(context, db)
+        assertEquals(listOf("Policial"), db.refsDao().categoryNamesForBook(completed.id))
     }
 
     @Test fun corruptPointerIsSkippedAndOriginalsAreVerifiedBeforeUse() = runBlocking {
@@ -297,7 +317,7 @@ class PcCatalogueDeviceTest {
         File(dir, "Mi libro.epub").writeBytes("otro".toByteArray())
         // A file of this device written by an older version straight into `_Catalogo`.
         val legacy = gzip("""{"version":1,"books":[]}""".toByteArray())
-        val own = com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync.deviceId(context)
+        val own = com.javierrb35.bibliotecaia.sync.DeviceIdentity.id(context)
         folder.mkdirs()
         File(folder, "bia-dispositivo-v1-$own-1-${sha(legacy)}.json.gz").writeBytes(legacy)
 

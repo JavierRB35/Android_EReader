@@ -5,8 +5,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.*
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -90,9 +89,9 @@ internal object HistoricalReadingDialog {
         activity.lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    db.readingAnalyticsEditDao().change(row.id,"HISTORICAL",row.encode(),ReadingPositionSafSync.deviceId(activity.applicationContext),old)
+                    db.readingAnalyticsEditDao().change(row.id,"HISTORICAL",row.encode(),DeviceIdentity.id(activity.applicationContext),old)
                 }
-                SharedLibrary.schedule(activity.applicationContext); done()
+                done()
             } catch(e:CancellationException){throw e}
             catch(_:Exception){Toast.makeText(activity,"El registro cambió; vuelve a abrirlo.",Toast.LENGTH_LONG).show()}
         }

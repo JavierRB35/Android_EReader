@@ -892,7 +892,6 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 saveMutex.withLock {
                     if (changed && revision == positionWriteRevision) repository.savePosition(id, locator, progress)
                 }
-                if (publishExit) com.javierrb35.bibliotecaia.sync.SharedLibrary.publishReadingExit(applicationContext)
             }
             catch (_: Exception) {
                 withContext(Dispatchers.Main) {
@@ -1584,7 +1583,6 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 saveNativePosition(reflowOffset ?: visibleNativeOffset(), publishExit = true)
             else saves.launch {
                 saveMutex.withLock { }
-                com.javierrb35.bibliotecaia.sync.SharedLibrary.publishReadingExit(applicationContext)
             }
             nativeMoved = false
             super.onStop()
@@ -1603,7 +1601,6 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                     saveMutex.withLock {
                         if (changed && revision == positionWriteRevision) repo.savePosition(id, json, progression)
                     }
-                    com.javierrb35.bibliotecaia.sync.SharedLibrary.publishReadingExit(app)
                 }
                 catch (_: Exception) { withContext(Dispatchers.Main) {
                     if (revision == positionWriteRevision) lastQueuedLocator = null
@@ -1612,7 +1609,6 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             }
         } else saves.launch {
             saveMutex.withLock { }
-            com.javierrb35.bibliotecaia.sync.SharedLibrary.publishReadingExit(applicationContext)
         }
         readiumMoved = false
         readiumNavigationArmed = false
