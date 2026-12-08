@@ -43,3 +43,7 @@ Decisión del propietario: la carga masiva desde Windows es puntual y única; la
 - Siguen siendo locales posiciones, notas, marcas, colecciones e historial; las etiquetas, categorías y argumento se publican solo como metadatos iniciales del libro añadido.
 - La conexión y «Comprobar acceso» siguen siendo de solo lectura.
 - 08/12/2026: los archivos de dispositivo van en la subcarpeta `_Catalogo/_Dispositivos`, porque `_Catalogo` ya tiene ~199 archivos de Windows (3 punteros, paquetes y carátulas) y Drive solo lista 200 hijos por carpeta en Android. Se siguen leyendo los archivos de dispositivo antiguos de `_Catalogo`; el propio dispositivo los sustituye por uno en la subcarpeta al publicar de nuevo.
+
+## Nota 08/12/2026 — metadatos del índice en Android
+
+Android aprovecha de los paquetes de Windows: año («año de publicación» o «fecha de publicación»), serie y número, y géneros (lista fija tomada de la taxonomía de las etiquetas, como categorías; las etiquetas se conservan). Se derivan en el dispositivo, sin IA y sin cambiar el formato publicado por Windows. Los libros añadidos desde Android publican también año y serie en su catálogo de dispositivo. No se usan «editorial» (es la web de origen) ni «idioma» (casi todo en español).

@@ -22,6 +22,34 @@ class LibraryIndexDeviceTest {
                     status: String = "ALL", favorite: Boolean = false, collection: String = "") =
         LibraryIndex.window(db, LibraryIndex.Request(q, status, favorite, collection, filters), 0, 1000).map { it.book.id }.toSet()
 
+    @Test fun yearAndSeriesSortsPeriodFilterAndSeriesSearch() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.backupDao()
+            dao.insertBooksIgnore(listOf(
+                book(1, "Sin año", "A"),
+                book(2, "Quijote", "Cervantes").copy(originalPublicationYear = 1605),
+                book(3, "Rayuela", "Cortázar").copy(publicationYear = 1963),
+                book(4, "Segundo", "Autora").copy(publicationYear = 2001, series = "Saga Lunar", seriesIndex = 2.0),
+                book(5, "Primero", "Autora").copy(publicationYear = 1999, series = "Saga Lunar", seriesIndex = 1.0)))
+            fun order(sort: String, q: String = "") = LibraryIndex.window(db,
+                LibraryIndex.Request(q, "ALL", false, "", LibrarySearch.Filters(sort = sort)), 0, 1000).map { it.book.id }
+            assertEquals(listOf("b2", "b3", "b5", "b4", "b1"), order("year_asc"))
+            assertEquals(listOf("b4", "b5", "b3", "b2", "b1"), order("year_desc"))
+            assertEquals(listOf("b5", "b4"), order("series").take(2))
+            assertEquals(listOf("b5", "b4"), order("series", "saga lunar"))
+            assertEquals(listOf("b5", "b4"), order("year_asc", "lunar"))
+            assertEquals(setOf("b3"), ids(db, "", LibrarySearch.Filters(decade = "1960-1969")))
+            assertEquals(setOf("b2"), ids(db, "", LibrarySearch.Filters(decade = "0-1799")))
+            assertEquals(setOf(1605, 1960, 1990, 2000), LibraryIndex.names(db).years.toSet())
+            // Triggers keep the sort keys current when the year or series is filled in later.
+            db.bookDao().update(requireNotNull(db.bookDao().findByHash(hash(1))).copy(publicationYear = 1500, series = "Aaa"))
+            assertEquals("b1", order("year_asc").first())
+            assertEquals("b1", order("series").first())
+        } finally { db.close() }
+    }
+
     @Test fun accentCasePrefixFiltersTriggersWindowsAndRebuild() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
@@ -84,7 +112,7 @@ class LibraryIndexDeviceTest {
             assertEquals(690, all.toSet().size)
             assertEquals(690, LibraryIndex.count(db, request))
             // A damaged index is detected and rebuilt.
-            db.openHelper.writableDatabase.execSQL("DELETE FROM library_search_v1 WHERE id='b1'")
+            db.openHelper.writableDatabase.execSQL("DELETE FROM library_search_v2 WHERE id='b1'")
             LibraryIndex.forget(db)
             assertEquals(setOf("b1"), ids(db, "soledad"))
         } finally { db.close() }

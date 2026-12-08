@@ -70,6 +70,23 @@ class LibrarySearchTest {
         assertEquals("c",find("").books.first().id)
         assertEquals(listOf("a","b","c"),find("",filters=LibrarySearch.Filters(sort="title")).books.map{it.id})
     }
+    @Test fun yearSeriesSortsAndPeriodFilter() {
+        fun b(id: String, title: String, year: Int?, series: String? = null, n: Double? = null) = LibrarySearch.index(
+            CatalogSearchDocument(BookEntity(id,title,"",BookFormat.EPUB,"$id.epub","",id,1,1,
+                publicationYear=year,series=series,seriesIndex=n),null,null,null,null,null),false)
+        val rows=listOf(b("x","Sin año",null), b("q","Quijote",1605), b("r","Rayuela",1963),
+            b("s2","Segundo","2001".toInt(),"Saga",2.0), b("s1","Primero",1999,"Saga",1.0))
+        fun ids(f: LibrarySearch.Filters) = find("",rows,filters=f).books.map { it.id }
+        assertEquals(listOf("q","r","s1","s2","x"), ids(LibrarySearch.Filters(sort="year_asc")))
+        assertEquals(listOf("s2","s1","r","q","x"), ids(LibrarySearch.Filters(sort="year_desc")))
+        assertEquals(listOf("s1","s2"), ids(LibrarySearch.Filters(sort="series")).take(2))
+        assertEquals(listOf("r"), ids(LibrarySearch.Filters(decade="1960-1969")))
+        assertEquals(listOf("q"), ids(LibrarySearch.Filters(decade="0-1799")))
+        assertEquals(setOf("s1","s2"), find("saga",rows).books.map { it.id }.toSet())
+        assertEquals(listOf("2000-2009","1990-1999","1960-1969","0-1799"),
+            LibrarySearch.periods(listOf(1605,1963,1999,2001,2005)).map { it.first })
+        assertEquals(1, LibrarySearch.Filters(decade="1960-1969").count)
+    }
     @Test fun largeCatalogueFindsRemoteMetadataWithoutOpeningOriginals() {
         val entries=(1..1500).map { entry("id$it","Volumen $it","Autor $it") } + finance
         assertEquals(listOf("c"),find("rentabilidad presupuestos",entries).books.map { it.id })

@@ -18,11 +18,20 @@ import com.javierrb35.bibliotecaia.data.CatalogSearchDocument
 internal object LibraryIndex {
     const val LARGE_LIBRARY = 5000
     const val WINDOW = 300
-    private const val VERSION = 1
-    private const val TABLE = "library_search_v1"
+    private const val VERSION = 2
+    // v2 adds series to the search text and year/series sort keys.
+    private const val TABLE = "library_search_v2"
     // Sort keys with real indices, so the first window needs no full sort.
-    private const val RANK = "library_rank_v1"
-    private const val RANK_ROW = "SELECT rowid, lastOpenedAt IS NULL, coalesce(lastOpenedAt,0), addedAt, id, title, coalesce(authors,'') FROM books"
+    private const val RANK = "library_rank_v2"
+    private const val YEAR = "coalesce(originalPublicationYear, publicationYear)"
+    // ya/yd: year with unknown years last in either direction; sk/ser/si: books in a series first, in order.
+    private const val RANK_ROW = "SELECT rowid, lastOpenedAt IS NULL, coalesce(lastOpenedAt,0), addedAt, id, title, coalesce(authors,''), " +
+        "coalesce($YEAR, 99999), coalesce($YEAR, -99999), coalesce(series,'') = '', coalesce(series,''), coalesce(seriesIndex, 1e9) FROM books"
+    private val LEGACY = listOf("library_search_v1", "library_rank_v1")
+    private val LEGACY_TRIGGERS = listOf("library_search_v1_bi", "library_search_v1_bu", "library_search_v1_bd",
+        "library_rank_v1_bi", "library_rank_v1_bu", "library_search_v1_si", "library_search_v1_su", "library_search_v1_sd",
+        "library_search_v1_ti", "library_search_v1_td", "library_search_v1_ci", "library_search_v1_cd",
+        "library_search_v1_ki", "library_search_v1_kd", "library_search_v1_tu", "library_search_v1_gu", "library_search_v1_lu")
 
     // Same projection as BookDao.searchDocuments, one window at a time.
     private const val PROJECTION = """
@@ -41,6 +50,7 @@ internal object LibraryIndex {
 
     private const val ROW = """
         SELECT b.rowid, b.id, b.title, coalesce(b.authors,''), b.fileName,
+          coalesce(b.series,'') || ' ' ||
           coalesce((SELECT group_concat(c.name, ' ') FROM book_categories bc JOIN categories c ON c.id=bc.categoryId WHERE bc.bookId=b.id),'') || ' ' ||
           coalesce((SELECT group_concat(t.name, ' ') FROM book_tags bt JOIN tags t ON t.id=bt.tagId WHERE bt.bookId=b.id),'') || ' ' ||
           coalesce((SELECT group_concat(c.name, ' ') FROM collection_books cb JOIN collections c ON c.id=cb.collectionId WHERE cb.bookId=b.id),''),
@@ -53,11 +63,11 @@ internal object LibraryIndex {
 
     private val triggers = listOf(
         "CREATE TRIGGER IF NOT EXISTS ${TABLE}_bi AFTER INSERT ON books BEGIN ${refresh("new.id")} END",
-        "CREATE TRIGGER IF NOT EXISTS ${TABLE}_bu AFTER UPDATE OF title, authors, fileName ON books BEGIN ${refresh("new.id")} END",
+        "CREATE TRIGGER IF NOT EXISTS ${TABLE}_bu AFTER UPDATE OF title, authors, fileName, series ON books BEGIN ${refresh("new.id")} END",
         "CREATE TRIGGER IF NOT EXISTS ${TABLE}_bd AFTER DELETE ON books BEGIN DELETE FROM $TABLE WHERE docid=old.rowid; DELETE FROM $RANK WHERE r=old.rowid; END",
         // Outer statements' conflict clauses override a trigger's own: delete first.
         "CREATE TRIGGER IF NOT EXISTS ${RANK}_bi AFTER INSERT ON books BEGIN DELETE FROM $RANK WHERE r=new.rowid; INSERT INTO $RANK $RANK_ROW WHERE rowid=new.rowid; END",
-        "CREATE TRIGGER IF NOT EXISTS ${RANK}_bu AFTER UPDATE OF lastOpenedAt, addedAt, title, authors ON books BEGIN DELETE FROM $RANK WHERE r=new.rowid; INSERT INTO $RANK $RANK_ROW WHERE rowid=new.rowid; END",
+        "CREATE TRIGGER IF NOT EXISTS ${RANK}_bu AFTER UPDATE OF lastOpenedAt, addedAt, title, authors, originalPublicationYear, publicationYear, series, seriesIndex ON books BEGIN DELETE FROM $RANK WHERE r=new.rowid; INSERT INTO $RANK $RANK_ROW WHERE rowid=new.rowid; END",
         "CREATE TRIGGER IF NOT EXISTS ${TABLE}_si AFTER INSERT ON book_synopses BEGIN ${refresh("new.bookId")} END",
         "CREATE TRIGGER IF NOT EXISTS ${TABLE}_su AFTER UPDATE ON book_synopses BEGIN ${refresh("new.bookId")} END",
         "CREATE TRIGGER IF NOT EXISTS ${TABLE}_sd AFTER DELETE ON book_synopses BEGIN ${refresh("old.bookId")} END",
@@ -93,14 +103,20 @@ internal object LibraryIndex {
         val sql = db.openHelper.writableDatabase
         sql.beginTransaction()
         try {
+            LEGACY_TRIGGERS.forEach { sql.execSQL("DROP TRIGGER IF EXISTS $it") }
+            LEGACY.forEach { sql.execSQL("DROP TABLE IF EXISTS $it") }
             sql.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS $TABLE USING fts4(" +
                 "id, title, authors, file, meta, synopsis, notindexed=id, tokenize=unicode61 \"remove_diacritics=1\")")
             sql.execSQL("CREATE TABLE IF NOT EXISTS $RANK(r INTEGER PRIMARY KEY, nul INTEGER NOT NULL, " +
-                "opened INTEGER NOT NULL, added INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL)")
+                "opened INTEGER NOT NULL, added INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL, " +
+                "ya INTEGER NOT NULL, yd INTEGER NOT NULL, sk INTEGER NOT NULL, ser TEXT NOT NULL, si REAL NOT NULL)")
             sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_recent ON $RANK(nul, opened DESC, added DESC, id)")
             sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_title ON $RANK(title COLLATE LOCALIZED, nul, opened DESC, added DESC, id)")
             sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_author ON $RANK(author COLLATE LOCALIZED, nul, opened DESC, added DESC, id)")
             sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_added ON $RANK(added DESC, nul, opened DESC, id)")
+            sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_ya ON $RANK(ya, title COLLATE LOCALIZED, id)")
+            sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_yd ON $RANK(yd DESC, title COLLATE LOCALIZED, id)")
+            sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_series ON $RANK(sk, ser COLLATE LOCALIZED, si, title COLLATE LOCALIZED, id)")
             triggers.forEach(sql::execSQL)
             if (!consistent(sql)) {
                 sql.execSQL("DELETE FROM $TABLE")
@@ -127,7 +143,8 @@ internal object LibraryIndex {
         db.bookDao().searchWindow(SimpleSQLiteQuery("$PROJECTION WHERE b.localPath != ''"))
 
     /** Filter dialog options without materialising the catalogue. */
-    data class Names(val categories: List<String>, val tags: List<String>, val collections: List<String>)
+    data class Names(val categories: List<String>, val tags: List<String>, val collections: List<String>,
+                     val years: List<Int> = emptyList())
     fun names(db: AppDatabase): Names {
         fun list(sql: String) = db.query(SimpleSQLiteQuery(sql)).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(0)) }
@@ -135,7 +152,11 @@ internal object LibraryIndex {
         return Names(
             list("SELECT DISTINCT c.name FROM categories c JOIN book_categories x ON x.categoryId=c.id ORDER BY c.name COLLATE LOCALIZED"),
             list("SELECT DISTINCT t.name FROM tags t JOIN book_tags x ON x.tagId=t.id ORDER BY t.name COLLATE LOCALIZED"),
-            list("SELECT DISTINCT c.name FROM collections c JOIN collection_books x ON x.collectionId=c.id ORDER BY c.name COLLATE LOCALIZED"))
+            list("SELECT DISTINCT c.name FROM collections c JOIN collection_books x ON x.collectionId=c.id ORDER BY c.name COLLATE LOCALIZED"),
+            // One row per decade (plus older years), not one per book.
+            db.query(SimpleSQLiteQuery("SELECT DISTINCT CASE WHEN y < 1900 THEN y ELSE y / 10 * 10 END FROM " +
+                "(SELECT coalesce(originalPublicationYear, publicationYear) AS y FROM books) WHERE y IS NOT NULL")).use { c ->
+                buildList { while (c.moveToNext()) add(c.getInt(0)) } })
     }
 
     /** CentralCatalogue.missing over keyset batches; never a list of every book. */
@@ -189,6 +210,10 @@ internal object LibraryIndex {
             args += f.collection
         }
         if (f.format.isNotEmpty()) { clauses += "b.format = ?"; args += f.format }
+        LibrarySearch.range(f.decade)?.let {
+            clauses += "coalesce(b.originalPublicationYear, b.publicationYear) BETWEEN ? AND ?"
+            args += it.first; args += it.last
+        }
         when (f.availability) {
             "local" -> clauses += "b.localPath != ''"
             "remote" -> clauses += "b.localPath = ''"
@@ -203,6 +228,12 @@ internal object LibraryIndex {
             "title" -> (if (ranked) "k.title" else "b.title") + " COLLATE LOCALIZED, $recent"
             "author" -> (if (ranked) "k.author" else "coalesce(b.authors,'')") + " COLLATE LOCALIZED, $recent"
             "added" -> if (ranked) "k.added DESC, k.nul, k.opened DESC, k.id" else "b.addedAt DESC, $recent"
+            "year_asc" -> if (ranked) "k.ya, k.title COLLATE LOCALIZED, k.id"
+                else "coalesce(b.originalPublicationYear, b.publicationYear, 99999), b.title COLLATE LOCALIZED, b.id"
+            "year_desc" -> if (ranked) "k.yd DESC, k.title COLLATE LOCALIZED, k.id"
+                else "coalesce(b.originalPublicationYear, b.publicationYear, -99999) DESC, b.title COLLATE LOCALIZED, b.id"
+            "series" -> if (ranked) "k.sk, k.ser COLLATE LOCALIZED, k.si, k.title COLLATE LOCALIZED, k.id"
+                else "coalesce(b.series,'') = '', coalesce(b.series,'') COLLATE LOCALIZED, coalesce(b.seriesIndex, 1e9), b.title COLLATE LOCALIZED, b.id"
             "recent" -> recent
             else -> {
                 // Relevance: title, then author hits first; then recency.
