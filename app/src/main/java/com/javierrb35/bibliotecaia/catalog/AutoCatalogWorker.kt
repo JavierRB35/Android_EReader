@@ -16,7 +16,6 @@ import com.javierrb35.bibliotecaia.backup.CentralCatalogue
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookClassificationEntity
 import com.javierrb35.bibliotecaia.data.BookEntity
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -275,23 +274,14 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
             return Batch(done, skip, failed, false, false)
         }
 
-        val hasSavedSynopsis = request.explicit && books.singleOrNull()?.let {
-            db.synopsisDao().byBook(it.id)?.text?.isNotBlank() == true
-        } == true
-        val batch = if (hasSavedSynopsis) runBatch(localOnly)
-            else SharedLibrary.withStoreSession(app) { originalFor -> runBatch(originalFor) }
-                ?: runBatch(localOnly)
+        // ADR-010: originals that are only in the library are not downloaded for
+        // cataloguing (the catalogue is not classified automatically).
+        val batch = runBatch(localOnly)
         processed = batch.processed
         skipped = batch.skipped
         failures = batch.failures
         stopped = batch.stopped
         remaining = batch.remaining
-
-        // Publicar argumentos, categorías y etiquetas nuevos a los otros
-        // dispositivos por el mecanismo de sincronización existente.
-        if (processed > 0 && SharedLibrary.configured(app)) {
-            runCatching { SharedLibrary.schedule(app, immediate = true) }
-        }
 
         // Cada reintento procesa otro tramo; el tope evita bucles infinitos si
         // un proveedor o el almacén quedaran bloqueados indefinidamente.

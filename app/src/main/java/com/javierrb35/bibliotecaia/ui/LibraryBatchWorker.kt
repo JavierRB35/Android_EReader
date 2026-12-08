@@ -190,9 +190,7 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
                         LibraryBatchQueue.markDeletion(app, id, entry.hash, "done")
                         completed++
                     } catch (e: CancellationException) { throw e }
-                    catch (e: SharedLibrary.StaleDeletionSelection) {
-                        failures = failures + (entry.title + ": " + e.message)
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         if (LibraryBatchQueue.deletionStarted(app, id, entry.hash)) {
                             progress(completed, "Baja pendiente de confirmar en Drive; se reintentará.")
                             return@withContext Result.retry()

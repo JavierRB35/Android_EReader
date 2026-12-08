@@ -430,7 +430,6 @@ class MobiReaderActivity : AppCompatActivity(),
         if (lastQueuedOffset == bounded) {
             if (publishExit) positionWrites.launch {
                 positionMutex.withLock { }
-                com.javierrb35.bibliotecaia.sync.SharedLibrary.publishReadingExit(applicationContext)
             }
             return
         }
@@ -447,7 +446,6 @@ class MobiReaderActivity : AppCompatActivity(),
                         repo.savePosition(id, location, progress)
                     }
                 }
-                if (publishExit) com.javierrb35.bibliotecaia.sync.SharedLibrary.publishReadingExit(applicationContext)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

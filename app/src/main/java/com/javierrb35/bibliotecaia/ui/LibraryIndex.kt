@@ -2,6 +2,7 @@ package com.javierrb35.bibliotecaia.ui
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.javierrb35.bibliotecaia.analytics.PerfLog
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.CatalogSearchDocument
 
@@ -108,6 +109,10 @@ internal object LibraryIndex {
     /** Create, verify (row-for-row identity with books) and rebuild if needed. Idempotent. */
     @Synchronized fun ensure(db: AppDatabase) {
         if (ready[db] == true) return
+        val started = PerfLog.now()
+        var rebuilt = -1L
+        var rebuiltParts = ""
+        var upgraded = false
         val sql = db.openHelper.writableDatabase
         sql.beginTransaction()
         try {
@@ -121,6 +126,7 @@ internal object LibraryIndex {
             val columns = sql.query("PRAGMA table_info($RANK)").use { c ->
                 buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
             if ("ya" !in columns) {
+                upgraded = true
                 RANK_KEYS.split(", ").forEach { sql.execSQL("ALTER TABLE $RANK ADD COLUMN $it") }
                 sql.execSQL("UPDATE $RANK SET " +
                     "ya = coalesce((SELECT $YEAR FROM books WHERE rowid = r), 99999), " +
@@ -139,21 +145,33 @@ internal object LibraryIndex {
             sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_series ON $RANK(sk, ser COLLATE NOCASE, si, title COLLATE NOCASE, id)")
             triggers.forEach(sql::execSQL)
             // Each part is rebuilt on its own: the text index only when it is the one that disagrees.
+            val rebuild = PerfLog.now()
+            val parts = mutableListOf<String>()
+            if (upgraded) parts += "claves de año y serie añadidas"
             if (!textConsistent(sql)) {
+                parts += "texto"
+                PerfLog.record("Índice de búsqueda v$VERSION: reconstrucción del texto iniciada")
                 sql.execSQL("DELETE FROM $TABLE")
                 sql.execSQL("INSERT INTO $TABLE(docid,id,title,authors,file,meta,synopsis) $ROW")
             }
             if (!rankConsistent(sql)) {
+                parts += "orden"
                 sql.execSQL("DELETE FROM $RANK")
                 sql.execSQL("INSERT INTO $RANK $RANK_ROW")
             }
             if (!seriesConsistent(sql)) {
+                parts += "series"
                 sql.execSQL("DELETE FROM $SERIES")
                 sql.execSQL("INSERT INTO $SERIES(docid, series) $SERIES_ROW")
             }
+            if (parts.isNotEmpty()) { rebuilt = PerfLog.now() - rebuild; rebuiltParts = parts.joinToString(", ") }
             sql.setTransactionSuccessful()
         } finally { sql.endTransaction() }
         ready[db] = true
+        val books = bookCount(db)
+        PerfLog.record(if (rebuilt >= 0) "Índice de búsqueda v$VERSION reconstruido ($rebuiltParts): $books libros; reconstrucción " +
+            String.format(java.util.Locale.ROOT, "%.1f s", rebuilt / 1000.0) + ", total ${PerfLog.seconds(started)}"
+            else "Índice de búsqueda v$VERSION comprobado sin reconstruir: $books libros en ${PerfLog.seconds(started)}")
     }
 
     private fun count(sql: SupportSQLiteDatabase, q: String) = sql.query(q).use { it.moveToFirst(); it.getLong(0) }

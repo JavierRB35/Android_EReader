@@ -1,0 +1,1 @@
+- Nuevo botón en Ajustes, «Ver tiempos medidos»: muestra cuánto tardaron la lectura del catálogo de Windows y la reconstrucción del índice de búsqueda, con opción de copiar el texto.

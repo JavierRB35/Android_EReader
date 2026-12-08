@@ -12,6 +12,7 @@ import com.javierrb35.bibliotecaia.backup.CentralCatalogue
 import com.javierrb35.bibliotecaia.backup.MetadataReconciler
 import com.javierrb35.bibliotecaia.backup.OriginalLinker
 import com.javierrb35.bibliotecaia.backup.TempReadingCache
+import com.javierrb35.bibliotecaia.analytics.PerfLog
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookCategoryCrossRef
 import com.javierrb35.bibliotecaia.data.BookEntity
@@ -190,6 +191,7 @@ internal object PcCatalogue {
             if (oldVersion < 3) {
                 // Books already in Room lack year/series/genres: apply the Windows packs again (Room rows are only completed).
                 db.execSQL("DELETE FROM applied WHERE pack NOT LIKE 'd:%' AND pack <> 'own'")
+                PerfLog.record("Catálogo: relectura única programada (índice local $oldVersion → $newVersion)")
                 app.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("pointer").commit()
             }
         }
@@ -216,7 +218,7 @@ internal object PcCatalogue {
     fun pointer(context: Context): String? = prefs(context).getString("pointer", null)
     fun status(context: Context): String = prefs(context).getString("status", "") .orEmpty()
     fun active(context: Context): Boolean =
-        SharedLibrary.SYNC_DISABLED && (testSource != null || SharedLibrary.configured(context))
+        testSource != null || SharedLibrary.configured(context)
 
     /** Test only: close the local index so the next use opens (and upgrades) it again. */
     internal fun closeIndexForTest() = synchronized(this) { index?.close(); index = null; cachedHashes = null }
@@ -347,6 +349,8 @@ internal object PcCatalogue {
             var changed = false
             val deleted = db.backupDao().deletedBooksAll().map { it.contentHash }.toHashSet()
             val names = Names(db)
+            val started = PerfLog.now()
+            val tally = Tally()
             // 1) Initial catalogue published by Windows (bulk load; optional).
             val pointers = listing.mapNotNull { doc ->
                 pointerPattern.matchEntire(doc.name)?.let { it.groupValues[1].toLong() to doc }
@@ -377,8 +381,10 @@ internal object PcCatalogue {
                     val doc = byName[name] ?: throw IOException("Falta un paquete del catálogo; espera a que Drive termine de subirlo.")
                     val file = File(app.cacheDir, "pc-pack-$sha.gz")
                     try {
+                        val download = PerfLog.now()
                         runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, pack.getLong("bytes"), MAX_PACK) }
-                        added += apply(app, db, local, sha, file, deleted, names)
+                        tally.download += PerfLog.now() - download
+                        added += apply(app, db, local, sha, file, deleted, names, tally)
                     } finally { file.delete() }
                     prefs(app).edit().putString("status", "Actualizando catálogo: ${i + 1}/${packs.length()} paquetes…").apply()
                 }
@@ -407,7 +413,7 @@ internal object PcCatalogue {
                 changed = true
             }
             // 2) Books added from Android: one catalogue file per device, newest wins.
-            val own = ReadingPositionSafSync.deviceId(app)
+            val own = DeviceIdentity.id(app)
             val devicesDir = listing.firstOrNull { it.name == DEVICES && it.directory }
             val deviceListing = listing + (devicesDir?.let { children(app, tree, it.documentId) } ?: emptyList())
             val latest = deviceListing.mapNotNull { doc ->
@@ -424,7 +430,7 @@ internal object PcCatalogue {
                 val file = File(app.cacheDir, "pc-device-$sha.gz")
                 try {
                     runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, -1L, MAX_DEVICE) }
-                    added += apply(app, db, local, key, file, deleted, names)
+                    added += apply(app, db, local, key, file, deleted, names, tally)
                     keepDevices += key
                     changed = true
                 } catch (e: CancellationException) { throw e }
@@ -446,6 +452,9 @@ internal object PcCatalogue {
                 SharedLibrary.changes.value += 1
                 SharedLibrary.coverChanges.value += 1
             }
+            if (tally.packs > 0) PerfLog.record("Catálogo leído: ${tally.packs} paquetes, ${tally.books} libros, $added nuevos, " +
+                "${tally.completed} completados en ${PerfLog.seconds(started)} (descarga de Drive " +
+                String.format(Locale.ROOT, "%.1f s", tally.download / 1000.0) + ")")
             Outcome(pointer(app), hashes(app).size, added)
         }
     }
@@ -574,8 +583,13 @@ internal object PcCatalogue {
             seriesOf(x)?.first, seriesOf(x)?.second)
     }
 
+    /** Counts for the timing log (PerfLog); no book content. */
+    private class Tally { var packs = 0; var books = 0; var completed = 0; var download = 0L }
+
     private suspend fun apply(context: Context, db: AppDatabase, local: SQLiteDatabase, packSha: String,
-                              file: File, deleted: Set<String>, names: Names): Int {
+                              file: File, deleted: Set<String>, names: Names, tally: Tally? = null): Int {
+        val started = PerfLog.now()
+        var completedHere = 0
         val books = ArrayList<PackBook>()
         readPack(file) { book ->
             if (hashPattern.matches(book.hash) && book.size > 0 && SharedNamedOriginals.validName(book.file) &&
@@ -599,12 +613,16 @@ internal object PcCatalogue {
                             completed = completed.copy(publicationYear = book.year)
                         if (book.series != null && existing.series == null)
                             completed = completed.copy(series = book.series, seriesIndex = book.seriesIndex)
-                        if (completed != existing) db.bookDao().update(completed)
+                        var touched = completed != existing
+                        if (touched) db.bookDao().update(completed)
                         if (genres.isNotEmpty()) {
                             val has = db.refsDao().categoryNamesForBook(existing.id).map { it.lowercase(Locale.ROOT) }.toHashSet()
-                            for (genre in genres) if (genre.lowercase(Locale.ROOT) !in has)
+                            for (genre in genres) if (genre.lowercase(Locale.ROOT) !in has) {
                                 db.refsDao().addBookCategory(BookCategoryCrossRef(existing.id, names.category(genre)))
+                                touched = true
+                            }
                         }
+                        if (touched) completedHere++
                         continue
                     }
                     val id = UUID.nameUUIDFromBytes(("bia-pc:" + book.hash).toByteArray()).toString()
@@ -640,6 +658,8 @@ internal object PcCatalogue {
                 SQLiteDatabase.CONFLICT_REPLACE)
             local.setTransactionSuccessful()
         } finally { local.endTransaction() }
+        tally?.let { it.packs++; it.books += books.size; it.completed += completedHere }
+        PerfLog.record("Paquete ${packSha.take(8)}: ${books.size} libros, $added nuevos, $completedHere completados en ${PerfLog.seconds(started)}")
         return added
     }
 
@@ -694,6 +714,22 @@ internal object PcCatalogue {
             if (fresh.documentId == doc.documentId) throw e
             verifiedCopy(open(context, tree, fresh), target, book.contentHash, book.sizeBytes, book.sizeBytes)
         }
+    }
+
+    /** SHA-256 and size verified copy of a library original (backup export, catalogue work). */
+    internal fun copyVerified(context: Context, book: BookEntity, target: File) = copyOriginal(context, book, target)
+
+    /**
+     * The original is in the catalogue and listed, with its name and size, in
+     * its library folder right now (fresh listing). Required before removing
+     * the only local copy; bytes were verified when the book was published.
+     */
+    internal fun listed(context: Context, book: BookEntity): Boolean {
+        val tree = tree(context) ?: return false
+        if (book.contentHash !in hashes(context)) return false
+        return try { locate(context, tree, book, fresh = true); true }
+        catch (e: InterruptedException) { throw e }
+        catch (_: IOException) { false }
     }
 
     suspend fun fetchTemp(context: Context, book: BookEntity, onPhase: suspend (String) -> Unit = {}) =
@@ -937,7 +973,7 @@ internal object PcCatalogue {
      */
     private fun writeDeviceCatalogue(context: Context, tree: Uri) {
         val local = index(context)
-        val id = ReadingPositionSafSync.deviceId(context)
+        val id = DeviceIdentity.id(context)
         val folder = catalogueFolder(context, tree, refreshRoot = false)
             ?: ensureRootFolder(context, tree, FOLDER).also { prefs(context).edit().putString("folder_doc", it.documentId).apply() }
         val listing = children(context, tree, folder.documentId)

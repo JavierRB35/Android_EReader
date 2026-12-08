@@ -13,8 +13,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.ReadingAnalyticsEdit
 import com.javierrb35.bibliotecaia.data.ReadingGoalSettings
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,10 +103,9 @@ internal object ReadingPlannerDialog {
                         withContext(Dispatchers.IO) {
                             val tombstone = (settings ?: ReadingGoalSettings(300, today, today, 150, emptySet())).copy(deleted = true)
                             db.readingAnalyticsEditDao().change("goal", "GOAL", tombstone.encode(),
-                                ReadingPositionSafSync.deviceId(activity.applicationContext), saved)
+                                DeviceIdentity.id(activity.applicationContext), saved)
                         }
                         prefs.edit().clear().apply()
-                        SharedLibrary.schedule(activity.applicationContext)
                         Toast.makeText(activity, "Objetivo eliminado.", Toast.LENGTH_SHORT).show()
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { Toast.makeText(activity, "El objetivo cambió; vuelve a abrirlo.", Toast.LENGTH_LONG).show() }
@@ -136,9 +134,8 @@ internal object ReadingPlannerDialog {
                             val allConfirmed = (settings?.confirmed.orEmpty() - candidates.toSet()) + confirmed
                             val updated = ReadingGoalSettings(goal.targetMinutes, goal.start, goal.deadline, assumed, allConfirmed)
                             db.readingAnalyticsEditDao().change("goal", "GOAL", updated.encode(),
-                                ReadingPositionSafSync.deviceId(activity.applicationContext), saved)
+                                DeviceIdentity.id(activity.applicationContext), saved)
                             prefs.edit().clear().apply()
-                            SharedLibrary.schedule(activity.applicationContext)
                             fun stamp(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
                             val end = minOf(goal.deadline.plusDays(1), today.plusDays(1))
                             val goalMs = if (end > goal.start) {

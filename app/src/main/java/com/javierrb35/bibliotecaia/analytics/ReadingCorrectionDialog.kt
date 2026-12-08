@@ -5,8 +5,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.*
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.time.*
@@ -48,9 +47,9 @@ internal object ReadingCorrectionDialog {
                 try {
                     withContext(Dispatchers.IO) {
                         db.readingAnalyticsEditDao().change("event:" + event.id, "CORRECTION", correction.encode(),
-                            ReadingPositionSafSync.deviceId(activity.applicationContext), saved)
+                            DeviceIdentity.id(activity.applicationContext), saved)
                     }
-                    SharedLibrary.schedule(activity.applicationContext); changed()
+                    changed()
                     Toast.makeText(activity, "Corrección guardada. Original conservado.", Toast.LENGTH_LONG).show()
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { Toast.makeText(activity, "El registro ha cambiado; vuelve a abrirlo.", Toast.LENGTH_LONG).show() }
