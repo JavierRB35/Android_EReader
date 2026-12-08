@@ -8,8 +8,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.*
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.*
 
 internal object ReadingBibliographyDialog {
@@ -62,9 +61,8 @@ internal object ReadingBibliographyDialog {
                             try {
                                 withContext(Dispatchers.IO) {
                                     db.readingAnalyticsEditDao().change(candidate.id, "BOOK_PROFILE", candidate.encode(),
-                                        ReadingPositionSafSync.deviceId(activity.applicationContext), old)
+                                        DeviceIdentity.id(activity.applicationContext), old)
                                 }
-                                SharedLibrary.schedule(activity.applicationContext)
                                 dialog.dismiss()
                                 changed()
                             } catch (cancelled: CancellationException) { throw cancelled }

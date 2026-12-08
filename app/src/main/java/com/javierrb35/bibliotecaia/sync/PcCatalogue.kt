@@ -215,7 +215,7 @@ internal object PcCatalogue {
     fun pointer(context: Context): String? = prefs(context).getString("pointer", null)
     fun status(context: Context): String = prefs(context).getString("status", "") .orEmpty()
     fun active(context: Context): Boolean =
-        SharedLibrary.SYNC_DISABLED && (testSource != null || SharedLibrary.configured(context))
+        testSource != null || SharedLibrary.configured(context)
 
     /** Test only: close the local index so the next use opens (and upgrades) it again. */
     internal fun closeIndexForTest() = synchronized(this) { index?.close(); index = null; cachedHashes = null }
@@ -406,7 +406,7 @@ internal object PcCatalogue {
                 changed = true
             }
             // 2) Books added from Android: one catalogue file per device, newest wins.
-            val own = ReadingPositionSafSync.deviceId(app)
+            val own = DeviceIdentity.id(app)
             val devicesDir = listing.firstOrNull { it.name == DEVICES && it.directory }
             val deviceListing = listing + (devicesDir?.let { children(app, tree, it.documentId) } ?: emptyList())
             val latest = deviceListing.mapNotNull { doc ->
@@ -673,6 +673,22 @@ internal object PcCatalogue {
         }
     }
 
+    /** SHA-256 and size verified copy of a library original (backup export, catalogue work). */
+    internal fun copyVerified(context: Context, book: BookEntity, target: File) = copyOriginal(context, book, target)
+
+    /**
+     * The original is in the catalogue and listed, with its name and size, in
+     * its library folder right now (fresh listing). Required before removing
+     * the only local copy; bytes were verified when the book was published.
+     */
+    internal fun listed(context: Context, book: BookEntity): Boolean {
+        val tree = tree(context) ?: return false
+        if (book.contentHash !in hashes(context)) return false
+        return try { locate(context, tree, book, fresh = true); true }
+        catch (e: InterruptedException) { throw e }
+        catch (_: IOException) { false }
+    }
+
     suspend fun fetchTemp(context: Context, book: BookEntity, onPhase: suspend (String) -> Unit = {}) =
         withContext(Dispatchers.IO) {
             onPhase("Descargando y verificando el original…")
@@ -908,7 +924,7 @@ internal object PcCatalogue {
      */
     private fun writeDeviceCatalogue(context: Context, tree: Uri) {
         val local = index(context)
-        val id = ReadingPositionSafSync.deviceId(context)
+        val id = DeviceIdentity.id(context)
         val folder = catalogueFolder(context, tree, refreshRoot = false)
             ?: ensureRootFolder(context, tree, FOLDER).also { prefs(context).edit().putString("folder_doc", it.documentId).apply() }
         val listing = children(context, tree, folder.documentId)
