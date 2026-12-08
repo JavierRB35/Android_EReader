@@ -1,0 +1,1 @@
+- Los libros que añades desde el móvil se anotan en una subcarpeta propia del catálogo (`_Catalogo/_Dispositivos`). Así el catálogo sigue viéndose completo en Android aunque se añadan libros desde varios dispositivos (Drive solo muestra 200 archivos por carpeta).
