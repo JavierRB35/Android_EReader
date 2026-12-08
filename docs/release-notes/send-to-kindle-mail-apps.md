@@ -1,0 +1,1 @@
+- «Enviar a Kindle»: corregido el aviso «Ninguna aplicación puede realizar esta acción» al enviar el libro de prueba o un libro (visto en móviles Samsung). Ahora se abre directamente tu aplicación de correo (Outlook, Gmail, Samsung Email…), o te deja elegir si tienes varias.

@@ -18,6 +18,10 @@ object KindleRules {
      * convierten el adjunto en un enlace que el Kindle no puede recibir. */
     const val MAIL_APP_LIMIT_BYTES = 25L * 1024 * 1024
 
+    /** Tipos con los que se ofrece el adjunto, por orden: algunas apps de
+     * correo no declaran application/epub+zip y sí cualquier archivo. */
+    val ATTACHMENT_TYPES = listOf("application/epub+zip", "application/octet-stream", "*/*")
+
     /** Tiendas de Amazon para abrir la página correcta de la cuenta. */
     val STORES: List<Pair<String, String>> = listOf(
         "amazon.es" to "España (amazon.es)",
