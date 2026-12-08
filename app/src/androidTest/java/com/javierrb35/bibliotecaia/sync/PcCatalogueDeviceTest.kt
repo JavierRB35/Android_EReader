@@ -245,7 +245,8 @@ class PcCatalogueDeviceTest {
         return book
     }
 
-    private fun deviceFiles() = folder.listFiles().orEmpty().filter { it.name.startsWith("bia-dispositivo-v1-") }
+    private fun deviceFiles() = File(folder, PcCatalogue.DEVICES).listFiles().orEmpty().filter { it.name.startsWith("bia-dispositivo-v1-") }
+    private fun rootDeviceFiles() = folder.listFiles().orEmpty().filter { it.name.startsWith("bia-dispositivo-v1-") }
 
     @Test fun booksAddedOnAndroidJoinTheLibraryAndOtherDevicesSeeThem() = runBlocking {
         folder.deleteRecursively() // a library without any Windows catalogue yet
@@ -255,6 +256,11 @@ class PcCatalogueDeviceTest {
         // A different book already uses that name in its folder: it is kept.
         val dir = File(root, PcCatalogue.shardDir(one.contentHash)).apply { mkdirs() }
         File(dir, "Mi libro.epub").writeBytes("otro".toByteArray())
+        // A file of this device written by an older version straight into `_Catalogo`.
+        val legacy = gzip("""{"version":1,"books":[]}""".toByteArray())
+        val own = com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync.deviceId(context)
+        folder.mkdirs()
+        File(folder, "bia-dispositivo-v1-$own-1-${sha(legacy)}.json.gz").writeBytes(legacy)
 
         val result = PcCatalogue.publishLocal(context, db, setOf(one.contentHash))
         assertEquals(listOf<String>(), result.errors)
@@ -263,6 +269,8 @@ class PcCatalogueDeviceTest {
         assertArrayEquals(first, File(dir, "Mi libro (2).epub").readBytes())
         assertTrue(one.contentHash in PcCatalogue.hashes(context))
         assertEquals(1, deviceFiles().size)
+        assertTrue("sustituye al archivo antiguo", deviceFiles().single().name.contains("-$own-2-"))
+        assertEquals("nada nuevo junto a los ~200 archivos de Windows", listOf<File>(), rootDeviceFiles())
         assertTrue("el original local se conserva", File(one.localPath).isFile)
 
         val two = localBook(second, "Segundo.epub", "Segundo")
@@ -277,6 +285,7 @@ class PcCatalogueDeviceTest {
         // Another device: its own file is read like the Windows catalogue.
         val raw = files.single().readBytes()
         files.single().delete()
+        // Written by an older version: still read from `_Catalogo` itself.
         File(folder, "bia-dispositivo-v1-0123456789abcdef0123456789abcdef-7-${sha(raw)}.json.gz").writeBytes(raw)
         db.close()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()

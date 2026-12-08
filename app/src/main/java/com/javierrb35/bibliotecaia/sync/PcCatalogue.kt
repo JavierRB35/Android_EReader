@@ -54,6 +54,8 @@ import org.json.JSONObject
 internal object PcCatalogue {
     const val FOLDER = "_Catalogo"
     const val LIBROS = "_Libros"
+    /** Per-device catalogue files live here, not among Windows' ~200 files in `_Catalogo`. */
+    const val DEVICES = "_Dispositivos"
     private const val MAX_OWN_COVER = 24 * 1024
     private const val MAX_POINTER = 8L * 1024 * 1024
     private const val MAX_PACK = 128L * 1024 * 1024
@@ -388,7 +390,9 @@ internal object PcCatalogue {
             }
             // 2) Books added from Android: one catalogue file per device, newest wins.
             val own = ReadingPositionSafSync.deviceId(app)
-            val latest = listing.mapNotNull { doc ->
+            val devicesDir = listing.firstOrNull { it.name == DEVICES && it.directory }
+            val deviceListing = listing + (devicesDir?.let { children(app, tree, it.documentId) } ?: emptyList())
+            val latest = deviceListing.mapNotNull { doc ->
                 devicePattern.matchEntire(doc.name)?.let { m -> Triple(m.groupValues[1], m.groupValues[2].toLong(), doc) }
             }.filter { it.first != own }.groupBy { it.first }.mapValues { (_, files) -> files.maxBy { it.second } }
             val keepDevices = HashSet<String>()
@@ -858,7 +862,11 @@ internal object PcCatalogue {
         val folder = catalogueFolder(context, tree, refreshRoot = false)
             ?: ensureRootFolder(context, tree, FOLDER).also { prefs(context).edit().putString("folder_doc", it.documentId).apply() }
         val listing = children(context, tree, folder.documentId)
-        val mine = listing.mapNotNull { doc -> devicePattern.matchEntire(doc.name)
+        val devices = listing.firstOrNull { it.name == DEVICES }?.also {
+            if (!it.directory) throw IOException("«$FOLDER/$DEVICES» existe pero no es una carpeta.")
+        } ?: createDoc(context, tree, folder.documentId, DEVICES, DIR_MIME)
+        // Older versions wrote straight into `_Catalogo`; those files are this device's too.
+        val mine = (listing + children(context, tree, devices.documentId)).mapNotNull { doc -> devicePattern.matchEntire(doc.name)
             ?.takeIf { it.groupValues[1] == id }?.let { it.groupValues[2].toLong() to doc } }
         val seq = maxOf(prefs(context).getLong("own_seq", 0L), mine.maxOfOrNull { it.first } ?: 0L) + 1
         val file = File(context.cacheDir, "pc-own-$seq.gz")
@@ -873,7 +881,7 @@ internal object PcCatalogue {
             }
             if (file.length() > MAX_DEVICE) throw IOException("El catálogo de este dispositivo es demasiado grande.")
             val sha = digest(file.inputStream(), MAX_DEVICE).first
-            val doc = createDoc(context, tree, folder.documentId, "bia-dispositivo-v1-$id-$seq-$sha.json.gz", "application/gzip")
+            val doc = createDoc(context, tree, devices.documentId, "bia-dispositivo-v1-$id-$seq-$sha.json.gz", "application/gzip")
             try {
                 writeDoc(context, tree, doc).use { out -> file.inputStream().use { it.copyTo(out) } }
                 if (!sameContent(context, tree, doc, sha, file.length()))
