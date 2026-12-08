@@ -11,8 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.room.withTransaction
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.AppDatabase
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,7 +69,7 @@ internal object ManualReadingDialog {
                     try {
                         val saved = withContext(Dispatchers.IO) {
                             val event = ManualReading.event(id, book.first,
-                                ReadingPositionSafSync.deviceId(activity.applicationContext), local, length,
+                                DeviceIdentity.id(activity.applicationContext), local, length,
                                 zone, System.currentTimeMillis())
                             db.withTransaction {
                                 val dao = db.readingActivityDao()
@@ -82,7 +81,6 @@ internal object ManualReadingDialog {
                                 else { dao.record(listOf(event)); true }
                             }
                         }
-                        if (saved) SharedLibrary.schedule(activity.applicationContext)
                         Toast.makeText(activity, if (saved) "Registro voluntario guardado." else "Ya existe esa sesión manual.", Toast.LENGTH_LONG).show()
                         dialog.dismiss(); changed()
                     } catch (e: CancellationException) { throw e }

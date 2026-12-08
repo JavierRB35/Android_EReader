@@ -15,13 +15,12 @@ import android.util.Log
 import android.widget.Toast
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,7 +67,7 @@ internal class ReaderActivityCapture(
         // acquire an invented identity. Never hash or reopen a book here.
         if (capture != null || !bookHash.matches(Regex("[0-9a-f]{64}"))) return
         try {
-            val device = ReadingPositionSafSync.deviceId(app)
+            val device = DeviceIdentity.id(app)
             capture = ReadingCaptureSession(bookHash, device, { event ->
                 writeTail = enqueue(app, event, writeTail)
                 changedSincePause = true
@@ -97,16 +96,8 @@ internal class ReaderActivityCapture(
         previousView = null
         handler.removeCallbacks(heartbeat)
         capture?.end(SystemClock.elapsedRealtime(), System.currentTimeMillis(), ZoneId.systemDefault().id)
-        if (changedSincePause) {
-            changedSincePause = false
-            val tail = writeTail
-            // Only schedule after all sampled rows have been committed. Reuse
-            // unique WorkManager/periodic retry; never schedule per heartbeat.
-            writes.launch {
-                tail?.join()
-                SharedLibrary.schedule(app)
-            }
-        }
+        // ADR-010: reading activity stays on this device; nothing is published.
+        changedSincePause = false
     }
 
     fun navigationBoundary() {

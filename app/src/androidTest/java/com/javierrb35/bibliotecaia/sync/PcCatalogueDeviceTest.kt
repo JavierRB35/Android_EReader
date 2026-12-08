@@ -317,7 +317,7 @@ class PcCatalogueDeviceTest {
         File(dir, "Mi libro.epub").writeBytes("otro".toByteArray())
         // A file of this device written by an older version straight into `_Catalogo`.
         val legacy = gzip("""{"version":1,"books":[]}""".toByteArray())
-        val own = com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync.deviceId(context)
+        val own = com.javierrb35.bibliotecaia.sync.DeviceIdentity.id(context)
         folder.mkdirs()
         File(folder, "bia-dispositivo-v1-$own-1-${sha(legacy)}.json.gz").writeBytes(legacy)
 

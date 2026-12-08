@@ -75,7 +75,7 @@ encendida y la app en primer plano durante las mediciones.
 1. Abre «BibliotecaAI QA». Al mostrar la biblioteca se reconstruye el índice de
    búsqueda (152.604 libros). Mientras dura, la lista puede tardar en aparecer.
    Anota si la app se bloquea o aparece «La aplicación no responde».
-2. Ve a Ajustes → **«Actualizar catálogo de Windows»**. Esto lanza la relectura
+2. Ve a Ajustes → **«Actualizar catálogo de la biblioteca»**. Esto lanza la relectura
    única (si han pasado más de 10 minutos desde la última lectura, puede haber
    empezado sola al abrir la app; no pasa nada por pulsar igualmente).
 3. Mientras avanza, Ajustes muestra `Actualizando catálogo: i/N paquetes…`.

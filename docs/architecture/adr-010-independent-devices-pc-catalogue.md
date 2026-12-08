@@ -47,3 +47,8 @@ Decisión del propietario: la carga masiva desde Windows es puntual y única; la
 ## Nota 08/12/2026 — metadatos del índice en Android
 
 Android aprovecha de los paquetes de Windows: año («año de publicación» o «fecha de publicación»), serie y número, y géneros (lista fija tomada de la taxonomía de las etiquetas, como categorías; las etiquetas se conservan). Se derivan en el dispositivo, sin IA y sin cambiar el formato publicado por Windows. Los libros añadidos desde Android publican también año y serie en su catálogo de dispositivo. No se usan «editorial» (es la web de origen) ni «idioma» (casi todo en español).
+
+## Paso 3 — 08/12/2026
+
+Retirado el código de sincronización entre dispositivos y el interruptor `SharedLibrary.SYNC_DISABLED`: estado `bia-state`, catálogo paginado y cabeceras, envíos `bia-pc-import`, historial compartido, carátulas `bia-cover-v1`, contenedores ZIP por dispositivo, canal JSON de posiciones y sus trabajos de WorkManager (que se cancelan al arrancar). `SharedLibrary` queda como conexión a la carpeta sobre `PcCatalogue`; la identidad del dispositivo (`DeviceIdentity`) conserva la preferencia anterior. Las pruebas retiradas y su motivo están en `docs/qa/REGRESSION_REGISTER.md`. Los archivos antiguos de Drive no se tocan.
+
