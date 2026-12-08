@@ -78,7 +78,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        diag: [1, 2, 3, 4, 5]
+        variant: [baseline, lean]
+        rep: [1, 2, 3]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -92,6 +93,14 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
       - uses: gradle/actions/setup-gradle@v4
+      - name: "[diag] Emulate a private-repo runner: 2 vCPU, 7 GB"
+        run: |
+          echo "before: nproc=$(nproc)"; free -m; cat /proc/self/cgroup
+          for slice in system.slice user.slice; do
+            sudo systemctl set-property --runtime "$slice" AllowedCPUs=0-1 MemoryMax=7G || true
+          done
+          echo "after: nproc=$(nproc)"; cat /sys/fs/cgroup/system.slice/cpuset.cpus.effective || true
+          cat /sys/fs/cgroup/system.slice/memory.max || true
       - name: Build QA APKs before starting emulator
         run: sh scripts/android-reader-parity.sh --prepare
       - name: Configure Android 16 emulator acceleration
@@ -112,16 +121,16 @@ jobs:
           target: default
           profile: pixel_5
           cores: 2
-          ram-size: 4096M
+          ram-size: ${{ matrix.variant == 'lean' && '3072M' || '4096M' }}
           heap-size: 256M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: sh scripts/android-reader-parity.sh com.javierrb35.bibliotecaia.reader.epub.EpubReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.mobi.MobiReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.ReadiumNativeNoteBridgeDeviceTest
+          script: BIA_TEST_GRADLE_XMX=${{ matrix.variant == 'lean' && '1g' || '3g' }} sh scripts/android-reader-parity.sh com.javierrb35.bibliotecaia.reader.epub.EpubReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.mobi.MobiReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.ReadiumNativeNoteBridgeDeviceTest
       - name: Archive Android 16 instrumented test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android16-note-modal-device-results-${{ matrix.diag }}
+          name: android16-note-modal-device-results-${{ matrix.variant }}-${{ matrix.rep }}
           path: |
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/

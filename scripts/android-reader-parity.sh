@@ -57,7 +57,8 @@ diag_print() {
   [ -z "$focus_trace" ] || cat "$focus_trace"
   echo "::endgroup::"
 }
-if sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true "-Pandroid.testInstrumentationRunnerArguments.class=$1" --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false; then
+echo "Host: nproc=$(nproc)"; free -m || true
+if sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true "-Pandroid.testInstrumentationRunnerArguments.class=$1" --no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx${BIA_TEST_GRADLE_XMX:-3g} -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false; then
   diag_print
   exit 0
 else
