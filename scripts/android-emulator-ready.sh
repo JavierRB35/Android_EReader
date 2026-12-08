@@ -12,7 +12,7 @@ diagnostics=app/build/outputs/androidTest-results/connected/diagnostics
 mkdir -p "$diagnostics"
 # Hosted runners differ: public repositories get 4 vCPU, private ones 2 vCPU/7 GB.
 # On 2 vCPU the API36 image's own boot-time processes (Launcher3, System UI,
-# Phone) can raise an ANR minutes after boot_completed, and its dialog keeps
+# Phone, system_server's input dispatcher shown as "system") can raise an ANR minutes after boot_completed, and its dialog keeps
 # the focus away from every test window. Recover only those system ANRs, each
 # package at most once, and only before any test runs. Any other ANR (this app
 # included) or a recurrence stays a failure.
@@ -29,7 +29,7 @@ while [ "$attempt" -lt "$max_attempts" ]; do
   anr="$(printf '%s\n' "$focus" | sed -n 's/.*Application Not Responding: \([A-Za-z0-9_.]*\)}.*/\1/p' | head -n 1)"
   if [ -n "$anr" ]; then
     case "$anr" in
-      com.android.launcher3|com.android.systemui|com.android.phone) ;;
+      com.android.launcher3|com.android.systemui|com.android.phone|system) ;;
       *)
         echo "Unexpected ANR: preserving failure without dismissing it."
         printf '%s\n' "$focus"

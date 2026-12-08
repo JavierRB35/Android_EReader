@@ -17,6 +17,25 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AutomaticDictionaryGestureDeviceTest {
+    /**
+     * A key event only reaches the focused window. Right after launch the
+     * previous test's activity or the launcher can still hold input focus for
+     * a moment (seen in CI focus traces), so wait for the reader's own window,
+     * like Espresso's pressBack does, before the gesture and before Back.
+     */
+    private fun awaitWindowFocus(view: View) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (true) {
+            instrumentation.waitForIdleSync()
+            var focused = false
+            instrumentation.runOnMainSync { focused = view.hasWindowFocus() }
+            if (focused) return
+            assertTrue("The reader window never received input focus", SystemClock.uptimeMillis() < deadline)
+            SystemClock.sleep(50)
+        }
+    }
+
     @Test fun longPressShowsPanelAndBackDismissesItWithoutLosingNativeSelectionActions() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -35,7 +54,7 @@ class AutomaticDictionaryGestureDeviceTest {
                 activity.findViewById<FrameLayout>(android.R.id.content).addView(reader,
                     FrameLayout.LayoutParams(-1, (200 * activity.resources.displayMetrics.density).toInt(), Gravity.TOP))
             }
-            instrumentation.waitForIdleSync()
+            awaitWindowFocus(reader)
             PlatformNoteTap.holdOnText(instrumentation, reader, 11)
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
@@ -43,6 +62,7 @@ class AutomaticDictionaryGestureDeviceTest {
                 assertNotNull("The selected word must show its dictionary panel", activity.findViewById<FrameLayout>(android.R.id.content)
                     .findViewWithTag<View>("automatic-dictionary-panel"))
             }
+            awaitWindowFocus(reader)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
@@ -75,9 +95,9 @@ class AutomaticDictionaryGestureDeviceTest {
                     FrameLayout.LayoutParams(-1, (200 * activity.resources.displayMetrics.density).toInt(), Gravity.TOP))
             }
             repeat(2) {
-                instrumentation.waitForIdleSync()
+                awaitWindowFocus(reader)
                 PlatformNoteTap.holdOnText(instrumentation, reader, 11)
-                instrumentation.waitForIdleSync()
+                awaitWindowFocus(reader)
                 scenario.onActivity { activity ->
                     val root = activity.findViewById<FrameLayout>(android.R.id.content)
                     assertNotNull(root.findViewWithTag<View>("automatic-dictionary-panel"))

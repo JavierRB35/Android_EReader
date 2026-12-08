@@ -11,6 +11,7 @@ LAUNCHER = "mCurrentFocus=Window{1 u0 com.android.launcher3/.QuickstepLauncher}"
 ANR = "mCurrentFocus=Window{2 u0 Application Not Responding: com.android.launcher3}"
 SYSTEMUI = "mCurrentFocus=Window{4 u0 Application Not Responding: com.android.systemui}"
 PHONE = "mCurrentFocus=Window{6 u0 Application Not Responding: com.android.phone}"
+SYSTEM = "mCurrentFocus=Window{7 u0 Application Not Responding: system}"
 
 FAKE_ADB = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -70,12 +71,12 @@ class EmulatorReadyTest(unittest.TestCase):
         self.assertNotIn("CLOSE_SYSTEM_DIALOGS", calls)
 
     def test_boot_time_system_ui_and_phone_anrs_close_once_each(self):
-        result, calls = self.execute([SYSTEMUI, LAUNCHER, PHONE, LAUNCHER])
+        result, calls = self.execute([SYSTEMUI, LAUNCHER, PHONE, LAUNCHER, SYSTEM, LAUNCHER])
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(2, calls.count("CLOSE_SYSTEM_DIALOGS"))
+        self.assertEqual(3, calls.count("CLOSE_SYSTEM_DIALOGS"))
         self.assertNotIn("force-stop", calls)
         # Stability restarts after every recovery: the full window follows the last one.
-        self.assertEqual(3 + 20, calls.count("dumpsys"))
+        self.assertEqual(5 + 20, calls.count("dumpsys"))
 
     def test_recurring_system_ui_anr_remains_failure(self):
         result, calls = self.execute([SYSTEMUI, LAUNCHER, SYSTEMUI])
