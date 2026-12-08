@@ -156,7 +156,7 @@ class LibraryIndexDeviceTest {
     }
 
     /** Missing originals: off the main thread, hash set read lazily, same result as CentralCatalogue.missing. */
-    @Test fun missingOriginalsRunOffTheMainThread() = runBlocking {
+    @Test fun missingOriginalsRunOffTheMainThread() = runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
