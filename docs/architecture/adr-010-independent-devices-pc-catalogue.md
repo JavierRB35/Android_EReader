@@ -43,3 +43,8 @@ Decisión del propietario: la carga masiva desde Windows es puntual y única; la
 - Siguen siendo locales posiciones, notas, marcas, colecciones e historial; las etiquetas, categorías y argumento se publican solo como metadatos iniciales del libro añadido.
 - La conexión y «Comprobar acceso» siguen siendo de solo lectura.
 - 08/12/2026: los archivos de dispositivo van en la subcarpeta `_Catalogo/_Dispositivos`, porque `_Catalogo` ya tiene ~199 archivos de Windows (3 punteros, paquetes y carátulas) y Drive solo lista 200 hijos por carpeta en Android. Se siguen leyendo los archivos de dispositivo antiguos de `_Catalogo`; el propio dispositivo los sustituye por uno en la subcarpeta al publicar de nuevo.
+
+## Paso 3 — 08/12/2026
+
+Retirado el código de sincronización entre dispositivos y el interruptor `SharedLibrary.SYNC_DISABLED`: estado `bia-state`, catálogo paginado y cabeceras, envíos `bia-pc-import`, historial compartido, carátulas `bia-cover-v1`, contenedores ZIP por dispositivo, canal JSON de posiciones y sus trabajos de WorkManager (que se cancelan al arrancar). `SharedLibrary` queda como conexión a la carpeta sobre `PcCatalogue`; la identidad del dispositivo (`DeviceIdentity`) conserva la preferencia anterior. Las pruebas retiradas y su motivo están en `docs/qa/REGRESSION_REGISTER.md`. Los archivos antiguos de Drive no se tocan.
+

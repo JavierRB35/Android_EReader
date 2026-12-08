@@ -24,10 +24,10 @@ class SettingsBackupJourneyDeviceTest {
         try {
             onView(withText("Configurar biblioteca")).perform(scrollTo()).check(matches(isDisplayed()))
             onView(withText("Recuperar una copia")).perform(scrollTo(), click())
-            onView(withText("Conecta primero la biblioteca")).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
+            // ADR-010 step 3: without a pending recovery nothing is written to the library.
+            onView(withText("Entendido")).inRoot(isDialog()).perform(click())
             // ADR-010: Calibre imports are done from Windows; Android only reads the catalogue.
-            onView(withText("Actualizar catálogo de Windows")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("Actualizar catálogo de la biblioteca")).perform(scrollTo()).check(matches(isDisplayed()))
             androidx.test.espresso.Espresso.onView(withText("Importar biblioteca de Calibre"))
                 .check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
             onView(withText("Configurar biblioteca")).perform(scrollTo(), click())

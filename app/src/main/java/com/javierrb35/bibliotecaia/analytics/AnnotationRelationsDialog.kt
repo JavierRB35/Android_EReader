@@ -7,8 +7,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.room.withTransaction
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.*
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.*
 
 /** Shared entry point, also callable by KnowledgeActivity after its branch is integrated. */
@@ -95,10 +94,10 @@ object AnnotationRelationsDialog {
                             db.readingDao().annotation(it)?.let { n->n.deletedAt==null } == true
                         })
                         db.readingAnalyticsEditDao().change(link.id,"ANNOTATION_RELATION",link.encode(),
-                            ReadingPositionSafSync.deviceId(activity.applicationContext),old)
+                            DeviceIdentity.id(activity.applicationContext),old)
                     }
                 }
-                SharedLibrary.schedule(activity.applicationContext);done()
+                done()
             } catch(e:CancellationException){throw e}
             catch(_:Exception){Toast.makeText(activity,"La relación o anotación cambió; vuelve a abrirla.",Toast.LENGTH_LONG).show()}
         }

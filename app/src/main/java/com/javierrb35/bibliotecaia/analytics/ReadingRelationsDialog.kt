@@ -6,8 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.*
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
-import com.javierrb35.bibliotecaia.sync.SharedLibrary
+import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.*
 
 internal object ReadingRelationsDialog {
@@ -88,9 +87,8 @@ internal object ReadingRelationsDialog {
             try {
                 withContext(Dispatchers.IO) {
                     db.readingAnalyticsEditDao().change(relation.id, "BOOK_RELATION", relation.encode(),
-                        ReadingPositionSafSync.deviceId(activity.applicationContext), old)
+                        DeviceIdentity.id(activity.applicationContext), old)
                 }
-                SharedLibrary.schedule(activity.applicationContext)
                 changed()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { Toast.makeText(activity, "La relación ha cambiado; vuelve a abrirla.", Toast.LENGTH_LONG).show() }

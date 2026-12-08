@@ -2,12 +2,11 @@ package com.javierrb35.bibliotecaia.data
 
 import android.content.Context
 import androidx.room.withTransaction
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
 import java.util.UUID
 
 class ReadingRepository(
     private val db: AppDatabase,
-    private val appContext: Context? = null
+    @Suppress("unused") private val appContext: Context? = null
 ) {
     constructor(context: Context) : this(AppDatabase.get(context.applicationContext),
         context.applicationContext)
@@ -17,26 +16,19 @@ class ReadingRepository(
     fun observeAnnotations(bookId: String) = dao.observeAnnotations(bookId)
 
     suspend fun markOpened(bookId: String) {
-        val transitioned = db.withTransaction {
-            val old = db.bookDao().findById(bookId)
-            dao.markOpened(bookId, System.currentTimeMillis())
-            old?.readingStatus?.startsReadingOnOpen == true
-        }
-        if (transitioned) requestSync()
+        dao.markOpened(bookId, System.currentTimeMillis())
     }
 
     suspend fun setReadingStatus(bookId: String, status: ReadingStatus) {
-        if (dao.setReadingStatus(bookId, status.name, System.currentTimeMillis()) > 0) requestSync()
+        dao.setReadingStatus(bookId, status.name, System.currentTimeMillis())
     }
 
     suspend fun savePosition(bookId: String, locator: String, progress: Float) {
         require(locator.length <= 65536 && locator.isNotBlank())
         require(progress.isFinite())
         val bounded = progress.coerceIn(0f, 1f)
-        var changed = false
-        var statusTransitioned = false
         db.withTransaction {
-            val book = requireNotNull(db.bookDao().findById(bookId))
+            requireNotNull(db.bookDao().findById(bookId))
             val previous = dao.position(bookId)
             if (previous?.locator == locator && previous.progress == bounded) return@withTransaction
             // A real movement after restoring a peer position must be newer.
@@ -44,25 +36,6 @@ class ReadingRepository(
             val now = maxOf(System.currentTimeMillis(), (previous?.updatedAt ?: 0L) + 1L)
             dao.savePosition(ReadingPositionEntity(bookId, locator, bounded, now))
             dao.updateBookProgress(bookId, bounded, now)
-            statusTransitioned = book.readingStatus.startsReadingOnOpen
-            changed = true
-        }
-        if (statusTransitioned) requestSync()
-        if (changed) appContext?.let {
-            ReadingPositionSafSync.requestPublish(it)
-            // Keep the old transport until all JSON files have been linked.
-            if (com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(it) &&
-                !com.javierrb35.bibliotecaia.sync.SharedLibrary.namedFolderMode(it) &&
-                !ReadingPositionSafSync.fastReady(it))
-                com.javierrb35.bibliotecaia.sync.SharedLibrary.schedule(it)
-        }
-    }
-
-    private fun requestSync() {
-        appContext?.let {
-            if (com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(it))
-                com.javierrb35.bibliotecaia.sync.SharedLibrary.schedule(it)
-            else ReadingPositionSafSync.requestPublish(it)
         }
     }
 
@@ -75,7 +48,6 @@ class ReadingRepository(
             val now = System.currentTimeMillis()
             dao.insertAnnotation(AnnotationEntity(id, bookId, locator, quote, body.trim(), kind, color, now, now))
         }
-        requestSync()
         return id
     }
 
@@ -90,7 +62,6 @@ class ReadingRepository(
             dao.insertVersion(AnnotationVersionEntity(UUID.randomUUID().toString(), id, old.body, old.color, now))
             dao.updateAnnotation(old.copy(body = body.trim(), color = color, updatedAt = now))
         }
-        requestSync()
     }
 
     /**
@@ -116,7 +87,6 @@ class ReadingRepository(
                 }
             }
         }
-        requestSync()
     }
 
     private fun validate(locator: String?, quote: String, body: String, kind: String) {

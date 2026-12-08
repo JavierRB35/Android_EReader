@@ -1,0 +1,3 @@
+- Ajustes más simples: la biblioteca es solo la carpeta de Drive con el catálogo; desaparecen las opciones de la antigua sincronización entre dispositivos (archivos por dispositivo, dispositivos vinculados y conexiones anteriores).
+- «Quitar del dispositivo» comprueba que el libro está en la carpeta de la biblioteca antes de borrar la copia local; si lo añadiste aquí y aún no se había subido, lo sube primero.
+- La copia de seguridad ya no intenta descargar libros que solo están en la biblioteca de Drive.

@@ -7,7 +7,6 @@ import android.util.AtomicFile
 import android.util.LruCache
 import com.javierrb35.bibliotecaia.data.BookEntity
 import com.javierrb35.bibliotecaia.data.BookFormat
-import com.javierrb35.bibliotecaia.sync.SharedCoverArt
 import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -16,6 +15,10 @@ import kotlinx.coroutines.withContext
 
 /** Remote-only does not mean a book has no cover. Never download a book from a view. */
 object BookCoverLoader {
+    private const val MAX_COVER_BYTES = 512 * 1024
+    private fun isJpeg(bytes: ByteArray) = bytes.size in 4..MAX_COVER_BYTES &&
+        bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&
+        bytes[bytes.lastIndex - 1] == 0xff.toByte() && bytes.last() == 0xd9.toByte()
     private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -32,7 +35,7 @@ object BookCoverLoader {
         val target = File(dir, "$hash.jpg")
         val saved = synchronized(diskLock) {
             runCatching {
-                if (target.isFile && target.length() in 1L..SharedCoverArt.MAX_BYTES.toLong())
+                if (target.isFile && target.length() in 1L..MAX_COVER_BYTES.toLong())
                     decode(target.readBytes())?.also { target.setLastModified(System.currentTimeMillis()) }
                 else null
             }.getOrNull()
@@ -92,7 +95,7 @@ object BookCoverLoader {
     internal fun jpeg(bitmap: Bitmap): ByteArray? {
         val out = java.io.ByteArrayOutputStream()
         if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)) return null
-        return out.toByteArray().takeIf(SharedCoverArt::isJpeg)
+        return out.toByteArray().takeIf(::isJpeg)
     }
 
     /**
@@ -100,7 +103,7 @@ object BookCoverLoader {
      * bounded JPEG thumbnail format without touching any original file.
      */
     internal fun jpegFromBytes(bytes: ByteArray): ByteArray? {
-        if (SharedCoverArt.isJpeg(bytes)) return bytes
+        if (isJpeg(bytes)) return bytes
         return decode(bytes)?.let(::jpeg)
     }
 
