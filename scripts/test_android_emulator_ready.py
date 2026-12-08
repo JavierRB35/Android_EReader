@@ -9,6 +9,9 @@ import unittest
 SCRIPT = Path(__file__).with_name("android-emulator-ready.sh").resolve()
 LAUNCHER = "mCurrentFocus=Window{1 u0 com.android.launcher3/.QuickstepLauncher}"
 ANR = "mCurrentFocus=Window{2 u0 Application Not Responding: com.android.launcher3}"
+SYSTEMUI = "mCurrentFocus=Window{4 u0 Application Not Responding: com.android.systemui}"
+PHONE = "mCurrentFocus=Window{6 u0 Application Not Responding: com.android.phone}"
+SYSTEM = "mCurrentFocus=Window{7 u0 Application Not Responding: system}"
 
 FAKE_ADB = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -43,7 +46,7 @@ class EmulatorReadyTest(unittest.TestCase):
                        FAKE_SERIAL=serial, FAKE_FOCUS=json.dumps(frames))
             env["PATH"] = folder + os.pathsep + env["PATH"]
             result = subprocess.run(["sh", str(SCRIPT)], cwd=root, env=env,
-                                    capture_output=True, text=True, timeout=20)
+                                    capture_output=True, text=True, timeout=60)
             calls = (root / "calls").read_text()
             return result, calls
 
@@ -51,18 +54,39 @@ class EmulatorReadyTest(unittest.TestCase):
         result, calls = self.execute([LAUNCHER])
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertNotIn("force-stop", calls)
-        self.assertEqual(7, calls.count("dumpsys"))
+        self.assertNotIn("CLOSE_SYSTEM_DIALOGS", calls)
+        self.assertEqual(20, calls.count("dumpsys"))
 
     def test_pre_test_launcher_anr_recovers_once_then_requires_stability(self):
         result, calls = self.execute([ANR, LAUNCHER])
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(1, calls.count("force-stop com.android.launcher3"))
         self.assertIn("am start -W", calls)
-        self.assertEqual(8, calls.count("dumpsys"))
+        self.assertEqual(21, calls.count("dumpsys"))
 
     def test_app_anr_is_never_dismissed(self):
         result, calls = self.execute(["mCurrentFocus=Window{3 u0 Application Not Responding: com.javierrb35.bibliotecaia}"])
         self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("force-stop", calls)
+        self.assertNotIn("CLOSE_SYSTEM_DIALOGS", calls)
+
+    def test_boot_time_system_ui_and_phone_anrs_close_once_each(self):
+        result, calls = self.execute([SYSTEMUI, LAUNCHER, PHONE, LAUNCHER, SYSTEM, LAUNCHER])
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(3, calls.count("CLOSE_SYSTEM_DIALOGS"))
+        self.assertNotIn("force-stop", calls)
+        # Stability restarts after every recovery: the full window follows the last one.
+        self.assertEqual(5 + 20, calls.count("dumpsys"))
+
+    def test_recurring_system_ui_anr_remains_failure(self):
+        result, calls = self.execute([SYSTEMUI, LAUNCHER, SYSTEMUI])
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual(1, calls.count("CLOSE_SYSTEM_DIALOGS"))
+
+    def test_other_system_package_anr_is_not_dismissed(self):
+        result, calls = self.execute(["mCurrentFocus=Window{5 u0 Application Not Responding: com.android.settings}"])
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("CLOSE_SYSTEM_DIALOGS", calls)
         self.assertNotIn("force-stop", calls)
 
     def test_recurring_launcher_failure_remains_failure(self):
@@ -78,5 +102,5 @@ class EmulatorReadyTest(unittest.TestCase):
     def test_missing_focus_times_out_without_running_or_suppressing_tests(self):
         result, calls = self.execute(["mCurrentFocus=null"])
         self.assertNotEqual(0, result.returncode)
-        self.assertEqual(30, calls.count("dumpsys"))
+        self.assertEqual(120, calls.count("dumpsys"))
         self.assertNotIn("force-stop", calls)
