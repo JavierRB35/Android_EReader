@@ -1,0 +1,1 @@
+- Lector: el botón Atrás vuelve a cerrar el panel del diccionario cuando aparece al seleccionar una palabra.

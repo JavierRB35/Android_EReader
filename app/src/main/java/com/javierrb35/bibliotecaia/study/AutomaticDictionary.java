@@ -122,6 +122,64 @@ public final class AutomaticDictionary {
     }
     private int dp(int n) { return Math.round(activity.getResources().getDisplayMetrics().density*n); }
 
+    /**
+     * Hardware Back can be consumed by the floating text toolbar or another
+     * focused child before the TextView key listener. Dispatch at the owning
+     * Activity window first, but only for a currently visible native dictionary.
+     * Keep a single wrapper per window and detach registrations with their views.
+     */
+    private static final class NativeBackWindow extends androidx.appcompat.view.WindowCallbackWrapper {
+        final android.view.Window window;
+        final android.view.Window.Callback previous;
+        final java.util.ArrayList<NativeSelection> observers=new java.util.ArrayList<>();
+        NativeSelection tracking;
+        NativeBackWindow(android.view.Window window,android.view.Window.Callback previous) {
+            super(previous);
+            this.window=window; this.previous=previous;
+        }
+        static NativeBackWindow attach(NativeSelection observer) {
+            android.view.Window window=observer.activity.getWindow();
+            android.view.Window.Callback callback=window.getCallback();
+            NativeBackWindow dispatcher;
+            if(callback instanceof NativeBackWindow) dispatcher=(NativeBackWindow)callback;
+            else {
+                dispatcher=new NativeBackWindow(window,callback);
+                window.setCallback(dispatcher);
+            }
+            dispatcher.observers.add(observer);
+            return dispatcher;
+        }
+        void detach(NativeSelection observer) {
+            observers.remove(observer);
+            if(tracking==observer) tracking=null;
+            if(observers.isEmpty() && window.getCallback()==this) window.setCallback(previous);
+        }
+        @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+            if(event.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK) {
+                if(event.getAction()==android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) {
+                    tracking=null;
+                    for(int i=observers.size()-1;i>=0;i--) {
+                        NativeSelection candidate=observers.get(i);
+                        if(candidate.observing && candidate.dictionary!=null &&
+                            candidate.text.isShown() && candidate.text.hasWindowFocus()) {
+                            tracking=candidate;
+                            break;
+                        }
+                    }
+                    if(tracking!=null) return true;
+                } else if(event.getAction()==android.view.KeyEvent.ACTION_DOWN && tracking!=null) {
+                    return true;
+                } else if(event.getAction()==android.view.KeyEvent.ACTION_UP && tracking!=null) {
+                    NativeSelection selected=tracking;
+                    tracking=null;
+                    if(!event.isCanceled()) selected.dismissSelection();
+                    return true;
+                }
+            }
+            return super.dispatchKeyEvent(event);
+        }
+    }
+
     /** Observe actual native selection, not only the delayed Android text-classifier toolbar. */
     static final class NativeSelection implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener, View.OnKeyListener {
         final Activity activity;
@@ -130,6 +188,7 @@ public final class AutomaticDictionary {
         boolean observing, modeActive, suppressed, backKeyTracking;
         android.view.ActionMode actionMode;
         androidx.activity.OnBackPressedCallback back;
+        NativeBackWindow windowBack;
         int suppressedStart=-1, suppressedEnd=-1;
         NativeSelection(Activity activity,TextView text) { this.activity=activity; this.text=text; }
         void observe() {
@@ -205,6 +264,7 @@ public final class AutomaticDictionary {
             if(observing) return;
             observing=true;
             text.setOnKeyListener(this);
+            windowBack=NativeBackWindow.attach(this);
             if(activity instanceof androidx.activity.ComponentActivity) {
                 back=new androidx.activity.OnBackPressedCallback(false) {
                     @Override public void handleOnBackPressed() {
@@ -220,6 +280,7 @@ public final class AutomaticDictionary {
             observing=false;
             backKeyTracking=false;
             text.setOnKeyListener(null);
+            if(windowBack!=null) { windowBack.detach(this); windowBack=null; }
             if(back!=null) { back.remove(); back=null; }
             if(text.getViewTreeObserver().isAlive()) text.getViewTreeObserver().removeOnPreDrawListener(this);
         }
