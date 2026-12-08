@@ -28,6 +28,28 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   sh scripts/android-emulator-ready.sh || exit "$?"
 fi
 
+# CI-only focus trace: record every change of the focused window while the
+# unchanged suite runs, so a window that steals focus is named in the job log.
+focus_trace=""
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  mkdir -p app/build/outputs/androidTest-results/connected/diagnostics
+  focus_trace=app/build/outputs/androidTest-results/connected/diagnostics/focus-trace.txt
+  : > "$focus_trace"
+  (
+    last=""
+    while :; do
+      now="$(adb shell dumpsys window displays 2>/dev/null | grep -E 'mCurrentFocus=' | head -1 | tr -d '\r')"
+      if [ "$now" != "$last" ]; then
+        printf '%s %s\n' "$(date -u +%H:%M:%S)" "$now" >> "$focus_trace"
+        last="$now"
+      fi
+      sleep 1
+    done
+  ) &
+  focus_pid=$!
+  trap 'kill "$focus_pid" 2>/dev/null || true' EXIT
+fi
+
 # Isolated QA app: no live updater or system notification during UI assertions.
 # Preserve the full instrumentation class list and original test exit status.
 if sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true "-Pandroid.testInstrumentationRunnerArguments.class=$1" --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false; then
@@ -39,5 +61,14 @@ else
   adb shell dumpsys activity activities > app/build/outputs/androidTest-results/connected/diagnostics/activities.txt || true
   adb shell dumpsys power > app/build/outputs/androidTest-results/connected/diagnostics/power.txt || true
   adb logcat -d -t 2000 > app/build/outputs/androidTest-results/connected/diagnostics/logcat.txt || true
+  # Artifacts are not always reachable: repeat the decisive evidence in the log.
+  echo "::group::Diagnostics: focused window over time"
+  [ -z "$focus_trace" ] || cat "$focus_trace"
+  echo "::endgroup::"
+  echo "::group::Diagnostics: windows and ANR evidence"
+  grep -E 'mCurrentFocus=|mFocusedApp=|mFocusedWindow=' app/build/outputs/androidTest-results/connected/diagnostics/windows.txt || true
+  adb logcat -d -b events -t 4000 | grep -E 'am_anr|am_crash|wm_on_top_resumed|input_focus' | tail -80 || true
+  adb logcat -d -t 20000 | grep -E 'ANR in|Application Not Responding|FATAL EXCEPTION|Input dispatching timed out|InputDispatcher.*focus|Waiting because no window has focus' | tail -60 || true
+  echo "::endgroup::"
   exit "$result"
 fi
