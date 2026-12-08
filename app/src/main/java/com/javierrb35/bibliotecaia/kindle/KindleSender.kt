@@ -45,15 +45,28 @@ object KindleSender {
         outbox(context).listFiles()?.forEach { if (it.lastModified() < limit) it.delete() }
     }
 
-    fun hasMailApp(context: Context): Boolean =
-        context.packageManager.queryIntentActivities(
-            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0).isNotEmpty()
+    fun hasMailApp(context: Context): Boolean = mailPackages(context).isNotEmpty()
 
-    /** Abre la app de correo con el adjunto. Devuelve false si no hay ninguna. */
+    /** Paquetes de las aplicaciones de correo instaladas (las que abren mailto:). */
+    internal fun mailPackages(context: Context): List<String> =
+        context.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0)
+            .map { it.activityInfo.packageName }
+            .distinct()
+
+    /**
+     * Abre la app de correo con el adjunto. Devuelve false si no hay ninguna.
+     *
+     * No se usa `Intent.selector` con `mailto:` dentro de un selector del
+     * sistema: en Android 14 de Samsung el selector lo ignora y muestra
+     * «Ninguna aplicación puede realizar esta acción». En su lugar se busca
+     * cada app de correo y se le dirige un ACTION_SEND explícito.
+     */
     fun openMail(activity: AppCompatActivity, attachment: File, kindle: String, subject: String): Boolean {
         val uri = FileProvider.getUriForFile(activity, authority(activity), attachment)
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/epub+zip"
+        val pm = activity.packageManager
+        fun send(type: String) = Intent(Intent.ACTION_SEND).apply {
+            this.type = type
             putExtra(Intent.EXTRA_EMAIL, arrayOf(kindle))
             putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, "Enviado desde Biblioteca IA.")
@@ -61,15 +74,21 @@ object KindleSender {
             clipData = ClipData.newRawUri(attachment.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        if (hasMailApp(activity)) {
-            // El selector mailto: limita la lista a aplicaciones de correo.
-            send.selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
-        } else {
-            return false
+        val targets = mailPackages(activity).mapNotNull { pkg ->
+            KindleRules.ATTACHMENT_TYPES.asSequence()
+                .map { send(it).setPackage(pkg) }
+                .firstOrNull { pm.queryIntentActivities(it, 0).isNotEmpty() }
+                ?.also { activity.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
+        if (targets.isEmpty()) return false
         return try {
-            activity.startActivity(Intent.createChooser(send, "Enviar a Kindle con…")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            if (targets.size == 1) {
+                activity.startActivity(targets.single())
+            } else {
+                activity.startActivity(Intent.createChooser(targets.first(), "Enviar a Kindle con…")
+                    .putExtra(Intent.EXTRA_INITIAL_INTENTS, targets.drop(1).toTypedArray())
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            }
             true
         } catch (e: ActivityNotFoundException) {
             false

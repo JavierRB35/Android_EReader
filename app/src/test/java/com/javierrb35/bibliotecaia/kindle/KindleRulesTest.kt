@@ -55,4 +55,9 @@ class KindleRulesTest {
         assertTrue(KindleRules.preferencesUrl("amazon.com.mx").startsWith("https://www.amazon.com.mx/"))
         assertTrue(KindleRules.approvedSenderHelpUrl("amazon.es").contains("GX9XLEVV8G4DB28H"))
     }
+
+    @Test
+    fun attachmentIsOfferedAsEpubFirstThenAsAnyFile() {
+        assertEquals(listOf("application/epub+zip", "application/octet-stream", "*/*"), KindleRules.ATTACHMENT_TYPES)
+    }
 }
