@@ -1131,14 +1131,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshMissingOriginals() {
-        val missing = LibraryIndex.missing(db, BackupRoutine.browseHashes(applicationContext), limit = 1)
+        val missing = LibraryIndex.missing(db, { BackupRoutine.browseHashes(applicationContext) }, limit = 1)
         findViewById<View>(R.id.btnMissingOriginals).visibility =
             if (missing.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun showMissingOriginals() {
         lifecycleScope.launch {
-            val missing = LibraryIndex.missing(db, BackupRoutine.browseHashes(applicationContext))
+            val missing = LibraryIndex.missing(db, { BackupRoutine.browseHashes(applicationContext) })
             if (missing.isEmpty()) { refreshMissingOriginals(); return@launch }
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle(R.string.central_missing_title)
