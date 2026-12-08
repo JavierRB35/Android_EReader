@@ -82,6 +82,26 @@ class BookDetailOrganizationDeviceTest {
         }
     }
 
+    /** Which rows take the height when the compact screen overflows (CI has no screenshots here). */
+    private fun layoutReport(activity: BookDetailActivity, viewport: ScrollView): String {
+        val content = viewport.getChildAt(0)
+        val rows = (content as? android.view.ViewGroup)?.let { group ->
+            (0 until group.childCount).map { group.getChildAt(it) }
+                .filter { it.visibility == View.VISIBLE }
+                .joinToString(", ") { child ->
+                    val name = if (child.id != View.NO_ID)
+                        runCatching { activity.resources.getResourceEntryName(child.id) }.getOrDefault("?")
+                    else child.javaClass.simpleName
+                    "$name=${child.height}"
+                }
+        }.orEmpty()
+        val metrics = activity.resources.displayMetrics
+        return "viewport=${viewport.height} content=${content?.height} " +
+            "screen=${metrics.widthPixels}x${metrics.heightPixels}@${metrics.densityDpi} " +
+            "fontScale=${activity.resources.configuration.fontScale} " +
+            "focus=${activity.hasWindowFocus()} rows=[$rows]"
+    }
+
     @Test fun compactBookScreenFitsViewportAndOrganizesWithoutLeavingDetails() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -98,12 +118,21 @@ class BookDetailOrganizationDeviceTest {
             }
         ) as BookDetailActivity
         try {
+            // The screen binds the book asynchronously; measure the bound state, not
+            // the empty template (that race made this check pass or fail by timing).
+            val loadedBy = android.os.SystemClock.uptimeMillis() + 10_000
+            while (activity.findViewById<View>(R.id.btnLink).visibility != View.VISIBLE &&
+                android.os.SystemClock.uptimeMillis() < loadedBy) {
+                instrumentation.waitForIdleSync()
+                Thread.sleep(50)
+            }
             instrumentation.waitForIdleSync()
             val viewport = activity.findViewById<ScrollView>(R.id.bookDetailScroll)
             val primary = activity.findViewById<View>(R.id.btnReadBook)
             val edit = activity.findViewById<View>(R.id.btnEditMetadata)
 
-            assertFalse("The normal phone layout should not need vertical scrolling",
+            assertFalse("The normal phone layout should not need vertical scrolling. " +
+                layoutReport(activity, viewport),
                 viewport.canScrollVertically(1))
             assertTrue("Primary reader action must remain visible", primary.isShown)
             assertTrue("Metadata action must remain visible", edit.isShown)
