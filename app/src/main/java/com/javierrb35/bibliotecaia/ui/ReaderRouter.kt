@@ -16,7 +16,6 @@ import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookFormat
 import com.javierrb35.bibliotecaia.reader.epub.EpubReaderActivity
 import com.javierrb35.bibliotecaia.reader.mobi.MobiReaderActivity
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
 import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,9 +33,8 @@ object ReaderRouter {
     private var refreshJob: Job? = null
 
     fun open(activity: AppCompatActivity, bookId: String, locator: String? = null) {
-        openLocal(activity, bookId, locator) { app ->
-            ReadingPositionSafSync.refreshForRead(app, AppDatabase.get(app))
-        }
+        // ADR-010: positions are local; nothing is refreshed from other devices.
+        openLocal(activity, bookId, locator) { }
     }
 
     // The refresh runs in an independent job; the reader reads Room,

@@ -24,7 +24,6 @@ import com.javierrb35.bibliotecaia.R
 import com.javierrb35.bibliotecaia.BuildConfig
 import com.javierrb35.bibliotecaia.backup.BackupRoutine
 import com.javierrb35.bibliotecaia.backup.CentralCatalogue
-import com.javierrb35.bibliotecaia.sync.ReadingPositionSafSync
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.importer.BookImporter
 import com.javierrb35.bibliotecaia.importer.BatchImport
@@ -424,8 +423,7 @@ class MainActivity : AppCompatActivity() {
     private fun openImportPicker() {
         if (importing || pickerOpen || batchRunning) return
         // ADR-010: with a library connected, every book added joins it automatically.
-        pendingImportCentral = centralFlow.value.first ||
-            (SharedLibrary.SYNC_DISABLED && SharedLibrary.configured(applicationContext))
+        pendingImportCentral = centralFlow.value.first || SharedLibrary.configured(applicationContext)
         if (pendingImportCentral && !checkSharedImportAccess()) return
         pickerOpen = true
         try { importLauncher.launch(IMPORT_MIME_TYPES) }
@@ -437,9 +435,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Queue PC adoption before waiting for any remote catalogue or position refresh.
-        SharedLibrary.schedulePcImports(applicationContext)
-        // ADR-010: read the catalogue published by Windows (throttled; first time at once).
+        // ADR-010: read the library catalogue (throttled; first time at once).
         com.javierrb35.bibliotecaia.sync.PcCatalogue.refreshAsync(applicationContext,
             force = com.javierrb35.bibliotecaia.sync.PcCatalogue.pointer(applicationContext) == null)
         findViewById<View>(R.id.btnStorageSetup).visibility =
@@ -450,28 +446,10 @@ class MainActivity : AppCompatActivity() {
                 !SharedLibrary.namedFolderMode(applicationContext)) refreshCentralCatalogue()
             refreshMissingOriginals()
         }
-        lifecycleScope.launch {
-            // Pull peer positions before any automatic ZIP backup attempt.
-            // Do not treat a failed peer read as evidence that the remote is current.
-            val shared = com.javierrb35.bibliotecaia.sync.SharedLibrary.configured(applicationContext)
-            val remoteChecked = if (shared) {
-                try {
-                    ReadingPositionSafSync.ensureAutomaticFolder(applicationContext, db)
-                    ReadingPositionSafSync.refreshForRead(applicationContext, db)
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) {
-                    com.javierrb35.bibliotecaia.sync.SharedLibrary.recordFailure(applicationContext, e)
-                }
-                com.javierrb35.bibliotecaia.sync.SharedLibrary.schedule(applicationContext)
-                false
-            } else ReadingPositionSafSync.refresh(applicationContext, db)
-            // A shared ZIP remains a single-writer backup, NOT a sync channel.
-            // With peer devices configured, do not silently overwrite it with
-            // a possibly stale full library; keep manual backup in Settings.
-            if (remoteChecked && ReadingPositionSafSync.status(applicationContext).peerCount == 0) {
-                BackupRoutine.refreshOnLibraryOpen(applicationContext, BuildConfig.VERSION_NAME)
-            }
-        }
+        // ADR-010: devices are independent. The automatic backup refresh runs
+        // only without a library folder (as before step 3); a manual backup is in Settings.
+        if (!SharedLibrary.configured(applicationContext))
+            BackupRoutine.refreshOnLibraryOpen(applicationContext, BuildConfig.VERSION_NAME)
         // Retomar lectura is local UI; it must not await a remote pull.
         lifecycleScope.launch {
             val latest = db.backupDao().booksAll().filter {
@@ -1257,17 +1235,12 @@ class MainActivity : AppCompatActivity() {
                             "No se han confirmado todos los originales en la biblioteca."
                         }
                     },
-                    removeStaging = { books ->
-                        label.text = "Comprobando los nuevos originales guardados…"
-                        SharedLibrary.evictVerifiedImports(app, db, requireNotNull(destination), books)
-                    }
+                    // ADR-010: the device keeps its copy of a book it has just added to read it.
+                    removeStaging = { }
                 )
                 if (result.imported.isNotEmpty()) {
-                    if (SharedLibrary.configured(app)) SharedLibrary.schedule(app, immediate = true)
-                    else if (ReadingPositionSafSync.refresh(app, db) &&
-                        ReadingPositionSafSync.status(app).peerCount == 0) {
+                    if (!SharedLibrary.configured(app))
                         BackupRoutine.refreshOnLibraryOpen(app, BuildConfig.VERSION_NAME)
-                    }
                     // Catalogar automáticamente los libros nuevos si el usuario lo pidió (#142).
                     if (com.javierrb35.bibliotecaia.catalog.AutoCatalogSettings.newBooksEnabled(app)) {
                         try {
