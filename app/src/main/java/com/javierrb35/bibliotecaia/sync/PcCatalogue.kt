@@ -171,19 +171,33 @@ internal object PcCatalogue {
 
     // ---------------------------------------------------------- local index
 
-    /** v2 (subfolders): a fresh index; the books already in Room are kept. */
-    private class Index(context: Context) : SQLiteOpenHelper(context.applicationContext, "pc_catalogue_v2.db", null, 1) {
+    /**
+     * v2 (subfolders): a fresh index; the books already in Room are kept.
+     * Schema 2 adds `own`/`covers` to indexes created before v0.1.309 and
+     * re-reads the Windows packs once to fill in the publication year.
+     */
+    private class Index(private val app: Context) : SQLiteOpenHelper(app.applicationContext, "pc_catalogue_v2.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE entries(hash TEXT PRIMARY KEY, dir TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, shard INTEGER, pack TEXT NOT NULL)")
             db.execSQL("CREATE TABLE shards(n INTEGER PRIMARY KEY, name TEXT NOT NULL, sha TEXT NOT NULL, bytes INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE docs(parent TEXT NOT NULL, name TEXT NOT NULL, docId TEXT NOT NULL, size INTEGER NOT NULL, folder INTEGER NOT NULL, PRIMARY KEY(parent, name))")
             db.execSQL("CREATE TABLE applied(pack TEXT PRIMARY KEY)")
-            // Books this device added to the library and its catalogue file (one per device).
-            db.execSQL("CREATE TABLE own(hash TEXT PRIMARY KEY, entry TEXT NOT NULL, seq INTEGER NOT NULL)")
-            // Thumbnails published by other devices inside their catalogue file.
-            db.execSQL("CREATE TABLE covers(hash TEXT PRIMARY KEY, jpeg BLOB NOT NULL)")
+            createAdded(db)
         }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            createAdded(db)
+            if (oldVersion < 2) {
+                // Books already in Room lack the year: apply the Windows packs again (Room rows are only completed).
+                db.execSQL("DELETE FROM applied WHERE pack NOT LIKE 'd:%' AND pack <> 'own'")
+                app.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("pointer").commit()
+            }
+        }
+        private fun createAdded(db: SQLiteDatabase) {
+            // Books this device added to the library and its catalogue file (one per device).
+            db.execSQL("CREATE TABLE IF NOT EXISTS own(hash TEXT PRIMARY KEY, entry TEXT NOT NULL, seq INTEGER NOT NULL)")
+            // Thumbnails published by other devices inside their catalogue file.
+            db.execSQL("CREATE TABLE IF NOT EXISTS covers(hash TEXT PRIMARY KEY, jpeg BLOB NOT NULL)")
+        }
     }
 
     @Volatile private var index: Index? = null
@@ -202,6 +216,9 @@ internal object PcCatalogue {
     fun status(context: Context): String = prefs(context).getString("status", "") .orEmpty()
     fun active(context: Context): Boolean =
         SharedLibrary.SYNC_DISABLED && (testSource != null || SharedLibrary.configured(context))
+
+    /** Test only: close the local index so the next use opens (and upgrades) it again. */
+    internal fun closeIndexForTest() = synchronized(this) { index?.close(); index = null; cachedHashes = null }
 
     /** Test/reset only: forget the local catalogue index (Room is untouched). */
     internal fun resetForTest(context: Context) {
@@ -475,7 +492,18 @@ internal object PcCatalogue {
     private data class PackBook(val hash: String, val size: Long, val dir: String, val file: String, val format: String,
                                 val title: String, val authors: String, val synopsis: String,
                                 val tags: List<String>, val categories: List<String>, val shard: Int?,
-                                val cover: ByteArray? = null)
+                                val cover: ByteArray? = null, val year: Int? = null)
+
+    private val yearPattern = Regex("(?<![0-9])([0-9]{4})(?![0-9])")
+
+    /** Year from the extended metadata (`x`): «año de publicación», else «fecha de publicación». */
+    internal fun yearOf(extended: List<Pair<String, String>>): Int? {
+        fun find(prefix: String) = extended.firstNotNullOfOrNull { (key, value) ->
+            if (!key.trim().lowercase(Locale.ROOT).startsWith(prefix)) null
+            else yearPattern.find(value)?.groupValues?.get(1)?.toInt()?.takeIf { it in 1..2100 }
+        }
+        return find("año de publicaci") ?: find("fecha de publicaci")
+    }
 
     private fun readPack(file: File, consume: (PackBook) -> Unit) {
         JsonReader(InputStreamReader(GZIPInputStream(file.inputStream().buffered()), Charsets.UTF_8)).use { r ->
@@ -498,6 +526,7 @@ internal object PcCatalogue {
     private fun readBook(r: JsonReader): PackBook {
         var h = ""; var s = -1L; var p = ""; var n = ""; var f = ""; var t = ""; var a = ""; var d = ""
         val g = ArrayList<String>(); val c = ArrayList<String>(); var cv: Int? = null; var cover: ByteArray? = null
+        val x = ArrayList<Pair<String, String>>()
         fun strings(into: MutableList<String>) { r.beginArray(); while (r.hasNext()) into += r.nextString().take(512); r.endArray() }
         r.beginObject()
         while (r.hasNext()) {
@@ -515,11 +544,23 @@ internal object PcCatalogue {
                 "cv" -> cv = r.nextInt()
                 "cv64" -> cover = runCatching { android.util.Base64.decode(r.nextString(), android.util.Base64.DEFAULT) }
                     .getOrNull()?.takeIf { it.size in 1..MAX_COVER }
+                "x" -> {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        r.beginArray()
+                        val key = if (r.hasNext() && r.peek() == android.util.JsonToken.STRING) r.nextString().take(64) else ""
+                        val value = if (r.hasNext() && r.peek() == android.util.JsonToken.STRING) r.nextString().take(64) else ""
+                        while (r.hasNext()) r.skipValue()
+                        r.endArray()
+                        if (x.size < 32) x += key to value
+                    }
+                    r.endArray()
+                }
                 else -> r.skipValue()
             }
         }
         r.endObject()
-        return PackBook(h, s, p, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv, cover)
+        return PackBook(h, s, p, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv, cover, yearOf(x))
     }
 
     private suspend fun apply(context: Context, db: AppDatabase, local: SQLiteDatabase, packSha: String,
@@ -537,12 +578,18 @@ internal object PcCatalogue {
             db.withTransaction {
                 names.load()
                 for (book in chunk) {
-                    if (book.hash in deleted || db.bookDao().findByHash(book.hash) != null) continue
+                    if (book.hash in deleted) continue
+                    val existing = db.bookDao().findByHash(book.hash)
+                    if (existing != null) {
+                        if (book.year != null && existing.publicationYear == null && existing.originalPublicationYear == null)
+                            db.bookDao().update(existing.copy(publicationYear = book.year))
+                        continue
+                    }
                     val id = UUID.nameUUIDFromBytes(("bia-pc:" + book.hash).toByteArray()).toString()
                     db.bookDao().insert(BookEntity(id = id, title = book.title.ifBlank { book.file.substringBeforeLast('.') },
                         authors = book.authors.ifBlank { null }, format = BookFormat.valueOf(book.format),
                         fileName = book.file, localPath = "", contentHash = book.hash, sizeBytes = book.size,
-                        addedAt = now))
+                        addedAt = now, publicationYear = book.year))
                     if (book.synopsis.isNotBlank()) db.synopsisDao().save(BookSynopsisEntity(id, book.synopsis,
                         MetadataReconciler.IMPORTED_SYNOPSIS_PROVIDER, now, false))
                     for (tag in book.tags.filter { it.isNotBlank() }.distinct())
@@ -847,6 +894,9 @@ internal object PcCatalogue {
             .takeIf { it.isNotEmpty() }?.let { json.put("g", org.json.JSONArray(it)) }
         db.refsDao().categoryNamesForBook(book.id).filter { it.isNotBlank() }.take(32)
             .takeIf { it.isNotEmpty() }?.let { json.put("c", org.json.JSONArray(it)) }
+        (book.originalPublicationYear ?: book.publicationYear)?.let {
+            json.put("x", org.json.JSONArray().put(org.json.JSONArray().put("año de publicación").put(it.toString())))
+        }
         thumbnail(context, book)?.let { json.put("cv64", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
         return json.toString()
     }
