@@ -118,6 +118,14 @@ class BookDetailOrganizationDeviceTest {
             }
         ) as BookDetailActivity
         try {
+            // The screen binds the book asynchronously; measure the bound state, not
+            // the empty template (that race made this check pass or fail by timing).
+            val loadedBy = android.os.SystemClock.uptimeMillis() + 10_000
+            while (activity.findViewById<View>(R.id.btnLink).visibility != View.VISIBLE &&
+                android.os.SystemClock.uptimeMillis() < loadedBy) {
+                instrumentation.waitForIdleSync()
+                Thread.sleep(50)
+            }
             instrumentation.waitForIdleSync()
             val viewport = activity.findViewById<ScrollView>(R.id.bookDetailScroll)
             val primary = activity.findViewById<View>(R.id.btnReadBook)
