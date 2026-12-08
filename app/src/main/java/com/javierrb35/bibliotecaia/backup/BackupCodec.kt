@@ -122,6 +122,8 @@ object BackupCodec {
         .put("original_publication_year", b.originalPublicationYear ?: JSONObject.NULL)
         .put("publication_year", b.publicationYear ?: JSONObject.NULL)
         .put("publication_year_checked", b.publicationYearChecked)
+        .put("series", b.series ?: JSONObject.NULL)
+        .put("series_index", b.seriesIndex ?: JSONObject.NULL)
         .put("favorite", b.favorite)
         .put("progress", b.progress.toDouble())
 
@@ -290,6 +292,9 @@ object BackupCodec {
         originalPublicationYear = o.optInt("original_publication_year", 0).takeIf { it in 1..9999 },
         publicationYear = o.optInt("publication_year", 0).takeIf { it in 1..9999 },
         publicationYearChecked = o.optBoolean("publication_year_checked", false),
+        series = if (o.isNull("series")) null else o.optString("series", "").trim().take(512).ifBlank { null },
+        seriesIndex = if (o.isNull("series_index")) null else o.optDouble("series_index", Double.NaN)
+            .takeIf { it.isFinite() && it in 0.0..100_000.0 },
     )
 
     private fun categoryFrom(o: JSONObject): CategoryEntity = CategoryEntity(
