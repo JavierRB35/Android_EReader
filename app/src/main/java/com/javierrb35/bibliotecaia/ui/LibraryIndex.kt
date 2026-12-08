@@ -1,6 +1,9 @@
 package com.javierrb35.bibliotecaia.ui
 
 import androidx.sqlite.db.SimpleSQLiteQuery
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.javierrb35.bibliotecaia.analytics.PerfLog
 import com.javierrb35.bibliotecaia.data.AppDatabase
@@ -212,20 +215,33 @@ internal object LibraryIndex {
                 buildList { while (c.moveToNext()) add(c.getInt(0)) } })
     }
 
-    /** CentralCatalogue.missing over keyset batches; never a list of every book. */
-    suspend fun missing(db: AppDatabase, verified: Set<String>?, limit: Int = 200): List<com.javierrb35.bibliotecaia.data.BookEntity> {
-        val result = ArrayList<com.javierrb35.bibliotecaia.data.BookEntity>()
+    /**
+     * CentralCatalogue.missing over keyset batches; never a list of every book.
+     * Runs on Dispatchers.IO (hash set included) and scans only hash and local path:
+     * with 152.604 books it ran on the main thread on every list refresh (ANR).
+     */
+    suspend fun missing(db: AppDatabase, verified: () -> Set<String>?, limit: Int = 200):
+        List<com.javierrb35.bibliotecaia.data.BookEntity> = withContext(Dispatchers.IO) {
+        val known = verified()
+        val hashes = ArrayList<String>()
         var after = ""
         var inclusive = true
-        while (result.size < limit) {
-            val batch = db.backupDao().catalogueBooks(after, inclusive, 512)
-            if (batch.isEmpty()) break
-            batch.filterTo(result) { !com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) &&
-                (verified == null || it.contentHash !in verified) }
-            after = batch.last().contentHash
+        while (hashes.size < limit) {
+            var last: String? = null
+            db.query(SimpleSQLiteQuery("SELECT contentHash, localPath FROM books WHERE contentHash " +
+                (if (inclusive) ">=" else ">") + " ? ORDER BY contentHash LIMIT 2048", arrayOf<Any>(after))).use { c ->
+                while (c.moveToNext()) {
+                    val hash = c.getString(0); last = hash
+                    val path = c.getString(1).orEmpty()
+                    val local = path.isNotBlank() && java.io.File(path).isFile
+                    if (!local && (known == null || hash !in known) && hashes.size < limit) hashes += hash
+                }
+            }
+            after = last ?: break
             inclusive = false
+            ensureActive()
         }
-        return result.take(limit)
+        hashes.mapNotNull { db.backupDao().catalogueBooks(it, true, 1).firstOrNull()?.takeIf { b -> b.contentHash == it } }
     }
 
     data class Request(val query: String, val status: String, val favorite: Boolean,

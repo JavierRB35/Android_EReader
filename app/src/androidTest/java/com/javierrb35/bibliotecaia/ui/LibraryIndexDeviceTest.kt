@@ -154,4 +154,23 @@ class LibraryIndexDeviceTest {
             assertEquals(setOf("b1"), ids(db, "soledad"))
         } finally { db.close() }
     }
+
+    /** Missing originals: off the main thread, hash set read lazily, same result as CentralCatalogue.missing. */
+    @Test fun missingOriginalsRunOffTheMainThread() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val file = java.io.File(context.cacheDir, "missing-local.epub").apply { writeText("x") }
+            db.backupDao().insertBooksIgnore((1..3000).map { book(it, "Libro $it", "A") } +
+                book(3001, "Local", "B", local = file.path) + book(3002, "Faltante", "C"))
+            val verified = (1..3001).map { hash(it) }.toSet()
+            var thread: Thread? = null
+            val missing = LibraryIndex.missing(db, { thread = Thread.currentThread(); verified })
+            assertEquals(listOf("b3002"), missing.map { it.id })
+            assertNotEquals(android.os.Looper.getMainLooper().thread, thread)
+            assertEquals(listOf("b1"), LibraryIndex.missing(db, { emptySet() }, limit = 1).map { it.id })
+            assertTrue(LibraryIndex.missing(db, { verified + hash(3002) }, limit = 1).isEmpty())
+            file.delete()
+        } finally { db.close() }
+    }
 }

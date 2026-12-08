@@ -1,0 +1,1 @@
+- Con bibliotecas muy grandes (más de 150.000 libros), la app ya no se queda bloqueada con el aviso «La aplicación no responde» mientras lee o actualiza el catálogo de Windows: la comprobación de originales que faltan se hace en segundo plano.
