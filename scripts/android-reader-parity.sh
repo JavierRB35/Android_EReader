@@ -52,7 +52,13 @@ fi
 
 # Isolated QA app: no live updater or system notification during UI assertions.
 # Preserve the full instrumentation class list and original test exit status.
+diag_print() {
+  echo "::group::Diagnostics: focused window over time"
+  [ -z "$focus_trace" ] || cat "$focus_trace"
+  echo "::endgroup::"
+}
 if sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true "-Pandroid.testInstrumentationRunnerArguments.class=$1" --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false; then
+  diag_print
   exit 0
 else
   result=$?

@@ -75,6 +75,10 @@ jobs:
   android16-saved-notes:
     name: EPUB and MOBI saved note taps on Android 16 (API 36)
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        diag: [1, 2, 3, 4, 5]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -117,7 +121,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android16-note-modal-device-results
+          name: android16-note-modal-device-results-${{ matrix.diag }}
           path: |
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/
