@@ -37,13 +37,18 @@ class PcCatalogueDeviceTest {
     private lateinit var folder: File
     private lateinit var db: AppDatabase
     private var opened = 0
+    private var failOpens = 0
 
     private inner class DirSource : PcCatalogue.Source {
         override val rootId: String get() = root.absolutePath
         override fun children(parentId: String) = File(parentId).listFiles().orEmpty().map {
             PcCatalogue.Doc(it.name, it.absolutePath, if (it.isDirectory) -1L else it.length(), it.isDirectory)
         }
-        override fun open(doc: PcCatalogue.Doc): InputStream { opened++; return File(doc.documentId).inputStream() }
+        override fun open(doc: PcCatalogue.Doc): InputStream {
+            opened++
+            if (failOpens > 0 && doc.name.startsWith("bia-pack-")) { failOpens--; throw java.io.FileNotFoundException("tnh: Cello error 2") }
+            return File(doc.documentId).inputStream()
+        }
         override fun create(parentId: String, name: String, directory: Boolean): PcCatalogue.Doc {
             val file = File(parentId, name)
             check(!file.exists()) { "nunca se sobrescribe" }
@@ -66,6 +71,7 @@ class PcCatalogueDeviceTest {
     @After fun tearDown() {
         PcCatalogue.resetForTest(context)
         PcCatalogue.testSource = null
+        PcCatalogue.packRetryPausesMs = listOf(3_000L, 10_000L, 30_000L)
         db.close()
         root.deleteRecursively()
     }
@@ -235,6 +241,27 @@ class PcCatalogueDeviceTest {
         assertEquals(1, done.completed)
         val local = File(requireNotNull(db.bookDao().findByHash(book.contentHash)).localPath)
         assertEquals(sha(bytes), sha(local.readBytes()))
+    }
+
+    @Test fun packDriveFailsToOpenIsRetriedAndProgressIsKept() = runBlocking {
+        PcCatalogue.packRetryPausesMs = listOf(1L, 1L, 1L)
+        val first = epub()
+        val second = "segundo".toByteArray()
+        val a = pack(entry(first, "Primero.epub", "Primero"))
+        val b = pack(entry(second, "Segundo.epub", "Segundo"))
+        pointer(1, 2, listOf(a, b))
+        failOpens = 2 // transient Drive error: retried after listing the folder again
+        assertEquals(2, PcCatalogue.refresh(context, db).added)
+        assertEquals(0, failOpens)
+
+        PcCatalogue.resetForTest(context)
+        db.clearAllTables()
+        failOpens = 100 // persistent error: a clear message saying which pack, then a later refresh completes
+        val error = runCatching { PcCatalogue.refresh(context, db) }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty(), error?.message.orEmpty().contains("paquete 1/2") &&
+            error?.message.orEmpty().contains("Cello error 2"))
+        failOpens = 0
+        assertEquals(2, PcCatalogue.refresh(context, db).added)
     }
 
     @Test fun partialCloudListingIsNeverTakenAsComplete() {

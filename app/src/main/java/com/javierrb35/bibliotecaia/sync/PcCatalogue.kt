@@ -95,6 +95,8 @@ internal object PcCatalogue {
         fun delete(doc: Doc): Boolean = throw UnsupportedOperationException()
     }
     @Volatile internal var testSource: Source? = null
+    /** Pauses before re-listing and retrying a pack Drive failed to open; shortened by tests. */
+    @Volatile internal var packRetryPausesMs: List<Long> = listOf(3_000L, 10_000L, 30_000L)
 
     private fun tree(context: Context): Uri? =
         if (testSource != null) Uri.parse("file:///pc-catalogue-test") else SharedLibrary.uri(context)
@@ -378,11 +380,29 @@ internal object PcCatalogue {
                     require(sha == pack.getString("sha256"))
                     current += sha
                     if (applied(local, sha)) continue
-                    val doc = byName[name] ?: throw IOException("Falta un paquete del catálogo; espera a que Drive termine de subirlo.")
+                    var doc = byName[name] ?: throw IOException("Falta un paquete del catálogo; espera a que Drive termine de subirlo.")
                     val file = File(app.cacheDir, "pc-pack-$sha.gz")
                     try {
                         val download = PerfLog.now()
-                        runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, pack.getLong("bytes"), MAX_PACK) }
+                        // Google Drive sometimes fails to open a file it has just listed ("Cello error 2"):
+                        // wait, list the folder again and retry before giving up. Applied packs are kept.
+                        var attempt = 0
+                        while (true) {
+                            try {
+                                val current = doc
+                                runInterruptible { verifiedCopy(open(app, tree, current), file, sha, pack.getLong("bytes"), MAX_PACK) }
+                                break
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) {
+                                if (attempt >= packRetryPausesMs.size) throw IOException("Drive no pudo entregar el paquete " +
+                                    "${i + 1}/${packs.length()} del catálogo (${e.message ?: e.javaClass.simpleName}). " +
+                                    "Lo ya leído se conserva: vuelve a pulsar «Actualizar catálogo de la biblioteca» en unos minutos y seguirá donde lo dejó.", e)
+                                PerfLog.record("Paquete ${sha.take(8)}: Drive falló al abrirlo (${e.message ?: e.javaClass.simpleName}); reintento ${attempt + 1}")
+                                kotlinx.coroutines.delay(packRetryPausesMs[attempt++])
+                                doc = children(app, tree, folder.documentId).firstOrNull { it.name == name }
+                                    ?: throw IOException("El catálogo de Windows ha cambiado mientras se leía; vuelve a pulsar «Actualizar catálogo de la biblioteca».")
+                            }
+                        }
                         tally.download += PerfLog.now() - download
                         added += apply(app, db, local, sha, file, deleted, names, tally)
                     } finally { file.delete() }

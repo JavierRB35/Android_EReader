@@ -1,0 +1,1 @@
+- La lectura del catálogo ya no se detiene por un fallo pasajero de Google Drive al abrir un paquete («Cello error 2»): espera, vuelve a mirar la carpeta y lo reintenta. Si Drive sigue fallando, el aviso dice qué paquete falló y, al volver a pulsar «Actualizar catálogo de la biblioteca», la lectura sigue donde se quedó.
