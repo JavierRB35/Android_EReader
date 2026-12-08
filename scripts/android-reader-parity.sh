@@ -57,8 +57,9 @@ diag_print() {
   [ -z "$focus_trace" ] || cat "$focus_trace"
   echo "::endgroup::"
 }
+# Runner size decides how often boot-time system ANRs appear (2 vCPU private, 4 public).
 echo "Host: nproc=$(nproc)"; free -m || true
-if sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true "-Pandroid.testInstrumentationRunnerArguments.class=$1" --no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx${BIA_TEST_GRADLE_XMX:-3g} -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false; then
+if sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true "-Pandroid.testInstrumentationRunnerArguments.class=$1" --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false; then
   diag_print
   exit 0
 else
@@ -69,9 +70,7 @@ else
   adb shell dumpsys power > app/build/outputs/androidTest-results/connected/diagnostics/power.txt || true
   adb logcat -d -t 2000 > app/build/outputs/androidTest-results/connected/diagnostics/logcat.txt || true
   # Artifacts are not always reachable: repeat the decisive evidence in the log.
-  echo "::group::Diagnostics: focused window over time"
-  [ -z "$focus_trace" ] || cat "$focus_trace"
-  echo "::endgroup::"
+  diag_print
   echo "::group::Diagnostics: windows and ANR evidence"
   grep -E 'mCurrentFocus=|mFocusedApp=|mFocusedWindow=' app/build/outputs/androidTest-results/connected/diagnostics/windows.txt || true
   adb logcat -d -b events -t 4000 | grep -E 'am_anr|am_crash|wm_on_top_resumed|input_focus' | tail -80 || true

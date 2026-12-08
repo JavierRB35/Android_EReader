@@ -1,3 +1,7 @@
+# CI de Android 16: ANR del sistema en máquinas de 2 vCPU (08/12/2026)
+
+- Los fallos de foco del job API 36 (desde ~10:00 UTC del 08/12) se debían a las máquinas pequeñas (2 vCPU/7 GB) que GitHub asigna a repositorios privados: el sistema del emulador da ANR al arrancar y su diálogo retiene el foco. Con el repositorio público (4 vCPU) pasó 8/8. Reproducido y corregido simulando 2 vCPU/7 GB; detalle y pruebas en `docs/qa/REGRESSION_REGISTER.md`. Si el repositorio vuelve a ser privado, el preflight absorbe esos ANR de arranque sin relajar pruebas.
+
 # Enviar a Kindle por correo (08/12/2026)
 
 - Petición del propietario: enviar libros al Kindle desde la app, con asistente para que cualquiera lo configure. Rama `claude/project-thread-ju6vtm`.
