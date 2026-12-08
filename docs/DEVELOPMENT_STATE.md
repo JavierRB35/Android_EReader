@@ -2,7 +2,7 @@
 
 - Petición del propietario: enviar libros al Kindle desde la app, con asistente para que cualquiera lo configure. Rama `claude/project-thread-ju6vtm`.
 - Mecanismo elegido: la app de correo del usuario (intent con adjunto EPUB y destinatario @kindle.com); el usuario pulsa Enviar. Descartado SMTP con contraseña de aplicación (guardar credenciales de correo choca con la directriz de no incorporar cuentas/Gmail/OAuth) y USB/OTG (los Kindle recientes usan MTP y no admiten EPUB por cable).
-- Código en `kindle/` (`KindleRules`, `KindleSettings`, `KindleSender`, `KindleSetupActivity`, `KindleTestBook`, `KindleFileProvider`); botón en la ficha (solo EPUB) y tarjeta «Kindle» en Ajustes. Sin cambios de esquema Room (no interfiere con PR 216).
+- Código en `kindle/` (`KindleRules`, `KindleSettings`, `KindleSender`, `KindleSetupActivity`, `KindleTestBook`, `KindleFileProvider`); opción en el menú ⋮ de la ficha (solo EPUB; un botón propio rompía la ficha compacta sin desplazamiento) y tarjeta «Kindle» en Ajustes. Sin cambios de esquema Room (no interfiere con PR 216).
 - Verificado localmente: `KindleRulesTest` 6/6 y `KindleTestBookTest` 1/1 en JVM aislada. Pendiente: CI del PR, compilación AndroidIDE y prueba física con Kindle real.
 
 # ADR-010 — dispositivos independientes y catálogo de Windows (07/12/2026)
