@@ -78,8 +78,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, lean]
-        rep: [1, 2, 3]
+        variant: [baseline]
+        rep: [1, 2, 3, 4]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

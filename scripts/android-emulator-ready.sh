@@ -29,6 +29,9 @@ while [ "$attempt" -lt 30 ]; do
     stable=0
   elif printf '%s\n' "$focus" | grep -q 'Application Not Responding'; then
     echo "Unexpected ANR: preserving failure without dismissing it."
+    printf '%s\n' "$focus"
+    adb -s "$serial" logcat -d -t 4000 > "$diagnostics/preflight-unexpected-anr-logcat.txt" || true
+    grep -E 'ANR in|Reason:|Load:|CPU usage|TOTAL' "$diagnostics/preflight-unexpected-anr-logcat.txt" | head -40 || true
     exit 1
   elif printf '%s\n' "$focus" | grep -q 'com\.android\.launcher3/'; then
     stable=$((stable + 1))
