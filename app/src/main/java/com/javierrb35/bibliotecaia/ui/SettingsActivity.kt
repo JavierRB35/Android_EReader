@@ -658,6 +658,8 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         }
+        // Durations of the catalogue re-read and search index rebuild (counts and times only).
+        if (SharedLibrary.SYNC_DISABLED) action(setupCard, "Ver tiempos medidos") { showTimings() }
         // ADR-010: books are added from Windows; Android never writes to the library.
         if (!SharedLibrary.SYNC_DISABLED) action(setupCard, "Importar biblioteca de Calibre") { chooseSharedMigration() }
         // Restoration is not another configuration process.
@@ -743,6 +745,22 @@ class SettingsActivity : AppCompatActivity() {
             }
             AiClients.providerName(provider) + ": " + status
         }
+    }
+
+    private fun showTimings() {
+        val text = com.javierrb35.bibliotecaia.analytics.PerfLog.text(this)
+            .ifBlank { "Todavía no hay tiempos medidos. Se registran al leer el catálogo de Windows y al reconstruir el índice de búsqueda." }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Tiempos medidos")
+            .setMessage(text)
+            .setPositiveButton("Copiar") { _, _ ->
+                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Tiempos BibliotecaAI", text))
+                Toast.makeText(this, "Tiempos copiados.", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Borrar") { _, _ -> com.javierrb35.bibliotecaia.analytics.PerfLog.clear(this) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun refreshUnifiedStatus() {

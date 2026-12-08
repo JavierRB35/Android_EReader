@@ -2,6 +2,7 @@ package com.javierrb35.bibliotecaia.ui
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.javierrb35.bibliotecaia.analytics.PerfLog
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.CatalogSearchDocument
 
@@ -100,6 +101,8 @@ internal object LibraryIndex {
     /** Create, verify (row-for-row identity with books) and rebuild if needed. Idempotent. */
     @Synchronized fun ensure(db: AppDatabase) {
         if (ready[db] == true) return
+        val started = PerfLog.now()
+        var rebuilt = -1L
         val sql = db.openHelper.writableDatabase
         sql.beginTransaction()
         try {
@@ -119,14 +122,21 @@ internal object LibraryIndex {
             sql.execSQL("CREATE INDEX IF NOT EXISTS ${RANK}_series ON $RANK(sk, ser COLLATE LOCALIZED, si, title COLLATE LOCALIZED, id)")
             triggers.forEach(sql::execSQL)
             if (!consistent(sql)) {
+                val rebuild = PerfLog.now()
+                PerfLog.record("Índice de búsqueda v$VERSION: reconstrucción iniciada")
                 sql.execSQL("DELETE FROM $TABLE")
                 sql.execSQL("INSERT INTO $TABLE(docid,id,title,authors,file,meta,synopsis) $ROW")
                 sql.execSQL("DELETE FROM $RANK")
                 sql.execSQL("INSERT INTO $RANK $RANK_ROW")
+                rebuilt = PerfLog.now() - rebuild
             }
             sql.setTransactionSuccessful()
         } finally { sql.endTransaction() }
         ready[db] = true
+        val books = bookCount(db)
+        PerfLog.record(if (rebuilt >= 0) "Índice de búsqueda v$VERSION reconstruido: $books libros; reconstrucción " +
+            String.format(java.util.Locale.ROOT, "%.1f s", rebuilt / 1000.0) + ", total ${PerfLog.seconds(started)}"
+            else "Índice de búsqueda v$VERSION comprobado sin reconstruir: $books libros en ${PerfLog.seconds(started)}")
     }
 
     private fun consistent(sql: SupportSQLiteDatabase): Boolean {

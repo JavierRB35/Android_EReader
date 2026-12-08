@@ -17,6 +17,7 @@ class BibliotecaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         if (isMainProcess()) {
+            com.javierrb35.bibliotecaia.analytics.PerfLog.init(this)
             if (!BuildConfig.QA_BUILD) UpdateRuntime.initialize(this)
             // Lectura bajo demanda: los partials de recuperaciones interrumpidas
             // por un cierre inesperado se retiran en el arranque. La caché sólo
