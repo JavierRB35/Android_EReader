@@ -54,6 +54,48 @@ class AutomaticDictionaryGestureDeviceTest {
         }
     }
 
+    @Test fun windowBackDispatchClearsSelectionAndAllowsSelectingAgain() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var reader: TextView
+            lateinit var previous: android.view.Window.Callback
+            scenario.onActivity { activity ->
+                previous = activity.window.callback
+                reader = TextView(activity).apply {
+                    textSize = 24f
+                    setPadding(32, 32, 32, 32)
+                    text = "El hombre rijoso discutía con todos."
+                }
+                DefinitionUi.attach(activity, reader, false, object : DefinitionUi.Delegate {
+                    override fun openExternal(url: String) = Unit
+                    override fun explainWithGemini(word: String) = Unit
+                    override fun showError(message: String) = Unit
+                })
+                activity.findViewById<FrameLayout>(android.R.id.content).addView(reader,
+                    FrameLayout.LayoutParams(-1, (200 * activity.resources.displayMetrics.density).toInt(), Gravity.TOP))
+            }
+            repeat(2) {
+                instrumentation.waitForIdleSync()
+                PlatformNoteTap.holdOnText(instrumentation, reader, 11)
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { activity ->
+                    val root = activity.findViewById<FrameLayout>(android.R.id.content)
+                    assertNotNull(root.findViewWithTag<View>("automatic-dictionary-panel"))
+                    val callback = activity.window.callback
+                    assertTrue(callback.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+                    assertTrue(callback.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+                    assertNull(root.findViewWithTag<View>("automatic-dictionary-panel"))
+                    assertTrue(reader.selectionStart == reader.selectionEnd || reader.selectionStart < 0 || reader.selectionEnd < 0)
+                    assertFalse(activity.isFinishing)
+                }
+            }
+            scenario.onActivity { activity ->
+                activity.findViewById<FrameLayout>(android.R.id.content).removeView(reader)
+                assertSame(previous, activity.window.callback)
+            }
+        }
+    }
+
     @Test fun displaysReturnedDefinitionAndDiscardsItOnClear() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
