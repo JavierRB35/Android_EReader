@@ -33,7 +33,9 @@ class LibraryScaleDeviceTest {
             val batch = (start until minOf(start + 512, count)).map { i ->
                 BookEntity(id("book", i), "Título del libro $i ${if (i % 97 == 0) "García Márquez" else "Novela"}",
                     "Autora Apellido$i", BookFormat.EPUB, "Libro $i.epub", "",
-                    CataloguePagesHash.of(i), 1_000_000L + i, i.toLong(), lastOpenedAt = null)
+                    CataloguePagesHash.of(i), 1_000_000L + i, i.toLong(), lastOpenedAt = null,
+                    publicationYear = if (i % 50 == 0) null else 1800 + i % 225,
+                    series = if (i % 5 == 0) "Serie ${i % 997}" else null, seriesIndex = if (i % 5 == 0) (i / 997).toDouble() else null)
             }
             dao.insertBooksIgnore(batch)
             dao.insertBookCategoriesIgnore(batch.mapIndexed { k, b -> BookCategoryCrossRef(b.id, "category-${(start + k) % 40}") })
@@ -64,6 +66,25 @@ class LibraryScaleDeviceTest {
             start = SystemClock.elapsedRealtime()
             LibraryIndex.ensure(db)
             result.put("indexBuildMs", SystemClock.elapsedRealtime() - start)
+            // Upgrade from the previous version: v1 sort table without year/series keys, no series index.
+            db.openHelper.writableDatabase.apply {
+                listOf("library_rank_v1_bi2", "library_rank_v1_bu2", "library_series_v1_bi", "library_series_v1_bu")
+                    .forEach { execSQL("DROP TRIGGER $it") }
+                execSQL("DROP TABLE library_series_v1")
+                execSQL("ALTER TABLE library_rank_v1 RENAME TO rank_tmp")
+                execSQL("CREATE TABLE library_rank_v1(r INTEGER PRIMARY KEY, nul INTEGER NOT NULL, opened INTEGER NOT NULL, " +
+                    "added INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL)")
+                execSQL("INSERT INTO library_rank_v1 SELECT r, nul, opened, added, id, title, author FROM rank_tmp")
+                execSQL("DROP TABLE rank_tmp")
+                execSQL("CREATE INDEX library_rank_v1_recent ON library_rank_v1(nul, opened DESC, added DESC, id)")
+                execSQL("CREATE INDEX library_rank_v1_title ON library_rank_v1(title COLLATE LOCALIZED, nul, opened DESC, added DESC, id)")
+                execSQL("CREATE INDEX library_rank_v1_author ON library_rank_v1(author COLLATE LOCALIZED, nul, opened DESC, added DESC, id)")
+                execSQL("CREATE INDEX library_rank_v1_added ON library_rank_v1(added DESC, nul, opened DESC, id)")
+            }
+            LibraryIndex.forget(db)
+            start = SystemClock.elapsedRealtime()
+            LibraryIndex.ensure(db)
+            result.put("upgradeFromV1Ms", SystemClock.elapsedRealtime() - start)
             for (pass in listOf("", "Warm")) for ((label0, query) in listOf("home" to "", "garcia" to "garcia", "common" to "novela")) {
                 val label = label0 + pass
                 val request = LibraryIndex.Request(query, "ALL", false, "", LibrarySearch.Filters())
@@ -79,6 +100,21 @@ class LibraryScaleDeviceTest {
             start = SystemClock.elapsedRealtime()
             LibraryIndex.window(db, deep, count / 2)
             result.put("titleSortMiddleWindowMs", SystemClock.elapsedRealtime() - start)
+            for ((label, filters) in listOf("yearDesc" to LibrarySearch.Filters(sort = "year_desc"),
+                    "yearAsc" to LibrarySearch.Filters(sort = "year_asc"), "series" to LibrarySearch.Filters(sort = "series"),
+                    "decade" to LibrarySearch.Filters(decade = "1960-1969", sort = "year_asc"))) {
+                val request = LibraryIndex.Request("", "ALL", false, "", filters)
+                start = SystemClock.elapsedRealtime()
+                val window = LibraryIndex.window(db, request, 0)
+                result.put(label + "WindowMs", SystemClock.elapsedRealtime() - start)
+                assertTrue(window.isNotEmpty())
+                start = SystemClock.elapsedRealtime()
+                LibraryIndex.window(db, request, count / 3)
+                result.put(label + "MiddleWindowMs", SystemClock.elapsedRealtime() - start)
+            }
+            start = SystemClock.elapsedRealtime()
+            result.put("periods", LibraryIndex.names(db).years.size)
+            result.put("namesMs", SystemClock.elapsedRealtime() - start)
             result.put("largeModeHeapBytes", heap() - large)
             assertEquals((count + 96) / 97, LibraryIndex.count(db, LibraryIndex.Request("garcia marquez", "ALL", false, "", LibrarySearch.Filters())))
             evidence.writeText(result.toString(2))

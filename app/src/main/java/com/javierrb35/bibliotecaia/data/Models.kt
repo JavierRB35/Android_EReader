@@ -39,7 +39,10 @@ data class BookEntity(
     @ColumnInfo(defaultValue = "0") val readingStatusUpdatedAt: Long = 0L,
     val originalPublicationYear: Int? = null,
     val publicationYear: Int? = null,
-    @ColumnInfo(defaultValue = "0") val publicationYearChecked: Boolean = false
+    @ColumnInfo(defaultValue = "0") val publicationYearChecked: Boolean = false,
+    // v11: series from the catalogue index (e.g. «Star Wars», nº 13); null when unknown.
+    val series: String? = null,
+    val seriesIndex: Double? = null
 )
 
 @Entity(tableName = "categories")

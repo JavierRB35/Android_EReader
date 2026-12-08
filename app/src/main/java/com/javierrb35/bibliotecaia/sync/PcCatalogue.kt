@@ -12,6 +12,7 @@ import com.javierrb35.bibliotecaia.backup.CentralCatalogue
 import com.javierrb35.bibliotecaia.backup.MetadataReconciler
 import com.javierrb35.bibliotecaia.backup.OriginalLinker
 import com.javierrb35.bibliotecaia.backup.TempReadingCache
+import com.javierrb35.bibliotecaia.analytics.PerfLog
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookCategoryCrossRef
 import com.javierrb35.bibliotecaia.data.BookEntity
@@ -173,10 +174,11 @@ internal object PcCatalogue {
 
     /**
      * v2 (subfolders): a fresh index; the books already in Room are kept.
-     * Schema 2 adds `own`/`covers` to indexes created before v0.1.309 and
-     * re-reads the Windows packs once to fill in the publication year.
+     * Schema 2 adds `own`/`covers` to indexes created before v0.1.309; schemas
+     * 2 and 3 re-read the Windows packs once to complete the books already in
+     * Room (year; then series and genres).
      */
-    private class Index(private val app: Context) : SQLiteOpenHelper(app.applicationContext, "pc_catalogue_v2.db", null, 2) {
+    private class Index(private val app: Context) : SQLiteOpenHelper(app.applicationContext, "pc_catalogue_v2.db", null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE entries(hash TEXT PRIMARY KEY, dir TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, shard INTEGER, pack TEXT NOT NULL)")
             db.execSQL("CREATE TABLE shards(n INTEGER PRIMARY KEY, name TEXT NOT NULL, sha TEXT NOT NULL, bytes INTEGER NOT NULL)")
@@ -186,9 +188,10 @@ internal object PcCatalogue {
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             createAdded(db)
-            if (oldVersion < 2) {
-                // Books already in Room lack the year: apply the Windows packs again (Room rows are only completed).
+            if (oldVersion < 3) {
+                // Books already in Room lack year/series/genres: apply the Windows packs again (Room rows are only completed).
                 db.execSQL("DELETE FROM applied WHERE pack NOT LIKE 'd:%' AND pack <> 'own'")
+                PerfLog.record("Catálogo: relectura única programada (índice local $oldVersion → $newVersion)")
                 app.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("pointer").commit()
             }
         }
@@ -346,6 +349,8 @@ internal object PcCatalogue {
             var changed = false
             val deleted = db.backupDao().deletedBooksAll().map { it.contentHash }.toHashSet()
             val names = Names(db)
+            val started = PerfLog.now()
+            val tally = Tally()
             // 1) Initial catalogue published by Windows (bulk load; optional).
             val pointers = listing.mapNotNull { doc ->
                 pointerPattern.matchEntire(doc.name)?.let { it.groupValues[1].toLong() to doc }
@@ -376,8 +381,10 @@ internal object PcCatalogue {
                     val doc = byName[name] ?: throw IOException("Falta un paquete del catálogo; espera a que Drive termine de subirlo.")
                     val file = File(app.cacheDir, "pc-pack-$sha.gz")
                     try {
+                        val download = PerfLog.now()
                         runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, pack.getLong("bytes"), MAX_PACK) }
-                        added += apply(app, db, local, sha, file, deleted, names)
+                        tally.download += PerfLog.now() - download
+                        added += apply(app, db, local, sha, file, deleted, names, tally)
                     } finally { file.delete() }
                     prefs(app).edit().putString("status", "Actualizando catálogo: ${i + 1}/${packs.length()} paquetes…").apply()
                 }
@@ -423,7 +430,7 @@ internal object PcCatalogue {
                 val file = File(app.cacheDir, "pc-device-$sha.gz")
                 try {
                     runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, -1L, MAX_DEVICE) }
-                    added += apply(app, db, local, key, file, deleted, names)
+                    added += apply(app, db, local, key, file, deleted, names, tally)
                     keepDevices += key
                     changed = true
                 } catch (e: CancellationException) { throw e }
@@ -445,6 +452,9 @@ internal object PcCatalogue {
                 SharedLibrary.changes.value += 1
                 SharedLibrary.coverChanges.value += 1
             }
+            if (tally.packs > 0) PerfLog.record("Catálogo leído: ${tally.packs} paquetes, ${tally.books} libros, $added nuevos, " +
+                "${tally.completed} completados en ${PerfLog.seconds(started)} (descarga de Drive " +
+                String.format(Locale.ROOT, "%.1f s", tally.download / 1000.0) + ")")
             Outcome(pointer(app), hashes(app).size, added)
         }
     }
@@ -492,7 +502,8 @@ internal object PcCatalogue {
     private data class PackBook(val hash: String, val size: Long, val dir: String, val file: String, val format: String,
                                 val title: String, val authors: String, val synopsis: String,
                                 val tags: List<String>, val categories: List<String>, val shard: Int?,
-                                val cover: ByteArray? = null, val year: Int? = null)
+                                val cover: ByteArray? = null, val year: Int? = null,
+                                val series: String? = null, val seriesIndex: Double? = null)
 
     private val yearPattern = Regex("(?<![0-9])([0-9]{4})(?![0-9])")
 
@@ -503,6 +514,14 @@ internal object PcCatalogue {
             else yearPattern.find(value)?.groupValues?.get(1)?.toInt()?.takeIf { it in 1..2100 }
         }
         return find("año de publicaci") ?: find("fecha de publicaci")
+    }
+
+    /** Series name and number from the extended metadata (`serie`, `número de serie`). */
+    internal fun seriesOf(extended: List<Pair<String, String>>): Pair<String, Double?>? {
+        fun value(key: String) = extended.firstOrNull { it.first.trim().lowercase(Locale.ROOT) == key }?.second?.trim()
+        val name = value("serie")?.takeIf { it.isNotBlank() } ?: return null
+        val number = value("número de serie")?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100_000.0 }
+        return name.take(512) to number
     }
 
     private fun readPack(file: File, consume: (PackBook) -> Unit) {
@@ -549,7 +568,7 @@ internal object PcCatalogue {
                     while (r.hasNext()) {
                         r.beginArray()
                         val key = if (r.hasNext() && r.peek() == android.util.JsonToken.STRING) r.nextString().take(64) else ""
-                        val value = if (r.hasNext() && r.peek() == android.util.JsonToken.STRING) r.nextString().take(64) else ""
+                        val value = if (r.hasNext() && r.peek() == android.util.JsonToken.STRING) r.nextString().take(512) else ""
                         while (r.hasNext()) r.skipValue()
                         r.endArray()
                         if (x.size < 32) x += key to value
@@ -560,11 +579,17 @@ internal object PcCatalogue {
             }
         }
         r.endObject()
-        return PackBook(h, s, p, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv, cover, yearOf(x))
+        return PackBook(h, s, p, n, f, t.take(2000), a.take(2000), d.take(100_000), g.take(64), c.take(32), cv, cover, yearOf(x),
+            seriesOf(x)?.first, seriesOf(x)?.second)
     }
 
+    /** Counts for the timing log (PerfLog); no book content. */
+    private class Tally { var packs = 0; var books = 0; var completed = 0; var download = 0L }
+
     private suspend fun apply(context: Context, db: AppDatabase, local: SQLiteDatabase, packSha: String,
-                              file: File, deleted: Set<String>, names: Names): Int {
+                              file: File, deleted: Set<String>, names: Names, tally: Tally? = null): Int {
+        val started = PerfLog.now()
+        var completedHere = 0
         val books = ArrayList<PackBook>()
         readPack(file) { book ->
             if (hashPattern.matches(book.hash) && book.size > 0 && SharedNamedOriginals.validName(book.file) &&
@@ -580,22 +605,38 @@ internal object PcCatalogue {
                 for (book in chunk) {
                     if (book.hash in deleted) continue
                     val existing = db.bookDao().findByHash(book.hash)
+                    val genres = CatalogueGenres.genresOf(book.tags)
                     if (existing != null) {
+                        // Complete only what is missing; never overwrite the user's own data.
+                        var completed = existing
                         if (book.year != null && existing.publicationYear == null && existing.originalPublicationYear == null)
-                            db.bookDao().update(existing.copy(publicationYear = book.year))
+                            completed = completed.copy(publicationYear = book.year)
+                        if (book.series != null && existing.series == null)
+                            completed = completed.copy(series = book.series, seriesIndex = book.seriesIndex)
+                        var touched = completed != existing
+                        if (touched) db.bookDao().update(completed)
+                        if (genres.isNotEmpty()) {
+                            val has = db.refsDao().categoryNamesForBook(existing.id).map { it.lowercase(Locale.ROOT) }.toHashSet()
+                            for (genre in genres) if (genre.lowercase(Locale.ROOT) !in has) {
+                                db.refsDao().addBookCategory(BookCategoryCrossRef(existing.id, names.category(genre)))
+                                touched = true
+                            }
+                        }
+                        if (touched) completedHere++
                         continue
                     }
                     val id = UUID.nameUUIDFromBytes(("bia-pc:" + book.hash).toByteArray()).toString()
                     db.bookDao().insert(BookEntity(id = id, title = book.title.ifBlank { book.file.substringBeforeLast('.') },
                         authors = book.authors.ifBlank { null }, format = BookFormat.valueOf(book.format),
                         fileName = book.file, localPath = "", contentHash = book.hash, sizeBytes = book.size,
-                        addedAt = now, publicationYear = book.year))
+                        addedAt = now, publicationYear = book.year, series = book.series, seriesIndex = book.seriesIndex))
                     if (book.synopsis.isNotBlank()) db.synopsisDao().save(BookSynopsisEntity(id, book.synopsis,
                         MetadataReconciler.IMPORTED_SYNOPSIS_PROVIDER, now, false))
                     for (tag in book.tags.filter { it.isNotBlank() }.distinct())
                         db.refsDao().addBookTag(BookTagCrossRef(id, names.tag(tag.trim())))
-                    for (category in book.categories.filter { it.isNotBlank() }.distinct())
-                        db.refsDao().addBookCategory(BookCategoryCrossRef(id, names.category(category.trim())))
+                    for (category in (book.categories.map { it.trim() } + genres).filter { it.isNotBlank() }
+                            .distinctBy { it.lowercase(Locale.ROOT) })
+                        db.refsDao().addBookCategory(BookCategoryCrossRef(id, names.category(category)))
                     added++
                 }
             }
@@ -617,6 +658,8 @@ internal object PcCatalogue {
                 SQLiteDatabase.CONFLICT_REPLACE)
             local.setTransactionSuccessful()
         } finally { local.endTransaction() }
+        tally?.let { it.packs++; it.books += books.size; it.completed += completedHere }
+        PerfLog.record("Paquete ${packSha.take(8)}: ${books.size} libros, $added nuevos, $completedHere completados en ${PerfLog.seconds(started)}")
         return added
     }
 
@@ -910,9 +953,15 @@ internal object PcCatalogue {
             .takeIf { it.isNotEmpty() }?.let { json.put("g", org.json.JSONArray(it)) }
         db.refsDao().categoryNamesForBook(book.id).filter { it.isNotBlank() }.take(32)
             .takeIf { it.isNotEmpty() }?.let { json.put("c", org.json.JSONArray(it)) }
+        val extended = org.json.JSONArray()
         (book.originalPublicationYear ?: book.publicationYear)?.let {
-            json.put("x", org.json.JSONArray().put(org.json.JSONArray().put("año de publicación").put(it.toString())))
+            extended.put(org.json.JSONArray().put("año de publicación").put(it.toString()))
         }
+        book.series?.takeIf { it.isNotBlank() }?.let { series ->
+            extended.put(org.json.JSONArray().put("serie").put(series))
+            book.seriesIndex?.let { extended.put(org.json.JSONArray().put("número de serie").put(it.toString())) }
+        }
+        if (extended.length() > 0) json.put("x", extended)
         thumbnail(context, book)?.let { json.put("cv64", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
         return json.toString()
     }

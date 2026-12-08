@@ -267,6 +267,8 @@ class SettingsActivity : AppCompatActivity() {
                 refreshUnifiedStatus()
             }
         }
+        // Durations of the catalogue re-read and search index rebuild (counts and times only).
+        action(setupCard, "Ver tiempos medidos") { showTimings() }
         // Restoration is not another configuration process.
         action(setupCard, "Recuperar una copia") {
             if (BackupRoutine.status(this).recoveryPending) recoverPreviousBackup()
@@ -359,6 +361,22 @@ class SettingsActivity : AppCompatActivity() {
             }
             AiClients.providerName(provider) + ": " + status
         }
+    }
+
+    private fun showTimings() {
+        val text = com.javierrb35.bibliotecaia.analytics.PerfLog.text(this)
+            .ifBlank { "Todavía no hay tiempos medidos. Se registran al leer el catálogo de Windows y al reconstruir el índice de búsqueda." }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Tiempos medidos")
+            .setMessage(text)
+            .setPositiveButton("Copiar") { _, _ ->
+                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Tiempos BibliotecaAI", text))
+                Toast.makeText(this, "Tiempos copiados.", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Borrar") { _, _ -> com.javierrb35.bibliotecaia.analytics.PerfLog.clear(this) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun refreshUnifiedStatus() {

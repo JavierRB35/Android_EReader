@@ -56,7 +56,7 @@ class ReadingActivityStorageDeviceTest {
                 sql.version = 7
             }
             fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
+                .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
             open().withClosed { db ->
                 assertEquals("Libro de prueba", db.bookDao().findById("book-local-id")?.title)
                 db.openHelper.readableDatabase.query("SELECT locator FROM reading_positions WHERE bookId='book-local-id'").use {
@@ -73,7 +73,7 @@ class ReadingActivityStorageDeviceTest {
             }
             open().withClosed { db ->
                 assertEquals(listOf(event()), db.readingActivityDao().forBook(hash))
-                assertEquals(10, db.openHelper.readableDatabase.version)
+                assertEquals(11, db.openHelper.readableDatabase.version)
                 assertTrue(db.readingAnalyticsEditDao().all().isEmpty())
             }
         } finally {
@@ -110,7 +110,7 @@ class ReadingActivityStorageDeviceTest {
                 sql.version = 8
             }
             fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
+                .addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
             val observed = event("observed", 2000, 3000).copy(advance =
                 com.javierrb35.bibliotecaia.data.ReadingAdvanceEvidence("b".repeat(64), 100, 200).encode())
             open().withClosed { db ->
@@ -126,7 +126,7 @@ class ReadingActivityStorageDeviceTest {
                 db.readingActivityDao().record(listOf(event("legacy"), observed))
             }
             open().withClosed { db ->
-                assertEquals(10, db.openHelper.readableDatabase.version)
+                assertEquals(11, db.openHelper.readableDatabase.version)
                 assertEquals(event("legacy"), db.readingActivityDao().find("legacy"))
                 assertNull(db.readingActivityDao().find("legacy")?.advance)
                 assertEquals(1234L, db.bookDao().findById("published-book")?.readingStatusUpdatedAt)
@@ -177,10 +177,10 @@ class ReadingActivityStorageDeviceTest {
                     sql.version = 9
                 }
                 fun open() = Room.databaseBuilder(app, AppDatabase::class.java, name)
-                    .addMigrations(AppDatabase.MIGRATION_9_10).build()
+                    .addMigrations(AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
                 repeat(2) {
                     open().withClosed { db ->
-                        assertEquals(10, db.openHelper.readableDatabase.version)
+                        assertEquals(11, db.openHelper.readableDatabase.version)
                         val book = requireNotNull(db.bookDao().findById("fixture"))
                         assertEquals("FINISHED", book.readingStatus.name)
                         assertTrue(book.favorite)
@@ -456,7 +456,7 @@ class ReadingActivityStorageDeviceTest {
             db.readingAnalyticsEditDao().change(profile.id, "BOOK_PROFILE", profile.copy(deleted = true).encode(), "writer", edit)
             assertFalse(ReadingDimensions(language = "Español").matches(db.bookDao().searchDocuments().first().single()))
             assertEquals(book, db.bookDao().findById(book.id))
-            assertEquals(10, db.openHelper.readableDatabase.version)
+            assertEquals(11, db.openHelper.readableDatabase.version)
         }
     }
 
@@ -502,7 +502,7 @@ class ReadingActivityStorageDeviceTest {
                 .take(250).map { it.id }, candidates.map { it.first.id })
             assertEquals(beforeFiles, app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("reading-query-") }.map { it.name }.toSet())
             assertEquals(rows.first(), db.readingActivityDao().find(rows.first().id))
-            assertEquals(10, db.openHelper.readableDatabase.version)
+            assertEquals(11, db.openHelper.readableDatabase.version)
         }
     }
 

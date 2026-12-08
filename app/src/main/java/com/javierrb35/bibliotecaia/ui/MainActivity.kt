@@ -336,8 +336,8 @@ class MainActivity : AppCompatActivity() {
         }.also { selectionBack = it })
 
         val search = findViewById<EditText>(R.id.txtSearch)
-        savedInstanceState?.getStringArray("advanced_search")?.takeIf { it.size == 7 }?.let {
-            advancedFilters.value = LibrarySearch.Filters(it[0],it[1],it[2],it[3],it[4],it[5]=="true",it[6])
+        savedInstanceState?.getStringArray("advanced_search")?.takeIf { it.size >= 7 }?.let {
+            advancedFilters.value = LibrarySearch.Filters(it[0],it[1],it[2],it[3],it[4],it[5]=="true",it[6], it.getOrElse(7) { "" })
         }
         findViewById<View>(R.id.btnSearchFilters).setOnClickListener { showSearchFilters() }
         search.setOnFocusChangeListener { _, _ -> renderSearchSuggestions() }
@@ -494,7 +494,7 @@ class MainActivity : AppCompatActivity() {
         outState.putBoolean("import_picker_open", pickerOpen)
         val filters = advancedFilters.value
         outState.putStringArray("advanced_search", arrayOf(filters.category, filters.tag, filters.collection,
-            filters.format, filters.availability, filters.favorite.toString(), filters.sort))
+            filters.format, filters.availability, filters.favorite.toString(), filters.sort, filters.decade))
         outState.putString(STATE_QUERY, findViewById<EditText>(R.id.txtSearch).text?.toString())
         outState.putInt(STATE_SHELF, findViewById<ChipGroup>(R.id.chipShelves).checkedChipId)
         super.onSaveInstanceState(outState)
@@ -710,13 +710,16 @@ class MainActivity : AppCompatActivity() {
         }
         fun names(values: List<String>) = listOf("" to "Todas") +
             values.distinct().sortedBy { LibrarySearch.normalize(it) }.map { it to it }
-        val category = choice("Categoría", names(sqlNames?.categories ?: scope.flatMap { it.categories }),old.category)
+        val category = choice("Género o categoría", names(sqlNames?.categories ?: scope.flatMap { it.categories }),old.category)
         val tag = choice("Etiqueta", names(sqlNames?.tags ?: scope.flatMap { it.tags }),old.tag)
         val collection = choice("Colección", names(sqlNames?.collections ?: scope.flatMap { it.collections }),old.collection)
         val format = choice("Formato",listOf("" to "Todos","EPUB" to "EPUB","MOBI" to "MOBI"),old.format)
+        val decade = choice("Época", listOf("" to "Todas") + LibrarySearch.periods(
+            sqlNames?.years ?: scope.mapNotNull { LibrarySearch.year(it.book) }), old.decade)
         val availability = choice("Disponibilidad",listOf("" to "Todos","local" to "Descargados","remote" to "No descargados"),old.availability)
         val sort = choice("Ordenar por",listOf("relevance" to "Relevancia","title" to "Título",
-            "author" to "Autor","recent" to "Última lectura","added" to "Incorporación"),old.sort)
+            "author" to "Autor","year_desc" to "Año (más recientes primero)","year_asc" to "Año (más antiguos primero)",
+            "series" to "Serie (en orden)","recent" to "Última lectura","added" to "Incorporación"),old.sort)
         val favorite = android.widget.CheckBox(this).apply { text = "Solo favoritos"; isChecked = old.favorite }
         container.addView(favorite)
         val scroll = android.widget.ScrollView(this).apply { addView(container) }
@@ -730,7 +733,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.dialog_cancel,null)
             .setNeutralButton("Restablecer") { _, _ -> apply(LibrarySearch.Filters()) }
             .setPositiveButton("Aplicar") { _, _ ->
-                apply(LibrarySearch.Filters(category(),tag(),collection(),format(),availability(),favorite.isChecked,sort()))
+                apply(LibrarySearch.Filters(category(),tag(),collection(),format(),availability(),favorite.isChecked,sort(),decade()))
             }.show()
     }
 
