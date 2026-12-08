@@ -109,6 +109,9 @@ class BookDetailActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnReadBook).setOnClickListener { ReaderRouter.open(this, bookId) }
         findViewById<View>(R.id.btnCycleStatus).setOnClickListener { promptReadingStatus() }
         findViewById<View>(R.id.btnAi).setOnClickListener { openAi() }
+        findViewById<View>(R.id.btnSendKindle).setOnClickListener {
+            book?.let { com.javierrb35.bibliotecaia.kindle.KindleSender.sendBook(this, it) }
+        }
         findViewById<View>(R.id.btnSynopsisBody).setOnClickListener { toggleSynopsisExpanded() }
         findViewById<View>(R.id.btnSynopsisExpand).setOnClickListener { toggleSynopsisExpanded() }
         findViewById<View>(R.id.btnSynopsisObtain).setOnClickListener { openSynopsisAction() }
@@ -687,6 +690,13 @@ class BookDetailActivity : AppCompatActivity() {
             b.format.name != "PDF" && (fileAvailable || inCentral || centralUnknown ||
                 TempReadingCache.valid(cacheDir, b.contentHash, b.sizeBytes))
         findViewById<View>(R.id.btnAi).isEnabled = b.format.name != "PDF"
+        // «Enviar a Kindle»: solo EPUB (Amazon no admite MOBI por correo) y
+        // con el original disponible igual que para «Leer».
+        findViewById<View>(R.id.btnSendKindle).visibility =
+            if (b.format == com.javierrb35.bibliotecaia.data.BookFormat.EPUB) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnSendKindle).isEnabled =
+            fileAvailable || inCentral || centralUnknown ||
+                TempReadingCache.valid(cacheDir, b.contentHash, b.sizeBytes)
         findViewById<TextView>(R.id.btnFavorite).apply {
             setText(if (b.favorite) R.string.detail_favorite_selected else R.string.detail_favorite_short)
             contentDescription = getString(if (b.favorite) R.string.btn_unfavorite else R.string.btn_favorite)

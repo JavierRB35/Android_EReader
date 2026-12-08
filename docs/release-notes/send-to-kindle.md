@@ -1,0 +1,3 @@
+- Nuevo botón «Enviar a Kindle» en la ficha de cada libro EPUB: la app prepara un correo con el libro adjunto para tu dirección @kindle.com y lo abre en tu aplicación de correo; solo tienes que pulsar Enviar y el libro llega al Kindle por wifi.
+- Asistente de configuración en 4 pasos (Ajustes › Kindle, o al pulsar el botón por primera vez): elegir la tienda de Amazon, encontrar y pegar la dirección del Kindle, autorizar tu correo en Amazon con enlace directo a la página, y enviar un libro de prueba.
+- No se guarda ninguna contraseña: el correo sale de tu propia cuenta. Amazon solo acepta EPUB (no MOBI) y hasta 50 MB; la app avisa si el libro supera los 25 MB que admite Gmail.

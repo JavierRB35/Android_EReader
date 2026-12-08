@@ -53,6 +53,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var setupWizard: StorageSetupWizard
     private lateinit var unifiedStatus: TextView
     private lateinit var aiStatus: TextView
+    private lateinit var kindleStatus: TextView
+    private lateinit var kindleSetupButton: MaterialButton
     private lateinit var unifiedAction: MaterialButton
     private var backupBusy = false
     private var sharedBusy = false
@@ -701,6 +703,14 @@ class SettingsActivity : AppCompatActivity() {
         }
         refreshAiStatus()
 
+        section(layout, "Kindle")
+        val kindleCard = card(layout)
+        kindleStatus = hint(kindleCard, "")
+        kindleSetupButton = action(kindleCard, "Configurar «Enviar a Kindle»") {
+            com.javierrb35.bibliotecaia.kindle.KindleSetupActivity.start(this)
+        }
+        refreshKindleStatus()
+
         section(layout, getString(R.string.settings_updates))
         val updatesCard = card(layout)
         action(updatesCard, getString(R.string.settings_updates_check)) { checkUpdates() }
@@ -725,6 +735,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshAiStatus()
+        if (::kindleStatus.isInitialized) refreshKindleStatus()
         if (::sharedStatus.isInitialized) refreshSharedPanel()
         if (::backupStatus.isInitialized) refreshBackupStatus()
         if (::positionSyncStatus.isInitialized) refreshPositionSyncStatus()
@@ -1124,6 +1135,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         parent.addView(button, params)
         return button
+    }
+
+    private fun refreshKindleStatus() {
+        val config = com.javierrb35.bibliotecaia.kindle.KindleSettings.current(this)
+        kindleStatus.text = when {
+            config == null -> "Envía libros EPUB a tu Kindle por correo. Un asistente te guía paso a paso."
+            config.tested -> "Configurado: ${config.kindle}, enviando desde ${config.sender}."
+            else -> "Configurado sin prueba confirmada: ${config.kindle}, enviando desde ${config.sender}."
+        }
+        kindleSetupButton.text = if (config == null) "Configurar «Enviar a Kindle»" else "Revisar o cambiar «Enviar a Kindle»"
     }
 
     private fun hint(parent: LinearLayout, value: String): TextView {
