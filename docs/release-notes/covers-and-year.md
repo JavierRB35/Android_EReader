@@ -1,0 +1,2 @@
+- Vuelven a verse las carátulas de los libros del catálogo en los móviles que ya tenían la biblioteca conectada antes de la v0.1.309. Ese mismo fallo impedía subir a Drive los libros añadidos desde esos móviles; también queda corregido.
+- Los libros del catálogo muestran el año de publicación que trae el catálogo de Windows. La primera vez que se abra esta versión, la app vuelve a leer el catálogo una sola vez (unos minutos) para completar el año de los libros que ya tenías; no se borra ni se cambia nada más.

@@ -154,6 +154,45 @@ class PcCatalogueDeviceTest {
         assertTrue("nunca escribe en la biblioteca", root.listFiles().orEmpty().all { it.name == PcCatalogue.FOLDER })
     }
 
+    @Test fun indexFromBeforeAddedBooksIsUpgradedAndYearsAreFilledIn() = runBlocking {
+        // Index as created by v0.1.307/308: no `own`/`covers` tables, catalogue already applied.
+        PcCatalogue.closeIndexForTest()
+        context.deleteDatabase("pc_catalogue_v2.db")
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("pc_catalogue_v2.db").apply { parentFile?.mkdirs() }, null).use { old ->
+            old.execSQL("CREATE TABLE entries(hash TEXT PRIMARY KEY, dir TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, shard INTEGER, pack TEXT NOT NULL)")
+            old.execSQL("CREATE TABLE shards(n INTEGER PRIMARY KEY, name TEXT NOT NULL, sha TEXT NOT NULL, bytes INTEGER NOT NULL)")
+            old.execSQL("CREATE TABLE docs(parent TEXT NOT NULL, name TEXT NOT NULL, docId TEXT NOT NULL, size INTEGER NOT NULL, folder INTEGER NOT NULL, PRIMARY KEY(parent, name))")
+            old.execSQL("CREATE TABLE applied(pack TEXT PRIMARY KEY)")
+            old.version = 1
+        }
+        val first = epub()
+        val second = "segundo".toByteArray()
+        val third = "tercero".toByteArray()
+        val packed = pack(
+            entry(first, "Primero.epub", "Primero") { put("x", JSONArray().put(JSONArray().put("fecha de publicación").put("1998-05-01")).put(JSONArray().put("idioma").put("es"))) },
+            entry(second, "Segundo.epub", "Segundo") { put("x", JSONArray().put(JSONArray().put("año de publicación").put("1970"))) },
+            entry(third, "Tercero.epub", "Tercero") { put("x", JSONArray().put(JSONArray().put("fecha de publicación").put("2001"))) })
+        val name = pointer(1, 3, listOf(packed))
+        context.getSharedPreferences("pc_catalogue_v2", android.content.Context.MODE_PRIVATE).edit().putString("pointer", name).commit()
+        // Already in Room from the earlier catalogue read, without a year.
+        db.bookDao().insert(com.javierrb35.bibliotecaia.data.BookEntity(id = "b2", title = "Segundo", authors = null,
+            format = com.javierrb35.bibliotecaia.data.BookFormat.EPUB, fileName = "Segundo.epub", localPath = "",
+            contentHash = sha(second), sizeBytes = second.size.toLong(), addedAt = 1L))
+        db.bookDao().insert(com.javierrb35.bibliotecaia.data.BookEntity(id = "b3", title = "Tercero", authors = null,
+            format = com.javierrb35.bibliotecaia.data.BookFormat.EPUB, fileName = "Tercero.epub", localPath = "",
+            contentHash = sha(third), sizeBytes = third.size.toLong(), addedAt = 1L, originalPublicationYear = 1890))
+
+        assertNull("las carátulas ya no fallan con el índice antiguo", PcCatalogue.readCover(context, sha(first)))
+        assertNull("se vuelve a leer el catálogo una vez", PcCatalogue.pointer(context))
+        assertEquals(1, PcCatalogue.refresh(context, db).added)
+        assertEquals(1998, db.bookDao().findByHash(sha(first))?.publicationYear)
+        assertEquals(1970, db.bookDao().findByHash(sha(second))?.publicationYear)
+        val kept = requireNotNull(db.bookDao().findByHash(sha(third)))
+        assertEquals("no se pisa un año ya conocido", 1890, kept.originalPublicationYear)
+        assertNull(kept.publicationYear)
+        assertEquals(name, PcCatalogue.pointer(context))
+    }
+
     @Test fun corruptPointerIsSkippedAndOriginalsAreVerifiedBeforeUse() = runBlocking {
         val bytes = epub()
         pointer(1, 1, listOf(pack(entry(bytes, "Libro.epub", "Libro"))))
