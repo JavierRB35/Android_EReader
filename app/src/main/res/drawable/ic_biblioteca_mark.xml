@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Todo el dibujo cabe en la zona segura del icono adaptativo (círculo de
+     radio 33 alrededor de 54,54): ningún lanzador lo recorta, sea cual sea
+     la forma de la máscara. La estrella ocupa la esquina del libro. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M41,25 L67,25 Q75,25 75,33 L75,76 Q75,84 67,84 L41,84 Q33,84 33,76 L33,33 Q33,25 41,25 Z"
+    <path android:pathData="M58,27 L45,27 Q33,27 33,39 L33,69 Q33,81 45,81 L63,81 Q75,81 75,69 L75,46"
         android:fillColor="@android:color/transparent"
         android:strokeColor="#F7F8FE" android:strokeWidth="4.8"
         android:strokeLineCap="round" android:strokeLineJoin="round"/>
-    <path android:pathData="M42,44 L65,44 M42,53 L63,53 M42,62 L56,62"
+    <path android:pathData="M42,44 L60,44 M42,53 L64,53 M42,62 L56,62"
         android:fillColor="@android:color/transparent"
         android:strokeColor="#F7F8FE" android:strokeWidth="4.1"
         android:strokeLineCap="round"/>
-    <path android:pathData="M51,76 L57,76"
+    <path android:pathData="M51,74 L57,74"
         android:fillColor="@android:color/transparent"
         android:strokeColor="#F7F8FE" android:strokeWidth="3"
         android:strokeLineCap="round"/>
-    <path android:pathData="M76,13 L80.1,24.1 L91,28 L80.1,31.9 L76,43 L71.9,31.9 L61,28 L71.9,24.1 Z"
+    <path android:pathData="M69.00,25.00 L72.49,34.51 L82.00,38.00 L72.49,41.49 L69.00,51.00 L65.51,41.49 L56.00,38.00 L65.51,34.51 Z"
         android:fillColor="#9968FA"/>
 </vector>
