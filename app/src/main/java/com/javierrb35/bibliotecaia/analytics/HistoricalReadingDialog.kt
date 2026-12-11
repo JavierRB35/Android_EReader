@@ -32,7 +32,7 @@ internal object HistoricalReadingDialog {
                         allDates || !saved.visibleIn(hashes, scope.window.from, scope.window.until))
                 }
                 fun title(hash: String) = books.firstOrNull { it.first == hash }?.second ?: "Obra sin ficha"
-                val labels = records.map { (_, r) -> "${title(r.bookHash)} · ${r.date ?: "Fecha desconocida"}\n${r.note}" }
+                val labels = records.map { (_, r) -> "${title(r.bookHash)} · ${r.date ?: r.started?.let { "desde $it, en curso" } ?: "Fecha desconocida"}\n${r.note}" }
                 val dateToggle = if (allDates) "Solo período seleccionado" else "Todos los recuerdos (sin filtro temporal)"
                 MaterialAlertDialogBuilder(activity).setTitle("Histórico no medido")
                     .setItems((listOf("Añadir recuerdo de lectura", dateToggle) + labels).toTypedArray()) { _, i ->

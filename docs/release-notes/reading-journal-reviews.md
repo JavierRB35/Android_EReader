@@ -1,0 +1,5 @@
+- Nuevo «Mi lectura» en la ficha de cada libro, junto al estado: apunta cuándo lo leíste (fecha de inicio y de fin) y añade una lectura nueva cada vez que lo releas. La lista muestra la primera lectura, la segunda, etc., y la que tengas en curso.
+- Valoración del libro con estrellas (de media a cinco) y un comentario tipo reseña. La ficha muestra el resumen, por ejemplo «4,5/5 · 2 lecturas».
+- Al guardar una lectura terminada, el libro pasa a «Leído»; si empiezas una relectura, pasa a «Leyendo».
+- Las lecturas y la valoración se guardan en el dispositivo y viajan en la copia de seguridad íntegra. Las lecturas también aparecen en el panel de lectura como «Histórico no medido», sin sumar minutos inventados.
+- El botón de favorito de la ficha pasa a ser una estrella (☆/★) para dejar sitio a «Mi lectura».

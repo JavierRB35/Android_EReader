@@ -132,6 +132,9 @@ class BookDetailActivity : AppCompatActivity() {
             }.show()
         }
         findViewById<View>(R.id.btnFavorite).setOnClickListener { toggleFavorite() }
+        findViewById<View>(R.id.btnReadingJournal).setOnClickListener {
+            ReadingJournalActivity.start(this, bookId)
+        }
         findViewById<View>(R.id.btnLink).setOnClickListener { linkLauncher.launch(arrayOf("*/*")) }
         findViewById<View>(R.id.btnRemoveLocalCopy).setOnClickListener { confirmRemoveLocalCopy() }
         findViewById<View>(R.id.btnDeleteEverywhere).setOnClickListener { anchor ->
@@ -646,8 +649,24 @@ class BookDetailActivity : AppCompatActivity() {
                 renderSynopsisSection(loaded.id)
                 renderSynopsisStatus(loaded.id)
                 showAssignments(loaded.id)
+                renderReadingJournal(loaded)
             }
         }
+    }
+
+    /** Resumen de «Mi lectura» en la fila del estado: valoración y número de lecturas. */
+    private suspend fun renderReadingJournal(b: BookEntity) {
+        val summary = try {
+            withContext(Dispatchers.IO) {
+                com.javierrb35.bibliotecaia.data.ReadingJournal(db, "").load(b.contentHash).summary
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+        val label = summary?.let { ReadingJournalSummaryText.label(it) }
+            ?: getString(R.string.detail_reading_journal_empty)
+        findViewById<TextView>(R.id.txtReadingJournal).text = label
+        findViewById<View>(R.id.btnReadingJournal).contentDescription =
+            getString(R.string.detail_reading_journal_content, summary?.let { ReadingJournalSummaryText.spoken(it) } ?: "")
     }
 
     private fun show(b: BookEntity) {
@@ -697,7 +716,7 @@ class BookDetailActivity : AppCompatActivity() {
                 TempReadingCache.valid(cacheDir, b.contentHash, b.sizeBytes))
         findViewById<View>(R.id.btnAi).isEnabled = b.format.name != "PDF"
         findViewById<TextView>(R.id.btnFavorite).apply {
-            setText(if (b.favorite) R.string.detail_favorite_selected else R.string.detail_favorite_short)
+            setText(if (b.favorite) R.string.detail_favorite_icon_on else R.string.detail_favorite_icon_off)
             contentDescription = getString(if (b.favorite) R.string.btn_unfavorite else R.string.btn_favorite)
         }
     }
