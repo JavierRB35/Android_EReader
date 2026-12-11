@@ -1,3 +1,9 @@
+# Mi lectura: historial de lecturas y valoración (11/12/2026)
+
+- Petición del propietario: registrar cuándo se leyó cada libro (también relecturas) y valorarlo con estrellas y comentario tipo reseña. Rama `claude/project-thread-n160h4`.
+- Diseño: reutiliza `reading_analytics_edits` (HISTORICAL con `started` opcional; REVIEW nuevo), sin migración Room y ya incluido en la copia íntegra. Pantalla `ui/ReadingJournalActivity` (por código), acceso desde la fila del estado de la ficha; las lecturas siguen apareciendo en el panel como «Histórico no medido». Detalle en `docs/qa/REGRESSION_REGISTER.md`.
+- Pendiente: CI del PR, publicación y prueba física.
+
 # CI de Android 16: ANR del sistema en máquinas de 2 vCPU (08/12/2026)
 
 - Los fallos de foco del job API 36 (desde ~10:00 UTC del 08/12) se debían a las máquinas pequeñas (2 vCPU/7 GB) que GitHub asigna a repositorios privados: el sistema del emulador da ANR al arrancar y su diálogo retiene el foco. Con el repositorio público (4 vCPU) pasó 8/8. Reproducido y corregido simulando 2 vCPU/7 GB; detalle y pruebas en `docs/qa/REGRESSION_REGISTER.md`. Si el repositorio vuelve a ser privado, el preflight absorbe esos ANR de arranque sin relajar pruebas.
