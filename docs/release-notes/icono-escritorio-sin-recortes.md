@@ -1,0 +1,1 @@
+- El icono de la app en el escritorio ya se ve entero en cualquier forma de icono (círculo, squircle, lágrima…): el libro mantiene su tamaño y la estrella violeta pasa a ocupar su esquina superior derecha, en vez de salirse por el borde.

@@ -1,3 +1,10 @@
+# Icono del escritorio sin recortes (11/12/2026)
+
+- Petición del propietario: el icono salía recortado por los bordes y quería verlo entero sin que se hiciera más pequeño. Rama `claude/project-thread-oho1m3`.
+- Causa: en `ic_biblioteca_mark` (capa delantera del icono adaptativo, monocromo y splash de Android 12+) el libro llegaba a radio ~36 y la estrella a ~46, fuera de la zona segura (radio 33 alrededor de 54,54), así que cada lanzador recortaba esquinas y estrella.
+- Arreglo: el libro mantiene su anchura (42) y pierde 5 de alto, con esquinas más redondeadas; la estrella entra en la esquina superior derecha del libro, que queda abierta. Radio máximo ~32,7. Prueba permanente `LauncherIconSafeZoneTest` (JVM).
+- Pendiente: CI y verlo en el teléfono.
+
 # CI de Android 16: ANR del sistema en máquinas de 2 vCPU (08/12/2026)
 
 - Los fallos de foco del job API 36 (desde ~10:00 UTC del 08/12) se debían a las máquinas pequeñas (2 vCPU/7 GB) que GitHub asigna a repositorios privados: el sistema del emulador da ANR al arrancar y su diálogo retiene el foco. Con el repositorio público (4 vCPU) pasó 8/8. Reproducido y corregido simulando 2 vCPU/7 GB; detalle y pruebas en `docs/qa/REGRESSION_REGISTER.md`. Si el repositorio vuelve a ser privado, el preflight absorbe esos ANR de arranque sin relajar pruebas.
