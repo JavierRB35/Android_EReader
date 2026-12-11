@@ -74,7 +74,7 @@ class ReadingJournalActivity : AppCompatActivity() {
     private lateinit var ratingLabel: TextView
     private lateinit var comment: EditText
     private lateinit var reviewDate: TextView
-    private lateinit var saveReview: MaterialButton
+    private lateinit var saveReviewButton: MaterialButton
     private lateinit var deleteReview: MaterialButton
     private lateinit var readingsList: LinearLayout
     private lateinit var readingsEmpty: TextView
@@ -155,11 +155,11 @@ class ReadingJournalActivity : AppCompatActivity() {
         body.addView(reviewDate, wide())
         val reviewActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         deleteReview = button("Borrar", primary = false) { confirmDeleteReview() }
-        saveReview = button("Guardar valoración", primary = true) { saveReview() }.apply {
+        saveReviewButton = button("Guardar valoración", primary = true) { saveReview() }.apply {
             id = R.id.readingJournalSaveReview
         }
         reviewActions.addView(deleteReview, LinearLayout.LayoutParams(0, -2, 1f))
-        reviewActions.addView(saveReview, LinearLayout.LayoutParams(0, -2, 2f).apply { marginStart = dp(10) })
+        reviewActions.addView(saveReviewButton, LinearLayout.LayoutParams(0, -2, 2f).apply { marginStart = dp(10) })
         body.addView(reviewActions, wide())
 
         val readingsHeader = LinearLayout(this).apply {
@@ -262,7 +262,7 @@ class ReadingJournalActivity : AppCompatActivity() {
         updateRatingLabel(BookReview.halfStarsOf(rating.rating))
         reviewDate.text = review?.let { "Valoración guardada el ${format(it.date)}" } ?: "Aún no has valorado este libro."
         deleteReview.isEnabled = review != null
-        saveReview.isEnabled = reviewDirty
+        saveReviewButton.isEnabled = reviewDirty
         renderReadings(next.readings)
     }
 
@@ -273,7 +273,7 @@ class ReadingJournalActivity : AppCompatActivity() {
 
     private fun markDirty() {
         reviewDirty = true
-        if (::saveReview.isInitialized) saveReview.isEnabled = true
+        if (::saveReviewButton.isInitialized) saveReviewButton.isEnabled = true
     }
 
     private fun renderReadings(entries: List<ReadingJournal.Entry>) {
