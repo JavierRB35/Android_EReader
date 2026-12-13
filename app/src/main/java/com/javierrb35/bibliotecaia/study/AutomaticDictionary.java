@@ -154,7 +154,17 @@ public final class AutomaticDictionary {
             if(tracking==observer) tracking=null;
             if(observers.isEmpty() && window.getCallback()==this) window.setCallback(previous);
         }
+        /** New user input means a later toolbar belongs to a new selection. */
+        private void userInput() {
+            for(int i=0;i<observers.size();i++) observers.get(i).refuseLateMode=false;
+        }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+            if(event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN) userInput();
+            return super.dispatchTouchEvent(event);
+        }
         @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+            if(event.getKeyCode()!=android.view.KeyEvent.KEYCODE_BACK &&
+                event.getAction()==android.view.KeyEvent.ACTION_DOWN) userInput();
             if(event.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK) {
                 if(event.getAction()==android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) {
                     tracking=null;
@@ -186,6 +196,15 @@ public final class AutomaticDictionary {
         final TextView text;
         AutomaticDictionary dictionary;
         boolean observing, modeActive, suppressed, backKeyTracking;
+        /**
+         * Android finishes a selection asynchronously, once the TextClassifier
+         * answers or times out (200-500 ms), and then re-applies the selected
+         * range and starts its toolbar. After Back dismisses a word, until the
+         * user touches or types again, any selection that reappears is that
+         * stale platform request: collapse it and refuse its toolbar, otherwise
+         * the dismissed word and its dictionary come back on their own.
+         */
+        boolean refuseLateMode;
         android.view.ActionMode actionMode;
         androidx.activity.OnBackPressedCallback back;
         NativeBackWindow windowBack;
@@ -195,11 +214,21 @@ public final class AutomaticDictionary {
             text.addOnAttachStateChangeListener(this);
             if(text.isAttachedToWindow()) onViewAttachedToWindow(text);
         }
-        void start(android.view.ActionMode mode) {
+        /** @return false when the toolbar belongs to a selection already dismissed. */
+        boolean start(android.view.ActionMode mode) {
+            if(refuseLateMode) {
+                // Returning false from onCreateActionMode makes the platform
+                // drop this toolbar and collapse the selection it re-applied.
+                suppressed=true;
+                suppressedStart=Math.min(text.getSelectionStart(),text.getSelectionEnd());
+                suppressedEnd=Math.max(text.getSelectionStart(),text.getSelectionEnd());
+                return false;
+            }
             actionMode=mode;
             modeActive=true;
             // A delayed platform toolbar must not resurrect a dismissed range.
             refresh();
+            return true;
         }
         void refresh() {
             if(!observing) return;
@@ -207,6 +236,11 @@ public final class AutomaticDictionary {
             CharSequence value=text.getText();
             int start=Math.min(a,b),end=Math.max(a,b);
             boolean valid=start>=0 && end>start && end<=value.length();
+            if(valid && refuseLateMode) {
+                if(value instanceof android.text.Spannable)
+                    android.text.Selection.setSelection((android.text.Spannable)value,end);
+                valid=false;
+            }
             if(!valid) suppressed=false;
             if(suppressed && (start!=suppressedStart || end!=suppressedEnd)) suppressed=false;
             String word=valid && !suppressed && (text.hasFocus() || modeActive)
@@ -234,6 +268,7 @@ public final class AutomaticDictionary {
         private void dismissSelection() {
             android.view.ActionMode mode=actionMode;
             stop();
+            refuseLateMode=true;
             CharSequence value=text.getText();
             if(value instanceof android.text.Spannable) {
                 int end=text.getSelectionEnd();
@@ -279,6 +314,7 @@ public final class AutomaticDictionary {
             stop();
             observing=false;
             backKeyTracking=false;
+            refuseLateMode=false;
             text.setOnKeyListener(null);
             if(windowBack!=null) { windowBack.detach(this); windowBack=null; }
             if(back!=null) { back.remove(); back=null; }
