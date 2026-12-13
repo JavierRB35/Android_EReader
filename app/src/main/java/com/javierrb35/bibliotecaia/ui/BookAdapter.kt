@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.DiffUtil
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.javierrb35.bibliotecaia.R
 import com.javierrb35.bibliotecaia.data.BookEntity
+import com.javierrb35.bibliotecaia.data.LibraryRatings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -25,6 +26,22 @@ class BookAdapter(
     private val items = mutableListOf<BookEntity>()
     private var editions: Map<String, List<BookEntity>> = emptyMap()
     private var selectedIds: Set<String> = emptySet()
+    // «Mi lectura»: SHA-256 del original → medias estrellas; solo obras valoradas.
+    private var ratings: Map<String, Int> = emptyMap()
+
+    /** Refresca solo la línea de datos de las fichas cuya valoración cambia. */
+    fun showRatings(next: Map<String, Int>) {
+        if (next == ratings) return
+        val old = ratings
+        ratings = next.toMap()
+        items.forEachIndexed { index, book ->
+            if (variants(book).any { old[it.contentHash] != next[it.contentHash] })
+                notifyItemChanged(index, RATING_PAYLOAD)
+        }
+    }
+
+    private fun halfStars(book: BookEntity): Int =
+        ratings[book.contentHash] ?: variants(book).firstNotNullOfOrNull { ratings[it.contentHash] } ?: 0
     fun showSelection(ids: Set<String>) {
         val changed = (selectedIds - ids) + (ids - selectedIds)
         selectedIds = ids.toSet()
@@ -45,8 +62,9 @@ class BookAdapter(
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it == SELECTION_PAYLOAD || it == COVER_PAYLOAD }) {
+        if (payloads.isNotEmpty() && payloads.all { it == SELECTION_PAYLOAD || it == COVER_PAYLOAD || it == RATING_PAYLOAD }) {
             val book = items[position]
+            if (RATING_PAYLOAD in payloads) bindMeta(holder, book, variants(book))
             if (SELECTION_PAYLOAD in payloads) bindSelection(holder, book)
             if (COVER_PAYLOAD in payloads && holder.fallback.visibility == View.VISIBLE) {
                 if (holder.job?.isActive == true) holder.coverRefreshPending = true
@@ -58,6 +76,7 @@ class BookAdapter(
     private companion object {
         const val SELECTION_PAYLOAD = "book_selection"
         const val COVER_PAYLOAD = "book_cover"
+        const val RATING_PAYLOAD = "book_rating"
     }
 
     // A cover becoming available must not invalidate every row or restart
@@ -107,6 +126,7 @@ class BookAdapter(
         var job: Job? = null
         var boundId: String? = null
         var coverRefreshPending = false
+        var spokenMeta: CharSequence = ""
     }
 
     override fun getItemViewType(position: Int) = mode.ordinal
@@ -129,6 +149,22 @@ class BookAdapter(
         holder.title.text = book.title
         holder.authors.text = book.authors ?: ""
         val variants = variants(book)
+        holder.coverTitle.text = book.title
+        holder.cover.setImageDrawable(null)
+        holder.fallback.visibility = View.VISIBLE
+        bindMeta(holder, book, variants)
+        bindSelection(holder, book)
+        holder.itemView.setOnClickListener { onClick(book) }
+        holder.itemView.setOnLongClickListener(if (onLongClick == null) null else View.OnLongClickListener {
+            onLongClick.invoke(book)
+            true
+        })
+        loadCover(holder, book, variants)
+    }
+
+    /** Año, valoración, descarga y serie; progreso y descripción accesible. */
+    private fun bindMeta(holder: Holder, book: BookEntity, variants: List<BookEntity>) {
+        val context = holder.itemView.context
         // Prefer a sourced original publication year, never a file/creation date.
         val year = book.originalPublicationYear
             ?: variants.firstNotNullOfOrNull { it.originalPublicationYear }
@@ -140,25 +176,21 @@ class BookAdapter(
                 " nº " + (if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()) } ?: "")
         }.orEmpty()
         // Series last: a long name is ellipsized without hiding «No descargado».
-        holder.format.text = (if (book.favorite) "$yearLabel  ★" else yearLabel) +
-            (if (variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) })
-                " · " + context.getString(R.string.central_not_downloaded) else "") + seriesLabel
+        val halfStars = halfStars(book)
+        val head = if (book.favorite) "$yearLabel  ★" else yearLabel
+        val tail = (if (variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) })
+            " · " + context.getString(R.string.central_not_downloaded) else "") + seriesLabel
+        // «Mi lectura»: the stars right after the year, only when the book is rated.
+        holder.format.text = head + (if (halfStars > 0) " · " + LibraryRatings.glyphs(halfStars) else "") + tail
+        holder.spokenMeta = head + (if (halfStars > 0) ", " + LibraryRatings.spoken(halfStars) else "") + tail
         val percent = (book.progress.coerceIn(0f, 1f) * 100).roundToInt()
         holder.progress.setProgressCompat(percent, false)
         holder.progress.visibility = if (percent > 0) View.VISIBLE else View.GONE
         holder.progressText.text = if (percent > 0) context.getString(R.string.bia_progress, percent) else context.getString(R.string.bia_not_started)
-        holder.coverTitle.text = book.title
-        holder.cover.setImageDrawable(null)
-        holder.fallback.visibility = View.VISIBLE
-        holder.itemView.contentDescription = context.getString(R.string.bia_missing_cover_description, book.title) +
-            ", ${book.authors.orEmpty()}, ${holder.format.text}, ${holder.progressText.text}"
-        bindSelection(holder, book)
-        holder.itemView.setOnClickListener { onClick(book) }
-        holder.itemView.setOnLongClickListener(if (onLongClick == null) null else View.OnLongClickListener {
-            onLongClick.invoke(book)
-            true
-        })
-        loadCover(holder, book, variants)
+        holder.itemView.contentDescription = if (holder.fallback.visibility == View.VISIBLE)
+            context.getString(R.string.bia_missing_cover_description, book.title) +
+                ", ${book.authors.orEmpty()}, ${holder.spokenMeta}, ${holder.progressText.text}"
+        else "${book.title}, ${book.authors.orEmpty()}, ${holder.spokenMeta}, ${holder.progressText.text}"
     }
 
     private fun loadCover(holder: Holder, book: BookEntity, variants: List<BookEntity>) {
@@ -175,7 +207,7 @@ class BookAdapter(
                 if (bitmap != null) {
                     holder.cover.setImageBitmap(bitmap)
                     holder.fallback.visibility = View.GONE
-                    holder.itemView.contentDescription = "${book.title}, ${book.authors.orEmpty()}, ${holder.format.text}, ${holder.progressText.text}"
+                    holder.itemView.contentDescription = "${book.title}, ${book.authors.orEmpty()}, ${holder.spokenMeta}, ${holder.progressText.text}"
                 } else if (retry) loadCover(holder, book, variants)
             }
         }
