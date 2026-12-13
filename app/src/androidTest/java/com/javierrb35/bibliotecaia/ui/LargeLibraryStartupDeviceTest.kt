@@ -36,6 +36,8 @@ class LargeLibraryStartupDeviceTest {
         fail("Timeout: $what")
     }
 
+    private companion object { const val FUTURE = 9_000_000_000_000L }
+
     private fun book(i: Int, path: String = "", opened: Long? = null) =
         BookEntity("startup-$i", "Arranque $i", "Autora", BookFormat.EPUB, "Arranque $i.epub", path,
             "%064x".format(0x9100000 + i), 10L, i.toLong(), lastOpenedAt = opened)
@@ -45,12 +47,13 @@ class LargeLibraryStartupDeviceTest {
         try {
             runBlocking {
                 db.backupDao().insertBooksIgnore(listOf(
-                    book(1, "/x/1.epub", 1_000), book(2, "/x/2.epub", 3_000), book(3, "/x/3.epub", 2_000),
-                    book(4, "", 9_000), // remote: opened but no local copy
+                    // Far-future stamps: other tests' books in the shared database must not outrank these.
+                    book(1, "/x/1.epub", FUTURE + 1_000), book(2, "/x/2.epub", FUTURE + 3_000), book(3, "/x/3.epub", FUTURE + 2_000),
+                    book(4, "", FUTURE + 9_000), // remote: opened but no local copy
                     book(5, "/x/5.epub", null))) // local but never opened
                 val ids = db.backupDao().recentlyOpenedLocal(10).map { it.id }.filter { it.startsWith("startup-") }
                 assertEquals(listOf("startup-2", "startup-3", "startup-1"), ids)
-                assertTrue(db.backupDao().recentlyOpenedLocal(2).size <= 2)
+                assertEquals(listOf("startup-2", "startup-3"), db.backupDao().recentlyOpenedLocal(2).map { it.id })
             }
         } finally {
             db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'startup-%'")
