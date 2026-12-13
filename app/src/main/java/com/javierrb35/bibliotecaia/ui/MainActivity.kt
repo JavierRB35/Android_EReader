@@ -459,6 +459,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnStorageSetup).visibility =
             if (StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
         setCentralMode(centralFlow.value.first)
+        // «Mi lectura»: stars on rated cards; only REVIEW rows, read off the main thread.
+        lifecycleScope.launch {
+            val ratings = withContext(Dispatchers.IO) {
+                com.javierrb35.bibliotecaia.data.LibraryRatings.load(db.readingAnalyticsEditDao())
+            }
+            adapter.showRatings(ratings)
+        }
         lifecycleScope.launch {
             if (centralFlow.value.first && BackupRoutine.centralUri(applicationContext) != null &&
                 !SharedLibrary.namedFolderMode(applicationContext)) refreshCentralCatalogue()

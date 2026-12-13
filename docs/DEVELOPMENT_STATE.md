@@ -4,6 +4,11 @@
 - Causa (análisis de código; sin medición física previa): `MainActivity.setCentralMode` leía en el hilo principal las 152.604 huellas del catálogo (`PcCatalogue.hashes`) en `onCreate`, aunque solo las usa la vista «Biblioteca completa» de bibliotecas pequeñas; y `onResume` cargaba los 152.604 libros (`booksAll()`) solo para elegir «Retomar lectura». La consulta de libros locales en sí es barata (banco sintético en SQLite de escritorio: 14 ms frente a 295 ms de `SELECT * FROM books`).
 - Arreglo: huellas solo en vista completa y en `Dispatchers.IO`; `BackupDao.recentlyOpenedLocal(limit)`; la ficha usa `BackupRoutine.browseContains` (consulta por clave). `PerfLog.firstList` registra «Arranque: primera lista (vista, N libros) en X s». Prueba `LargeLibraryStartupDeviceTest`. Pendiente: CI y medición en el teléfono.
 
+# Estrellas de «Mi lectura» en las fichas de la Biblioteca (13/12/2026)
+
+- Petición del propietario: las fichas de la pantalla Biblioteca muestran la valoración en estrellas como un dato más, solo si el libro la tiene. Rama `claude/project-thread-efc9x6`.
+- Diseño: `data/LibraryRatings` lee solo las filas REVIEW de `reading_analytics_edits` (por páginas de 500, en `Dispatchers.IO`, al volver a la pantalla) y entrega SHA-256 → medias estrellas; `BookAdapter.showRatings` refresca con payload solo las fichas cuya valoración cambia (sin recargar carátulas). No toca la carga del catálogo (152.604 libros) ni Room. Detalle en `docs/qa/REGRESSION_REGISTER.md`.
+
 # Mi lectura: historial de lecturas y valoración (11/12/2026)
 
 - Petición del propietario: registrar cuándo se leyó cada libro (también relecturas) y valorarlo con estrellas y comentario tipo reseña. Rama `claude/project-thread-n160h4`.

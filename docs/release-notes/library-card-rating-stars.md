@@ -1,0 +1,2 @@
+- Las fichas de la Biblioteca muestran las estrellas que le has dado a cada libro en «Mi lectura» (por ejemplo «1605 · ★★★★½»), junto al año. Solo aparecen en los libros valorados; si valoraste otra edición de la misma obra, también se ven.
+- Al volver de valorar un libro, su ficha se actualiza sin recargar toda la lista.
