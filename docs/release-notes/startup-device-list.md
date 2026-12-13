@@ -1,0 +1,2 @@
+- Arranque más rápido con bibliotecas grandes: la lista «En este dispositivo» ya no espera a leer todas las huellas del catálogo de Drive (más de 150.000) ni carga todos los libros para preparar «Retomar lectura».
+- Ajustes → «Ver tiempos medidos» muestra ahora cuánto tarda en aparecer la primera lista de libros al abrir la app.

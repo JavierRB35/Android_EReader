@@ -244,6 +244,13 @@ internal object PcCatalogue {
         return set
     }
 
+    /** One-book membership by primary key; never reads every hash (main-thread safe). */
+    fun contains(context: Context, hash: String): Boolean {
+        cachedHashes?.let { if (it.first == version) return hash in it.second }
+        return index(context).rawQuery("SELECT 1 FROM entries WHERE hash=? LIMIT 1", arrayOf(hash))
+            .use { it.moveToFirst() }
+    }
+
     private fun saveDocs(db: SQLiteDatabase, parent: String, docs: List<Doc>) {
         db.beginTransaction()
         try {
