@@ -1,0 +1,1 @@
+- Diccionario: si pulsas Atrás justo después de seleccionar una palabra, antes de que aparezca la barra de Copiar/Definir, la palabra y su definición ya no vuelven a aparecer solas un instante después.

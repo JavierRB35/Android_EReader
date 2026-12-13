@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ids de la pantalla «Mi lectura» (construida por código) para pruebas y accesibilidad. -->
+<resources>
+    <item name="readingJournalScroll" type="id" />
+    <item name="readingJournalRating" type="id" />
+    <item name="readingJournalComment" type="id" />
+    <item name="readingJournalSaveReview" type="id" />
+    <item name="readingJournalAddReading" type="id" />
+    <item name="readingJournalReadings" type="id" />
+    <item name="readingJournalStartDate" type="id" />
+    <item name="readingJournalEndDate" type="id" />
+    <item name="readingJournalNote" type="id" />
+    <item name="readingJournalReviewDate" type="id" />
+</resources>

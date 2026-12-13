@@ -35,6 +35,7 @@ data class ReadingAnalyticsEdit(
             "BOOK_PROFILE" -> require(ReadingBibliographicProfile.decode(payload).id == id)
             "BOOK_RELATION" -> require(ReadingBookRelation.decode(payload).id == id)
             "HISTORICAL" -> require(HistoricalReading.decode(payload).id == id)
+            BookReview.KIND -> require(BookReview.decode(payload).id == id)
             "ANNOTATION_RELATION" -> require(AnnotationRelation.decode(payload).id == id)
             else -> throw IllegalArgumentException("Tipo de edición analítica no compatible.")
         }
@@ -86,6 +87,9 @@ abstract class ReadingAnalyticsEditDao {
     abstract suspend fun kindPage(kind: String, afterId: String, limit: Int): List<ReadingAnalyticsEdit>
     @Query("SELECT * FROM reading_analytics_edits WHERE id = :id")
     abstract suspend fun find(id: String): ReadingAnalyticsEdit?
+    /** Candidate rows of one book; callers decode and re-check the hash. */
+    @Query("SELECT * FROM reading_analytics_edits WHERE kind = :kind AND instr(payload, :bookHash) > 0 ORDER BY id")
+    abstract suspend fun kindForBook(kind: String, bookHash: String): List<ReadingAnalyticsEdit>
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     protected abstract suspend fun put(edit: ReadingAnalyticsEdit)
 

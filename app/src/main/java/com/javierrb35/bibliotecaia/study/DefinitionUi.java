@@ -174,13 +174,14 @@ public final class DefinitionUi {
                 }
             }
             @Override public boolean onCreateActionMode(ActionMode mode,Menu menu){
+                // A late platform toolbar for a selection Back already dismissed.
+                if(!automatic.start(mode))return false;
                 preserveNativeTextActions(menu);
                 ensureDefine(menu);
                 ensureAnnotate(menu);
                 ensureUnderline(menu);
                 ensureExplainFragment(menu);
                 ensureViewSavedMark(menu,false);
-                automatic.start(mode);
                 reportSelection();
                 return true;
             }

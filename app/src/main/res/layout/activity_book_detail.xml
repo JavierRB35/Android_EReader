@@ -124,18 +124,54 @@
                     android:textColor="@color/bia_accent" />
             </LinearLayout>
 
+            <!-- Mi lectura: fechas de cada lectura y valoración. Comparte fila con el
+                 estado para no añadir altura a la ficha compacta. -->
+            <LinearLayout
+                android:id="@+id/btnReadingJournal"
+                android:layout_width="118dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:paddingStart="10dp"
+                android:paddingEnd="8dp"
+                android:background="@drawable/bg_book_detail_row"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/detail_reading_journal"
+                    android:textStyle="bold"
+                    android:textSize="13sp"
+                    android:textColor="@color/bia_text" />
+
+                <TextView
+                    android:id="@+id/txtReadingJournal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="@string/detail_reading_journal_empty"
+                    android:textSize="11sp"
+                    android:textColor="@color/bia_accent" />
+            </LinearLayout>
+
+            <!-- Favorito queda como icono (★ como en la lista de la biblioteca). -->
             <TextView
                 android:id="@+id/btnFavorite"
-                android:layout_width="124dp"
+                android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_book_detail_row"
                 android:gravity="center"
                 android:clickable="true"
                 android:focusable="true"
-                android:textSize="13sp"
-                android:textColor="@color/bia_text"
-                android:text="@string/detail_favorite_short" />
+                android:textSize="20sp"
+                android:textColor="@color/bia_accent"
+                android:text="@string/detail_favorite_icon_off" />
         </LinearLayout>
 
         <TextView

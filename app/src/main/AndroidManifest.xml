@@ -82,6 +82,7 @@
         <activity android:name=".ai.AiSetupActivity" android:exported="false" />
         <activity android:name=".ai.AiChatActivity" android:exported="false" />
         <activity android:name=".kindle.KindleSetupActivity" android:exported="false" />
+        <activity android:name=".ui.ReadingJournalActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".reader.epub.EpubReaderActivity" android:exported="false" />
         <activity android:name=".reader.mobi.MobiReaderActivity" android:exported="false" />
     </application>

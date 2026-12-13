@@ -1,3 +1,9 @@
+# Mi lectura: historial de lecturas y valoración (11/12/2026)
+
+- Petición del propietario: registrar cuándo se leyó cada libro (también relecturas) y valorarlo con estrellas y comentario tipo reseña. Rama `claude/project-thread-n160h4`.
+- Diseño: reutiliza `reading_analytics_edits` (HISTORICAL con `started` opcional; REVIEW nuevo), sin migración Room y ya incluido en la copia íntegra. Pantalla `ui/ReadingJournalActivity` (por código), acceso desde la fila del estado de la ficha; las lecturas siguen apareciendo en el panel como «Histórico no medido». Detalle en `docs/qa/REGRESSION_REGISTER.md`.
+- CI del PR 227 en verde (5/5, f665261); fusión y publicación autorizadas por el propietario. Pendiente: prueba física.
+
 # Icono del escritorio sin recortes (11/12/2026)
 
 - Petición del propietario: el icono salía recortado por los bordes y quería verlo entero sin que se hiciera más pequeño. Rama `claude/project-thread-oho1m3`.
