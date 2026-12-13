@@ -691,9 +691,9 @@ class BookDetailActivity : AppCompatActivity() {
             getString(R.string.detail_status_content, status)
 
         val fileAvailable = b.localPath.isNotBlank() && java.io.File(b.localPath).isFile
-        val centralHashes = BackupRoutine.browseHashes(applicationContext)
-        val inCentral = centralHashes?.contains(b.contentHash) == true
-        val centralUnknown = centralHashes == null && BackupRoutine.centralUri(applicationContext) != null
+        val central = BackupRoutine.browseContains(applicationContext, b.contentHash)
+        val inCentral = central == true
+        val centralUnknown = central == null && BackupRoutine.centralUri(applicationContext) != null
         findViewById<TextView>(R.id.txtDetailFile).apply {
             text = if (fileAvailable)
                 getString(R.string.detail_file_compact, b.fileName)

@@ -103,6 +103,12 @@ object BackupRoutine {
             com.javierrb35.bibliotecaia.sync.PcCatalogue.hashes(context)
         else centralHashes(context)
 
+    /** Membership of one book in [browseHashes] without materialising the whole set. */
+    fun browseContains(context: Context, hash: String): Boolean? =
+        if (com.javierrb35.bibliotecaia.sync.PcCatalogue.active(context))
+            com.javierrb35.bibliotecaia.sync.PcCatalogue.contains(context, hash)
+        else centralHashes(context)?.contains(hash)
+
     private fun rememberCentral(context: Context, uri: Uri, hashes: Set<String>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("central_index_uri", uri.toString())

@@ -1,3 +1,9 @@
+# Arranque lento de la lista del dispositivo (13/12/2026)
+
+- Pregunta del propietario: por qué tarda tanto al abrir la app en mostrar los libros del dispositivo. Rama `claude/project-thread-daisjf`.
+- Causa (análisis de código; sin medición física previa): `MainActivity.setCentralMode` leía en el hilo principal las 152.604 huellas del catálogo (`PcCatalogue.hashes`) en `onCreate`, aunque solo las usa la vista «Biblioteca completa» de bibliotecas pequeñas; y `onResume` cargaba los 152.604 libros (`booksAll()`) solo para elegir «Retomar lectura». La consulta de libros locales en sí es barata (banco sintético en SQLite de escritorio: 14 ms frente a 295 ms de `SELECT * FROM books`).
+- Arreglo: huellas solo en vista completa y en `Dispatchers.IO`; `BackupDao.recentlyOpenedLocal(limit)`; la ficha usa `BackupRoutine.browseContains` (consulta por clave). `PerfLog.firstList` registra «Arranque: primera lista (vista, N libros) en X s». Prueba `LargeLibraryStartupDeviceTest`. Pendiente: CI y medición en el teléfono.
+
 # Estrellas de «Mi lectura» en las fichas de la Biblioteca (13/12/2026)
 
 - Petición del propietario: las fichas de la pantalla Biblioteca muestran la valoración en estrellas como un dato más, solo si el libro la tiene. Rama `claude/project-thread-efc9x6`.

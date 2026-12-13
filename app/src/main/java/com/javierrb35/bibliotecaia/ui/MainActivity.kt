@@ -133,7 +133,15 @@ class MainActivity : AppCompatActivity() {
                 renderSelection()
             }
         }
-        centralFlow.value = central to BackupRoutine.browseHashes(applicationContext)
+        // The catalogue hashes are only read by the complete view, and reading them
+        // (152.604 rows) on the main thread froze the first frame of the device view.
+        val kept = centralFlow.value.second.takeIf { central && centralFlow.value.first }
+        centralFlow.value = central to kept
+        hashesLoad?.cancel()
+        hashesLoad = if (!central) null else lifecycleScope.launch {
+            val hashes = withContext(Dispatchers.IO) { BackupRoutine.browseHashes(applicationContext) }
+            if (centralFlow.value.first) centralFlow.value = true to hashes
+        }
         findViewById<TextView>(R.id.btnCentralLibrary).setText(
             if (central) R.string.central_device else R.string.central_complete)
         findViewById<TextView>(R.id.txtTitle).text =
@@ -141,6 +149,16 @@ class MainActivity : AppCompatActivity() {
             else intent.getStringExtra(EXTRA_COLLECTION_NAME)?.let {
                 getString(R.string.collection_view_title, it)
             } ?: getString(R.string.central_device_title)
+    }
+
+    private var hashesLoad: kotlinx.coroutines.Job? = null
+
+    /** Most recent local book for «Retomar lectura», without loading the catalogue. */
+    private suspend fun recentLocalBook() = withContext(Dispatchers.IO) {
+        db.backupDao().recentlyOpenedLocal(RECENT_CANDIDATES).firstOrNull {
+            java.io.File(it.localPath).isFile &&
+                LibraryBatchQueue.PendingCopy.of(it) !in pendingRemovalCopies.value.orEmpty()
+        }
     }
 
     private fun openCentral() {
@@ -459,10 +477,7 @@ class MainActivity : AppCompatActivity() {
             BackupRoutine.refreshOnLibraryOpen(applicationContext, BuildConfig.VERSION_NAME)
         // Retomar lectura is local UI; it must not await a remote pull.
         lifecycleScope.launch {
-            val latest = db.backupDao().booksAll().filter {
-                it.lastOpenedAt != null && it.localPath.isNotBlank() && java.io.File(it.localPath).isFile &&
-                    LibraryBatchQueue.PendingCopy.of(it) !in pendingRemovalCopies.value.orEmpty()
-            }.maxByOrNull { it.lastOpenedAt ?: 0L }
+            val latest = recentLocalBook()
             val card = findViewById<View>(R.id.recentBookCard)
             recentCopy = latest?.let { LibraryBatchQueue.PendingCopy.of(it) }
             // Collection pages stay focused on their own content.
@@ -660,6 +675,8 @@ class MainActivity : AppCompatActivity() {
                     renderSearchSuggestions()
                     findViewById<TextView>(R.id.btnSearchFilters).text =
                         if (req.filters.count == 0) "Filtros" else "Filtros (${req.filters.count})"
+                    com.javierrb35.bibliotecaia.analytics.PerfLog.firstList(
+                        if (req.mode.first) "biblioteca completa" else "dispositivo", shown)
                     // Suspends on Room: run after the visible state is complete.
                     refreshMissingOriginals()
                 }
@@ -1297,6 +1314,7 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_OPEN_IMPORT = "bibliotecaia.premium_open_import"
         const val STATE_QUERY = "ux_library_query"
         const val STATE_SHELF = "ux_library_shelf"
+        private const val RECENT_CANDIDATES = 50
         const val EXTRA_COLLECTION_ID = "collection_id"
         const val EXTRA_COLLECTION_NAME = "collection_name"
         val IMPORT_MIME_TYPES = arrayOf(

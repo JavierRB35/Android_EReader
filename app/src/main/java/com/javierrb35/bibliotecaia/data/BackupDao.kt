@@ -14,6 +14,13 @@ interface BackupDao {
     @Query("SELECT * FROM books")
     suspend fun booksAll(): List<BookEntity>
 
+    /**
+     * «Retomar lectura»: only the most recently opened books with a local copy.
+     * booksAll() materialised the whole catalogue (152.604 books) on every resume.
+     */
+    @Query("SELECT * FROM books WHERE lastOpenedAt IS NOT NULL AND localPath != '' ORDER BY lastOpenedAt DESC LIMIT :limit")
+    suspend fun recentlyOpenedLocal(limit: Int): List<BookEntity>
+
     @Query("SELECT * FROM books WHERE id IN (:ids)")
     suspend fun booksByIds(ids: List<String>): List<BookEntity>
 

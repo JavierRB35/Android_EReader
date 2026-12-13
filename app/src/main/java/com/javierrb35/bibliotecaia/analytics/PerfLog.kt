@@ -21,7 +21,19 @@ internal object PerfLog {
     private const val MAX = 80
     @Volatile private var app: Context? = null
 
-    fun init(context: Context) { app = context.applicationContext }
+    /** Process start (Application.onCreate), for the first-list startup time. */
+    @Volatile var processStart = 0L
+        private set
+    @Volatile private var firstListRecorded = false
+
+    fun init(context: Context) { app = context.applicationContext; processStart = now() }
+
+    /** Once per process: time from start to the first library list on screen. */
+    fun firstList(view: String, books: Int) {
+        if (firstListRecorded || processStart == 0L) return
+        firstListRecorded = true
+        record("Arranque: primera lista ($view, $books libros) en ${seconds(processStart)}")
+    }
 
     fun now(): Long = SystemClock.elapsedRealtime()
 
