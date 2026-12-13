@@ -160,6 +160,60 @@ class LibraryHomeUxDeviceTest {
     }
 
     @Test
+    fun cardsShowReadingJournalStarsOnlyWhenRatedInEveryView() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val rated = com.javierrb35.bibliotecaia.data.BookEntity("stars-a", "Libro A", "Autor",
+                    com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "a.epub", "", "a".repeat(64), 1, 1,
+                    favorite = true, originalPublicationYear = 1605)
+                val unrated = rated.copy(id = "stars-b", contentHash = "b".repeat(64), favorite = false)
+                // Rated only on another edition of the same work: the card still shows it.
+                val edition = rated.copy(id = "stars-c", contentHash = "c".repeat(64), favorite = false)
+                val adapter = BookAdapter {}
+                var payloadUpdates = 0
+                var resets = 0
+                adapter.registerAdapterDataObserver(object : androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() {
+                    override fun onChanged() { resets++ }
+                    override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+                        if (payload != null) payloadUpdates += itemCount
+                    }
+                })
+                val parent = androidx.recyclerview.widget.RecyclerView(activity)
+                val availability = " · " + activity.getString(R.string.central_not_downloaded)
+                adapter.submit(listOf(rated, unrated), mapOf(unrated.id to listOf(unrated, edition)))
+                adapter.showRatings(mapOf(rated.contentHash to 9, edition.contentHash to 6))
+                assertEquals(2, payloadUpdates)
+                for (mode in LibraryViewMode.entries) {
+                    parent.layoutManager = if (mode == LibraryViewMode.GRID)
+                        androidx.recyclerview.widget.GridLayoutManager(activity, 2)
+                    else androidx.recyclerview.widget.LinearLayoutManager(activity)
+                    adapter.mode = mode
+                    val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0))
+                    adapter.onBindViewHolder(holder, 0)
+                    assertEquals("1605  ★ · ★★★★½" + availability, holder.format.text.toString())
+                    org.junit.Assert.assertTrue(holder.itemView.contentDescription.toString()
+                        .contains("valoración 4,5 de 5"))
+                    adapter.onBindViewHolder(holder, 1)
+                    assertEquals("1605 · ★★★" + availability, holder.format.text.toString())
+                    adapter.onViewRecycled(holder)
+                }
+                // Deleting the rating refreshes only that card, without a full reset.
+                val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0))
+                adapter.onBindViewHolder(holder, 0)
+                payloadUpdates = 0
+                resets = 0
+                adapter.showRatings(mapOf(edition.contentHash to 6))
+                assertEquals(1, payloadUpdates)
+                assertEquals(0, resets)
+                adapter.onBindViewHolder(holder, 0, mutableListOf<Any>("book_rating"))
+                assertEquals("1605  ★" + availability, holder.format.text.toString())
+                adapter.onViewRecycled(holder)
+            }
+        } finally { scenario.close() }
+    }
+
+    @Test
     fun catalogueAndCoverUpdatesPreserveCardClickAndDoNotInvalidateAllRows() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
