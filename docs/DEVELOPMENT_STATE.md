@@ -1,3 +1,8 @@
+# Avisos de «Quitar de mi biblioteca» (14/12/2026)
+
+- Petición del propietario: compartir la biblioteca con Mar y Julián, cada dispositivo con sus propias lecturas, pudiendo añadir libros pero no borrarlos. Rama `fix/avisos-eliminar-libro`.
+- Análisis: con ADR-010 ya se cumple (lecturas solo locales; cada dispositivo publica su propio `bia-dispositivo-v1`; «Eliminar» solo borra en el dispositivo vía `SharedLibrary.deletePermanent` → `BookDeletion`; Drive no deja a un editor borrar archivos de otro dueño). Pero los avisos prometían borrar el original de Drive y los «dispositivos vinculados».
+- Cambio: textos centralizados en `ui/BookRemovalText` («Quitar de mi biblioteca»), usados en la ficha, la selección múltiple y el progreso. Sin cambio de comportamiento. Prueba JVM `BookRemovalTextTest`; `LibraryHomeUxDeviceTest` actualizado. Pendiente: CI y prueba con la cuenta de otra persona (que la carpeta compartida aparezca en su selector de carpetas, compartida como Editor).
 # Arranque lento de la lista del dispositivo (13/12/2026)
 
 - Pregunta del propietario: por qué tarda tanto al abrir la app en mostrar los libros del dispositivo. Rama `claude/project-thread-daisjf`.

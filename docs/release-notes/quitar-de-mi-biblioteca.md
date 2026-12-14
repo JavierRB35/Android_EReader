@@ -1,0 +1,1 @@
+- «Eliminar de la biblioteca» pasa a llamarse «Quitar de mi biblioteca», y su aviso ahora dice lo que de verdad hace: el libro deja de aparecer en este dispositivo y se borran aquí sus notas, marcadores y posición, pero sigue en la biblioteca compartida. No se borra el original de Drive ni cambia nada en otros dispositivos. Lo mismo al quitar varios libros a la vez.

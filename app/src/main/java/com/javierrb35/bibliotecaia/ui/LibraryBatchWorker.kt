@@ -182,7 +182,7 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
                     }
                     val started = LibraryBatchQueue.deletionStarted(app, id, entry.hash)
                     if (stopped() && !started) continue
-                    progress(completed, "Eliminando: " + entry.title.take(100))
+                    progress(completed, "Quitando de este dispositivo: " + entry.title.take(100))
                     try {
                         SharedLibrary.deletePermanent(app, db, expected, entry.book()) {
                             LibraryBatchQueue.markDeletion(app, id, entry.hash, "started")
@@ -192,10 +192,10 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
                         if (LibraryBatchQueue.deletionStarted(app, id, entry.hash)) {
-                            progress(completed, "Baja pendiente de confirmar en Drive; se reintentará.")
+                            progress(completed, "No se terminó de quitar del dispositivo; se reintentará.")
                             return@withContext Result.retry()
                         }
-                        failures = failures + (entry.title + ": " + (e.message ?: "No se pudo eliminar."))
+                        failures = failures + (entry.title + ": " + (e.message ?: "No se pudo quitar."))
                     }
                 }
             } else if (!stopped()) {
