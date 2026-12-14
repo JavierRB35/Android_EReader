@@ -267,6 +267,10 @@ class SettingsActivity : AppCompatActivity() {
                 refreshUnifiedStatus()
             }
         }
+        // Moved from the library screen (pantalla principal limpia); runs and reports there.
+        action(setupCard, getString(R.string.central_missing_title)) {
+            LibraryShortcuts.open(this, LibraryShortcuts.MISSING_ORIGINALS)
+        }
         // Durations of the catalogue re-read and search index rebuild (counts and times only).
         action(setupCard, "Ver tiempos medidos") { showTimings() }
         // Restoration is not another configuration process.
@@ -305,12 +309,25 @@ class SettingsActivity : AppCompatActivity() {
         }
         aiCard.addView(autoCatalog, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         hint(aiCard, getString(R.string.settings_auto_catalog_hint))
+        // Moved from the library screen; the queue and its progress stay there.
+        action(aiCard, getString(R.string.catalog_auto_all)) {
+            LibraryShortcuts.open(this, LibraryShortcuts.CATALOG_ALL)
+        }
         if (!catalogPatchPrefs().getBoolean("applied", false)) {
             catalogPatchButton = action(aiCard, "Importar catalogación excepcional (JSON)") {
                 catalogPatchPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             }
         }
         refreshAiStatus()
+
+        section(layout, getString(R.string.settings_reading_section))
+        val readingCard = card(layout)
+        action(readingCard, getString(R.string.settings_reading_analytics)) {
+            startActivity(Intent(this, com.javierrb35.bibliotecaia.analytics.ReadingDashboardActivity::class.java))
+        }
+        action(readingCard, getString(R.string.settings_organize)) {
+            startActivity(Intent(this, OrganizeActivity::class.java))
+        }
 
         section(layout, "Kindle")
         val kindleCard = card(layout)

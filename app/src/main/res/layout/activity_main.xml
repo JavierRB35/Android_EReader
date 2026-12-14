@@ -39,16 +39,6 @@
             android:maxLines="1" android:ellipsize="end"
             app:autoSizeTextType="uniform" app:autoSizeMinTextSize="16sp" app:autoSizeMaxTextSize="24sp"
             android:accessibilityHeading="true"/>
-        <ImageButton android:id="@+id/btnReadingAnalytics" android:layout_width="48dp"
-            android:layout_height="48dp" android:padding="12dp"
-            android:src="@drawable/ic_reading_analytics" android:scaleType="fitCenter"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Análisis de lectura"/>
-        <ImageButton android:id="@+id/btnOrganize" android:layout_width="48dp"
-            android:layout_height="48dp" android:padding="12dp"
-            android:src="@drawable/ic_ux_organize" android:scaleType="fitCenter"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/bia_ux_organize_a11y"/>
         <ImageButton android:id="@+id/btnSettings" android:layout_width="48dp"
             android:layout_height="48dp" android:padding="12dp"
             android:src="@drawable/ic_ux_settings" android:scaleType="fitCenter"
@@ -164,7 +154,7 @@
             android:id="@+id/btnStorageSetup"
             style="@style/Widget.MaterialComponents.Button.TextButton"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Configurar copia y sincronización" android:textAllCaps="false"
+            android:text="@string/library_connect_drive" android:textAllCaps="false"
             android:letterSpacing="0" android:minHeight="40dp" android:insetTop="0dp" android:insetBottom="0dp"
             android:visibility="gone" />
 
@@ -177,24 +167,8 @@
             android:layout_height="wrap_content"
             android:text="@string/central_complete"
             android:textAllCaps="false" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAutoCatalog"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="0dp" android:layout_weight="1" android:minHeight="48dp" android:textSize="12sp" android:letterSpacing="0"
-            android:layout_height="wrap_content"
-            android:text="@string/catalog_auto_action"
-            android:textAllCaps="false" />
         </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnMissingOriginals"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/central_missing_title"
-            android:textAllCaps="false"
-            android:letterSpacing="0" android:minHeight="40dp" android:insetTop="0dp" android:insetBottom="0dp"
-            android:visibility="gone" />
 
 
 
