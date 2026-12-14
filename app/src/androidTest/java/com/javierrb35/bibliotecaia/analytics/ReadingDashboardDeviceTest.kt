@@ -25,6 +25,10 @@ class ReadingDashboardDeviceTest {
                         uiController.loopMainThreadUntilIdle()
                     }
                 })
+            // The dashboard is a new activity; on slow CI emulators it may not be resumed yet.
+            val until = android.os.SystemClock.uptimeMillis() + 10_000
+            while (runCatching { onView(withContentDescription("Período")).check(matches(isDisplayed())) }.isFailure &&
+                android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(100)
             onView(withContentDescription("Período")).check(matches(isDisplayed()))
             onView(withContentDescription("Período")).perform(click())
             onView(withText("Hoy")).perform(click())
