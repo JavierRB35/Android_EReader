@@ -1,0 +1,2 @@
+- «Continuar leyendo» y el botón «Leer» de la barra inferior muestran el último libro que abriste aunque no esté descargado. En ese caso la tarjeta indica «Sin descargar: se abre desde la biblioteca».
+- La tarjeta «Continuar leyendo» tiene la letra más grande y legible. Si el libro no tiene portada, se ve su inicial.

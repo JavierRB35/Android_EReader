@@ -9,7 +9,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.javierrb35.bibliotecaia.R
-import com.javierrb35.bibliotecaia.data.AppDatabase
 import kotlinx.coroutines.launch
 
 /**
@@ -26,14 +25,12 @@ internal object PremiumBottomBar {
         }
         root.findViewById<View>(R.id.navRead).setOnClickListener {
             activity.lifecycleScope.launch {
-                val recent = AppDatabase.get(activity).backupDao().booksAll()
-                    .filter { it.lastOpenedAt != null &&
-                        com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) }
-                    .maxByOrNull { it.lastOpenedAt ?: 0L }
+                // Same book as «Continuar leyendo», downloaded or not; a few rows, not the catalogue.
+                val recent = RecentReading.latest(activity)
                 if (recent == null) {
                     Toast.makeText(activity, R.string.no_recent_book, Toast.LENGTH_LONG).show()
                 } else {
-                    ReaderRouter.open(activity, recent.id)
+                    ReaderRouter.open(activity, recent.book.id)
                 }
             }
         }
