@@ -308,6 +308,14 @@ class SettingsActivity : AppCompatActivity() {
 
         section(layout, getString(R.string.settings_reading_section))
         val readingCard = card(layout)
+        readingCard.addView(com.google.android.material.switchmaterial.SwitchMaterial(this).apply {
+            text = getString(R.string.settings_keep_screen_on)
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.bia_text))
+            isChecked = ScreenAwake.enabled(applicationContext)
+            setOnCheckedChangeListener { _, checked -> ScreenAwake.setEnabled(this@SettingsActivity, checked) }
+        }, LinearLayout.LayoutParams(-1, -2))
+        hint(readingCard, getString(R.string.settings_keep_screen_on_hint))
         action(readingCard, getString(R.string.settings_reading_analytics)) {
             startActivity(Intent(this, com.javierrb35.bibliotecaia.analytics.ReadingDashboardActivity::class.java))
         }

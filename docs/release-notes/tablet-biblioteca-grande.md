@@ -1,0 +1,3 @@
+- Con una biblioteca muy grande, el botón «Filtros» de «Toda la biblioteca» ya no cierra la app: los géneros, etiquetas, colecciones y años se cargan en segundo plano y la ventana aparece en cuanto están listos.
+- Al leer el catálogo de la biblioteca por primera vez, la app ya no se queda bloqueada con el aviso «no responde».
+- La pantalla ya no se apaga mientras la app está abierta; al salir de la app vuelve a apagarse como siempre. Se puede desactivar en Ajustes → «Lectura y organización» → «Mantener la pantalla encendida».
