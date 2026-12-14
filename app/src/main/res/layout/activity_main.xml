@@ -158,16 +158,19 @@
             android:letterSpacing="0" android:minHeight="40dp" android:insetTop="0dp" android:insetBottom="0dp"
             android:visibility="gone" />
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical">
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnCentralLibrary"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp" android:layout_weight="1" android:minHeight="48dp" android:textSize="12sp" android:letterSpacing="0"
-            android:layout_height="wrap_content"
-            android:text="@string/central_complete"
-            android:textAllCaps="false" />
-        </LinearLayout>
+        <!-- UX mejora 6: two fixed tabs; the checked one is where you are. -->
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/libraryScope" android:layout_width="match_parent" android:layout_height="wrap_content"
+            app:singleSelection="true" app:selectionRequired="true" app:checkedButton="@+id/btnDeviceLibrary">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDeviceLibrary" style="@style/Widget.BibliotecaIA.ScopeTab"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/library_scope_device"/>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCentralLibrary" style="@style/Widget.BibliotecaIA.ScopeTab"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/library_scope_all"/>
+        </com.google.android.material.button.MaterialButtonToggleGroup>
 
 
 
@@ -245,6 +248,14 @@
                 android:src="@drawable/ic_ux_list" android:padding="12dp" android:scaleType="fitCenter"
                 android:contentDescription="@string/action_list"/>
         </LinearLayout>
+
+        <!-- UX mejora 5: every active filter is visible and removable in one tap. -->
+        <HorizontalScrollView android:id="@+id/activeFiltersScroll" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:scrollbars="none" android:visibility="gone">
+            <com.google.android.material.chip.ChipGroup android:id="@+id/activeFilters"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                app:singleLine="true" app:chipSpacingHorizontal="6dp"/>
+        </HorizontalScrollView>
     </LinearLayout>
 
     <LinearLayout android:id="@+id/bookBatchProgress" android:layout_width="match_parent"

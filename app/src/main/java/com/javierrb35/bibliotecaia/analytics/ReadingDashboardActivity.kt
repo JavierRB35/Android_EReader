@@ -549,7 +549,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
     }
 
     private fun showPortfolio(p: ReadingInsights.Portfolio) {
-        val labels = mapOf("PENDING" to "En Biblioteca", "WANT_TO_READ" to "Quiero leer", "READING" to "En lectura", "FINISHED" to "Leído", "ABANDONED" to "Abandonado")
+        val labels = mapOf("PENDING" to "Sin empezar", "WANT_TO_READ" to "Quiero leer", "READING" to "En lectura", "FINISHED" to "Leído", "ABANDONED" to "Abandonado")
         val message = buildString {
             appendLine("Obras en catálogo: ${p.total}")
             for (status in com.javierrb35.bibliotecaia.data.ReadingStatus.entries)
