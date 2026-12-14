@@ -3,6 +3,8 @@
     <string name="bia_ux_continue">CONTINUAR LEYENDO</string>
     <string name="bia_ux_open_reader">Leer</string>
     <string name="bia_ux_continue_a11y">Continuar leyendo: %1$s</string>
+    <string name="bia_ux_continue_remote">%1$s · Sin descargar: se abre desde la biblioteca</string>
+    <string name="bia_ux_continue_remote_a11y">Continuar leyendo: %1$s. Sin descargar: se abre desde la biblioteca</string>
     <string name="bia_ux_organize_a11y">Organizar biblioteca</string>
     <string name="bia_ux_search_hint">Buscar libros</string>
     <string name="bia_ux_no_matches_title">Sin coincidencias</string>

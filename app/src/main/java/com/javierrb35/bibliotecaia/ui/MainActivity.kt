@@ -153,12 +153,12 @@ class MainActivity : AppCompatActivity() {
 
     private var hashesLoad: kotlinx.coroutines.Job? = null
 
-    /** Most recent local book for «Retomar lectura», without loading the catalogue. */
-    private suspend fun recentLocalBook() = withContext(Dispatchers.IO) {
-        db.backupDao().recentlyOpenedLocal(RECENT_CANDIDATES).firstOrNull {
-            java.io.File(it.localPath).isFile &&
-                LibraryBatchQueue.PendingCopy.of(it) !in pendingRemovalCopies.value.orEmpty()
-        }
+    /**
+     * Most recent book for «Continuar leyendo», downloaded or read on demand,
+     * without loading the catalogue.
+     */
+    private suspend fun recentBook() = RecentReading.latest(applicationContext) {
+        LibraryBatchQueue.PendingCopy.of(it) in pendingRemovalCopies.value.orEmpty()
     }
 
     private fun openCentral() {
@@ -477,9 +477,10 @@ class MainActivity : AppCompatActivity() {
             BackupRoutine.refreshOnLibraryOpen(applicationContext, BuildConfig.VERSION_NAME)
         // Retomar lectura is local UI; it must not await a remote pull.
         lifecycleScope.launch {
-            val latest = recentLocalBook()
+            val recent = recentBook()
+            val latest = recent?.book
             val card = findViewById<View>(R.id.recentBookCard)
-            recentCopy = latest?.let { LibraryBatchQueue.PendingCopy.of(it) }
+            recentCopy = recent?.takeIf { it.downloaded }?.let { LibraryBatchQueue.PendingCopy.of(it.book) }
             // Collection pages stay focused on their own content.
             if (latest == null || collectionFlow.value.isNotEmpty()) {
                 card.visibility = View.GONE
@@ -487,14 +488,20 @@ class MainActivity : AppCompatActivity() {
             } else {
                 findViewById<TextView>(R.id.txtRecentBook).text = latest.title
                 val percent = (latest.progress.coerceIn(0f, 1f) * 100).toInt()
+                val progressText = getString(R.string.bia_progress, percent)
                 findViewById<TextView>(R.id.txtRecentProgress).text =
-                    getString(R.string.bia_progress, percent)
+                    if (recent.downloaded) progressText
+                    else getString(R.string.bia_ux_continue_remote, progressText)
                 findViewById<com.google.android.material.progressindicator.LinearProgressIndicator>(
                     R.id.recentProgress).setProgressCompat(percent, false)
-                findViewById<TextView>(R.id.txtRecentCoverFallback).text = latest.title
+                // Without a cover, the initial (the title is already beside it at a readable size).
+                findViewById<TextView>(R.id.txtRecentCoverFallback).text =
+                    latest.title.trim().take(1).uppercase()
                 val coverView = findViewById<ImageView>(R.id.imgRecentCover)
                 coverView.setImageDrawable(null)
-                card.contentDescription = getString(R.string.bia_ux_continue_a11y, latest.title)
+                card.contentDescription = getString(
+                    if (recent.downloaded) R.string.bia_ux_continue_a11y else R.string.bia_ux_continue_remote_a11y,
+                    latest.title)
                 card.setOnClickListener { ReaderRouter.open(this@MainActivity, latest.id) }
                 card.visibility = View.VISIBLE
                 val bitmap = try {
@@ -1314,7 +1321,6 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_OPEN_IMPORT = "bibliotecaia.premium_open_import"
         const val STATE_QUERY = "ux_library_query"
         const val STATE_SHELF = "ux_library_shelf"
-        private const val RECENT_CANDIDATES = 50
         const val EXTRA_COLLECTION_ID = "collection_id"
         const val EXTRA_COLLECTION_NAME = "collection_name"
         val IMPORT_MIME_TYPES = arrayOf(

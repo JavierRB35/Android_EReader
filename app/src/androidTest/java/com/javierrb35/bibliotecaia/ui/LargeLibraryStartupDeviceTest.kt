@@ -54,6 +54,9 @@ class LargeLibraryStartupDeviceTest {
                 val ids = db.backupDao().recentlyOpenedLocal(10).map { it.id }.filter { it.startsWith("startup-") }
                 assertEquals(listOf("startup-2", "startup-3", "startup-1"), ids)
                 assertEquals(listOf("startup-2", "startup-3"), db.backupDao().recentlyOpenedLocal(2).map { it.id })
+                // «Continuar leyendo» (UX mejora 1): a book read without downloading it counts too.
+                assertEquals(listOf("startup-4", "startup-2", "startup-3", "startup-1"),
+                    db.backupDao().recentlyOpened(10).map { it.id }.filter { it.startsWith("startup-") })
             }
         } finally {
             db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'startup-%'")

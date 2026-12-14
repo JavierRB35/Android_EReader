@@ -97,11 +97,10 @@
                         android:layout_height="match_parent"
                         android:gravity="center"
                         android:padding="3dp"
-                        android:maxLines="3"
-                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:fontFamily="serif"
                         android:textColor="@color/bia_text"
-                        android:textSize="8sp"/>
+                        android:textSize="18sp"/>
                     <ImageView
                         android:id="@+id/imgRecentCover"
                         android:layout_width="match_parent"
@@ -120,7 +119,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/bia_ux_continue"
                         android:textColor="@color/bia_accent"
-                        android:textSize="9sp"
+                        android:textSize="11sp"
                         android:letterSpacing="0.08"/>
                     <TextView
                         android:id="@+id/txtRecentBook"
@@ -137,7 +136,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:textSize="10sp"
+                        android:textSize="12sp"
                         android:textColor="@color/bia_text_secondary"/>
                     <com.google.android.material.progressindicator.LinearProgressIndicator
                         android:id="@+id/recentProgress"
