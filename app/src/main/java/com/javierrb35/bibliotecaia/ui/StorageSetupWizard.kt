@@ -52,9 +52,9 @@ internal class StorageSetupWizard(
             showLocationChoice()
         } else {
             locatingDrive = true
-            show("Autorizar la carpeta completa",
-                "El selector de archivos está disponible. Ahora selecciona la carpeta completa en el selector de carpetas. " +
-                    "El archivo elegido no se ha abierto ni se ha guardado como biblioteca.",
+            show("Ahora, la carpeta entera",
+                "Drive responde. Falta elegir la carpeta completa: pulsa «Seleccionar carpeta» y luego «Usar esta carpeta». " +
+                    "El libro que tocaste no se ha abierto ni se ha cambiado.",
                 "Seleccionar carpeta" to { launchPicker { pickFolder.launch(uri) } },
                 "Volver" to { locatingDrive = false; showLocationChoice() })
         }
@@ -65,8 +65,8 @@ internal class StorageSetupWizard(
         if (uri == null) {
             if (locatingDrive) {
                 locatingDrive = false
-                showLocationChoice("No se ha autorizado una carpeta. Si Drive aparece al buscar archivos pero no al seleccionar carpetas, " +
-                    "puede que su proveedor no admita el acceso completo. Puedes volver a intentarlo o elegir otra carpeta compartida compatible.")
+                showLocationChoice("No se ha elegido ninguna carpeta. Si Drive sale al buscar libros pero no al elegir carpetas, " +
+                    "puede que este móvil no permita abrir carpetas enteras de Drive. Inténtalo otra vez o elige otra carpeta.")
             } else showLocationChoice()
             return@registerForActivityResult
         }
@@ -142,9 +142,12 @@ internal class StorageSetupWizard(
         locatingDrive = false
         show("Configura tu biblioteca",
             (detail?.let { "$it\n\n" } ?: "") +
-                "Selecciona la carpeta BibliotecaAI donde publica el importador de Windows. Debe permitir lectura y escritura para subir los libros que añadas aquí. " +
-                "Si Google Drive no aparece, pulsa Buscar Drive y elige cualquier archivo de la carpeta deseada para intentar abrirla en el selector de carpetas. " +
-                "No se creará ningún ZIP ni se cambiará tu conexión hasta comprobar la carpeta.",
+                "Elige la carpeta «BibliotecaAI» de tu Drive: es donde el ordenador deja los libros.\n\n" +
+                "1. Pulsa «Seleccionar carpeta».\n" +
+                "2. Busca BibliotecaAI y pulsa «Usar esta carpeta».\n" +
+                "3. Acepta el permiso que pida el móvil.\n\n" +
+                "Si Drive no aparece en la lista, pulsa «Buscar Drive» y toca cualquier libro de esa carpeta. " +
+                "No se borra ni se cambia nada hasta comprobar la carpeta.",
             "Seleccionar carpeta" to {
                 folder = null
                 launchPicker { pickFolder.launch(null) }
@@ -168,8 +171,9 @@ internal class StorageSetupWizard(
 
     private fun showUnifiedResult() {
         show("Biblioteca preparada en este dispositivo",
-            "Catálogo leído. ${PcCatalogue.status(activity)}\n" +
-                "Los libros que importes aquí se subirán solos a esta carpeta. En otros dispositivos, selecciona la misma carpeta.",
+            "Ya ves toda la biblioteca. ${PcCatalogue.status(activity)}\n\n" +
+                "Toca un libro para leerlo o pulsa el botón de descarga para tenerlo sin conexión. " +
+                "Tus notas y posiciones se quedan en este móvil.",
             "Terminar" to { pause() }, closeLabel = null)
     }
 

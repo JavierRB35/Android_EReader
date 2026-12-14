@@ -244,13 +244,6 @@ class SettingsActivity : AppCompatActivity() {
         val setupCard = card(layout)
         unifiedStatus = hint(setupCard, "")
         unifiedAction = action(setupCard, "Configurar biblioteca", primary = true) { setupWizard.start() }
-        action(setupCard, "Comprobar acceso a carpeta compartida") {
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Comprobar acceso sin cambiar tu biblioteca")
-                .setMessage("Selecciona la carpeta BibliotecaAI de Google Drive. Solo se lee la carpeta; no se escribe nada. Si Drive no aparece, ese proveedor no ofrece selección de carpeta en este dispositivo.")
-                .setPositiveButton("Seleccionar carpeta") { _, _ -> sharedFolderProbe.launch(null) }
-                .setNegativeButton(android.R.string.cancel, null).show()
-        }
         action(setupCard, "Actualizar catálogo de la biblioteca") {
             val app = applicationContext
             if (!SharedLibrary.configured(app) || !SharedLibrary.hasAccess(app)) {
@@ -271,8 +264,6 @@ class SettingsActivity : AppCompatActivity() {
         action(setupCard, getString(R.string.central_missing_title)) {
             LibraryShortcuts.open(this, LibraryShortcuts.MISSING_ORIGINALS)
         }
-        // Durations of the catalogue re-read and search index rebuild (counts and times only).
-        action(setupCard, "Ver tiempos medidos") { showTimings() }
         // Restoration is not another configuration process.
         action(setupCard, "Recuperar una copia") {
             if (BackupRoutine.status(this).recoveryPending) recoverPreviousBackup()
@@ -313,11 +304,6 @@ class SettingsActivity : AppCompatActivity() {
         action(aiCard, getString(R.string.catalog_auto_all)) {
             LibraryShortcuts.open(this, LibraryShortcuts.CATALOG_ALL)
         }
-        if (!catalogPatchPrefs().getBoolean("applied", false)) {
-            catalogPatchButton = action(aiCard, "Importar catalogación excepcional (JSON)") {
-                catalogPatchPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-            }
-        }
         refreshAiStatus()
 
         section(layout, getString(R.string.settings_reading_section))
@@ -344,6 +330,35 @@ class SettingsActivity : AppCompatActivity() {
             enableBackgroundNotifications()
         }
         hint(updatesCard, getString(R.string.settings_updates_short_note))
+
+        // UX mejora 11: rarely needed checks, folded away until asked for.
+        val advancedCard = card(layout)
+        val advancedToggle = action(layout, getString(R.string.settings_advanced_show)) {}
+        layout.removeView(advancedToggle)
+        layout.addView(advancedToggle, layout.indexOfChild(advancedCard),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(21) })
+        advancedCard.visibility = View.GONE
+        (advancedCard.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
+        advancedToggle.setOnClickListener {
+            val open = advancedCard.visibility != View.VISIBLE
+            advancedCard.visibility = if (open) View.VISIBLE else View.GONE
+            advancedToggle.setText(if (open) R.string.settings_advanced_hide else R.string.settings_advanced_show)
+        }
+        hint(advancedCard, getString(R.string.settings_advanced_hint))
+        action(advancedCard, "Comprobar acceso a carpeta compartida") {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Comprobar acceso sin cambiar tu biblioteca")
+                .setMessage("Selecciona la carpeta BibliotecaAI de Google Drive. Solo se lee la carpeta; no se escribe nada. Si Drive no aparece, ese proveedor no ofrece selección de carpeta en este dispositivo.")
+                .setPositiveButton("Seleccionar carpeta") { _, _ -> sharedFolderProbe.launch(null) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+        // Durations of the catalogue re-read and search index rebuild (counts and times only).
+        action(advancedCard, "Ver tiempos medidos") { showTimings() }
+        if (!catalogPatchPrefs().getBoolean("applied", false)) {
+            catalogPatchButton = action(advancedCard, "Importar catalogación excepcional (JSON)") {
+                catalogPatchPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            }
+        }
 
         section(layout, getString(R.string.settings_about))
         hint(layout, getString(R.string.settings_about_text, BuildConfig.VERSION_NAME))
