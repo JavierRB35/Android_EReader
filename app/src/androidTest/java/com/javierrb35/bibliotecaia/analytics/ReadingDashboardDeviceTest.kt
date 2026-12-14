@@ -552,7 +552,7 @@ class ReadingDashboardDeviceTest {
                     withText(org.hamcrest.Matchers.containsString("Obras en catálogo: 5"))))
                     .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
                 portfolio.check(matches(withText(org.hamcrest.Matchers.allOf(
-                    org.hamcrest.Matchers.containsString("En Biblioteca: 1"),
+                    org.hamcrest.Matchers.containsString("Sin empezar: 1"),
                     org.hamcrest.Matchers.containsString("Quiero leer: 1"),
                     org.hamcrest.Matchers.containsString("En lectura: 1"),
                     org.hamcrest.Matchers.containsString("Leído: 1"),
