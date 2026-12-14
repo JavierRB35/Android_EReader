@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 /** Real covers loaded off-thread; view recycling cancels pending updates. */
 class BookAdapter(
     private val onLongClick: ((BookEntity) -> Unit)? = null,
+    // UX mejora 2: visible download button on every book without a device copy.
+    private val onDownload: ((BookEntity) -> Unit)? = null,
     private val onClick: (BookEntity) -> Unit
 ) : RecyclerView.Adapter<BookAdapter.Holder>() {
     private val items = mutableListOf<BookEntity>()
@@ -85,6 +87,16 @@ class BookAdapter(
         if (items.isNotEmpty()) notifyItemRangeChanged(0, items.size, COVER_PAYLOAD)
     }
 
+    private fun bindDownload(holder: Holder, book: BookEntity, variants: List<BookEntity>) {
+        val button = holder.download ?: return
+        val downloadable = onDownload != null &&
+            book.format != com.javierrb35.bibliotecaia.data.BookFormat.PDF &&
+            variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) }
+        button.visibility = if (downloadable) View.VISIBLE else View.GONE
+        button.contentDescription = button.context.getString(R.string.library_download_book, book.title)
+        button.setOnClickListener(if (downloadable) View.OnClickListener { onDownload?.invoke(book) } else null)
+    }
+
     private fun variants(book: BookEntity) = editions[book.id].orEmpty().ifEmpty { listOf(book) }
 
     internal var mode: LibraryViewMode = LibraryViewMode.GRID
@@ -123,6 +135,7 @@ class BookAdapter(
         val coverTitle: TextView = view.findViewById(R.id.txtCoverTitle)
         val fallback: View = view.findViewById(R.id.coverFallback)
         val cover: ImageView = view.findViewById(R.id.imgBookCover)
+        val download: View? = view.findViewById(R.id.btnBookDownload)
         var job: Job? = null
         var boundId: String? = null
         var coverRefreshPending = false
@@ -149,11 +162,14 @@ class BookAdapter(
         holder.title.text = book.title
         holder.authors.text = book.authors ?: ""
         val variants = variants(book)
-        holder.coverTitle.text = book.title
+        // The compact row has a tiny cover: its initial reads, a title would not.
+        holder.coverTitle.text = if (mode == LibraryViewMode.COMPACT)
+            book.title.trim().take(1).uppercase() else book.title
         holder.cover.setImageDrawable(null)
         holder.fallback.visibility = View.VISIBLE
         bindMeta(holder, book, variants)
         bindSelection(holder, book)
+        bindDownload(holder, book, variants)
         holder.itemView.setOnClickListener { onClick(book) }
         holder.itemView.setOnLongClickListener(if (onLongClick == null) null else View.OnLongClickListener {
             onLongClick.invoke(book)

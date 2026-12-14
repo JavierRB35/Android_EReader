@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="action_read_book">Abrir lector</string>
+    <string name="action_read_book">Leer</string>
+    <string name="detail_download_short">Descargar</string>
     <string name="nav_library">Biblioteca</string>
     <string name="nav_read">Leer</string>
     <string name="nav_knowledge">Conocimiento</string>

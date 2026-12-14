@@ -1,0 +1,10 @@
+- Cada libro que aún no está en el móvil tiene su botón de descarga (flecha) en la lista, en la rejilla y en las fichas pequeñas: un toque y se descarga, con el progreso de siempre.
+- En la ficha del libro, «Leer» y «Descargar» están juntos al pie de la pantalla.
+- Al buscar, la parte de arriba («Continuar leyendo», pestañas y estados) se recoge para dejar sitio a los resultados; vuelve al salir de la búsqueda.
+- Dos pestañas fijas arriba: «En mi móvil» y «Toda la biblioteca». La marcada indica dónde estás.
+- Los filtros que tengas puestos se ven bajo el recuento de libros; cada uno se quita con su ✕, y «Quitar todo» los borra de una vez.
+- El estado «En Biblioteca» se llama ahora «Sin empezar».
+- Textos más claros: ya no se promete sincronizar con otros dispositivos (tus notas y posiciones se quedan en este móvil), y el asistente para conectar Drive explica los pasos uno a uno.
+- Ajustes: las comprobaciones que casi nunca hacen falta (acceso a la carpeta, tiempos medidos, catalogación excepcional) quedan dentro de «Opciones avanzadas».
+- Lector EPUB: el botón de modo se llama «Texto adaptable» / «Diseño original», y desaparece el rótulo «BIBLIOTECAAI / LECTURA» de la cabecera.
+- Las fichas pequeñas usan letra de al menos 11 puntos.

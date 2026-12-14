@@ -1,6 +1,8 @@
 # Mejoras de usabilidad acordadas — 14/12/2026
 
-**Estado:** lista acordada con el propietario el 14/12/2026. Es un plan; **nada está implementado**.
+**Estado:** lista acordada con el propietario el 14/12/2026. **Implementada el mismo día** (Implementado y verificado en emulador; prueba física pendiente):
+- 1 y 9: PR #232. 1b: PR #233. 2–8, 10 y 11: rama `feature/mejoras-usabilidad`.
+- Versión prudente de algunas: la 5 muestra los filtros activos con ✕ bajo el recuento (el diálogo «Filtros» se mantiene); la 7 junta «Leer» y «Descargar» al pie de la ficha sin reordenar el resto (la PR #231 edita esa pantalla); la 10 aclara el lector EPUB (rótulo fuera, «Texto adaptable / Diseño original») sin pantalla completa ni menú ⋮, que siguen pendientes.
 **Base revisada:** `main` c20dcfa (versión publicada 0.1.353). Revisión hecha leyendo el código de las pantallas (biblioteca, búsqueda, ficha, primer arranque, Ajustes, lectores EPUB/MOBI), sin emulador ni teléfono.
 **Punto de vista:** una persona que abre la app por primera vez (p. ej. Mar o Julián, con quienes se compartirá la biblioteca).
 **Marco:** Kotlin + vistas XML, sin cuentas ni OAuth, cada dispositivo independiente (ADR-010). Cada mejora se desarrolla en su propia rama, con su prueba y su nota de versión.

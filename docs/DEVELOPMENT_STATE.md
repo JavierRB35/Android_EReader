@@ -1,6 +1,6 @@
 # Mejoras de usabilidad acordadas (14/12/2026)
 
-- Revisión UX desde el punto de vista de alguien que abre la app por primera vez; lista de 11 mejoras priorizadas y acordada con el propietario: `docs/ui-ux/mejoras-usabilidad-20261214.md`. Solo plan; nada implementado. Se desarrollará en ramas propias, en el orden del documento.
+- Revisión UX desde el punto de vista de alguien que abre la app por primera vez; lista de 11 mejoras priorizadas y acordada con el propietario: `docs/ui-ux/mejoras-usabilidad-20261214.md`. Implementada el 14/12/2026 (PR #232, #233 y la de `feature/mejoras-usabilidad`); verificado en emulador Pixel 6 API 34, sin Drive real ni teléfono. Pendiente: lector a pantalla completa con acciones en ⋮ y reordenar el resto de la ficha (tras la PR #231).
 
 # Arranque lento de la lista del dispositivo (13/12/2026)
 

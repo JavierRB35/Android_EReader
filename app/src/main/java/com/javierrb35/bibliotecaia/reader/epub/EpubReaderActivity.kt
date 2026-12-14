@@ -444,13 +444,6 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             orientation = LinearLayout.VERTICAL
             setPadding(13.dp, 0, 0, 0)
         }
-        identity.addView(TextView(this).apply {
-            text = "BIBLIOTECAAI  /  LECTURA"
-            textSize = 11f
-            letterSpacing = .16f
-            setTextColor(getColor(R.color.bia_accent))
-            typeface = Typeface.DEFAULT_BOLD
-        })
         readerBookTitle = TextView(this).apply {
             text = "Tu lectura"
             textSize = 19f
@@ -480,7 +473,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         actions.addView(speechButton, LinearLayout.LayoutParams(-2, 48.dp).apply {
             marginEnd = 6.dp
         })
-        nativeToggle = button(if (nativeMode) "Maquetación" else "Selección precisa") {
+        nativeToggle = button(if (nativeMode) "Diseño original" else "Texto adaptable") {
             setNativeMode(!nativeMode)
         }
         actions.addView(nativeToggle, LinearLayout.LayoutParams(-2, 48.dp))
@@ -674,7 +667,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         if (!enabled) lastNativeReadiumKey = null
         else nativeReadiumRefresh?.cancel()
         preferences.edit().putBoolean("native_selection", enabled).apply()
-        nativeToggle.text = if (enabled) "Maquetación" else "Selección precisa"
+        nativeToggle.text = if (enabled) "Diseño original" else "Texto adaptable"
         if (enabled) {
             val pub = publication ?: return
             val index = pub.readingOrder.indexOfFirst {
@@ -746,7 +739,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     private fun showReadingSurface() {
         webFrame.visibility = if (nativeMode) View.GONE else View.VISIBLE
         nativeScroll.visibility = if (nativeMode) View.VISIBLE else View.GONE
-        nativeToggle.text = if (nativeMode) "Maquetación" else "Selección precisa"
+        nativeToggle.text = if (nativeMode) "Diseño original" else "Texto adaptable"
     }
 
     private fun showNativeChapter(index: Int, requestedOffset: Int = 0, findQuote: String? = null,
@@ -766,7 +759,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         nativeScroll.visibility = View.INVISIBLE
         webFrame.visibility = View.INVISIBLE
         loading.visibility = View.VISIBLE
-        loading.text = "Preparando capítulo para selección precisa…"
+        loading.text = "Preparando el texto adaptable…"
         activityCapture.stateChanged()
         nativeLoading = lifecycleScope.launch {
             try {
@@ -834,7 +827,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 activityCapture.stateChanged()
                 invalidateReadingViewport()
                 navigator?.go(link)
-                toast("Este capítulo requiere la maquetación original.")
+                toast("Este capítulo solo se puede ver con su diseño original.")
             }
         }
     }

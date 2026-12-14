@@ -12,6 +12,9 @@
                     android:text="@string/bia_no_cover" android:textColor="@color/bia_text_secondary" android:textAppearance="@style/TextAppearance.BibliotecaIA.Overline"/>
             </LinearLayout>
             <ImageView android:id="@+id/imgBookCover" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+            <ImageButton android:id="@+id/btnBookDownload" android:layout_width="48dp" android:layout_height="48dp"
+                android:layout_gravity="top|end" android:padding="14dp" android:src="@drawable/ic_ux_download"
+                android:scaleType="fitCenter" android:background="@drawable/bg_download_badge" android:visibility="gone"/>
         </com.javierrb35.bibliotecaia.ui.BookCoverFrame>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"  android:paddingTop="8dp" android:orientation="vertical">
             <TextView android:id="@+id/txtBookFormat" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.BibliotecaIA.Overline" android:textColor="@color/bia_accent"/>

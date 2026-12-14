@@ -24,5 +24,8 @@
             <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/bookProgress" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="6dp" android:indeterminate="false" android:max="100" app:trackThickness="3dp" app:trackColor="@color/bia_outline"/>
         </LinearLayout>
+        <ImageButton android:id="@+id/btnBookDownload" android:layout_width="48dp" android:layout_height="48dp"
+            android:padding="12dp" android:src="@drawable/ic_ux_download" android:scaleType="fitCenter"
+            android:background="?attr/selectableItemBackgroundBorderless" android:visibility="gone"/>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
