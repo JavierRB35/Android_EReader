@@ -165,8 +165,8 @@ class MainActivity : AppCompatActivity() {
         if (centralFlow.value.first) { setCentralMode(false); return }
         if (BackupRoutine.centralUri(applicationContext) == null) {
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Biblioteca compartida")
-                .setMessage("Configura Drive para compartir libros y posiciones entre dispositivos. Si solo quieres consultar una copia de seguridad antigua, puedes abrirla sin modificarla.")
+                .setTitle("Toda la biblioteca")
+                .setMessage("Conecta la carpeta de la biblioteca en Drive para ver todos sus libros y leer o descargar el que quieras. Tus notas y posiciones se quedan en este móvil. Si solo quieres consultar una copia de seguridad antigua, puedes abrirla sin modificarla.")
                 .setPositiveButton("Configurar biblioteca") { _, _ ->
                     startActivity(Intent(this, SettingsActivity::class.java))
                 }
@@ -1291,7 +1291,7 @@ class MainActivity : AppCompatActivity() {
                         append(" en la biblioteca compartida; originales verificados.")
                     else if (!central) append(" en el dispositivo.")
                     if (result.centralError != null)
-                        append("\nPublicación pendiente o incompleta. Los originales no retirados se conservan en el dispositivo para sincronizarlos más adelante: ").append(result.centralError)
+                        append("\nPublicación pendiente o incompleta. Los libros siguen en este dispositivo y se subirán a la biblioteca más adelante: ").append(result.centralError)
                     if (result.failures.isNotEmpty())
                         append("\n").append(result.failures.size).append(" no importados: ").append(result.failures.take(4).joinToString(" · "))
                 }
