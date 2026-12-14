@@ -12,10 +12,20 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ReadingDashboardDeviceTest {
-    @Test fun dashboardOpensFromHomeAndPeriodSurvivesRecreation() {
-        ActivityScenario.launch(MainActivity::class.java).use {
-            onView(withContentDescription("Análisis de lectura")).perform(click())
-            onView(withText("Análisis de lectura")).check(matches(isDisplayed()))
+    // Pantalla principal limpia (14/12/2026): the dashboard opens from Ajustes, not the library header.
+    @Test fun dashboardOpensFromSettingsAndPeriodSurvivesRecreation() {
+        ActivityScenario.launch(com.javierrb35.bibliotecaia.ui.SettingsActivity::class.java).use {
+            // performClick: an update snackbar at the bottom may cover the button after scrollTo.
+            onView(withText("Análisis de lectura")).perform(androidx.test.espresso.action.ViewActions.scrollTo(),
+                object : androidx.test.espresso.ViewAction {
+                    override fun getConstraints() = isEnabled()
+                    override fun getDescription() = "performClick"
+                    override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                        view.performClick()
+                        uiController.loopMainThreadUntilIdle()
+                    }
+                })
+            onView(withContentDescription("Período")).check(matches(isDisplayed()))
             onView(withContentDescription("Período")).perform(click())
             onView(withText("Hoy")).perform(click())
             onView(withText("Hoy")).check(matches(isDisplayed()))

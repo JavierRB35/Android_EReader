@@ -262,7 +262,6 @@ class MainActivity : AppCompatActivity() {
             val books = selectedBooks()
             if (books.isNotEmpty()) promptAutoCatalog(books)
         }
-        findViewById<View>(R.id.btnAutoCatalog).setOnClickListener { promptAutoCatalogAll() }
         findViewById<View>(R.id.txtAutoCatalogProgress).setOnClickListener {
             val current = queuedCatalog
             if (catalogHistory.isNotEmpty() || current != null) {
@@ -388,12 +387,6 @@ class MainActivity : AppCompatActivity() {
             findViewById<HorizontalScrollView>(R.id.scrollShelves).smoothScrollTo(0, 0)
         }
         findViewById<ImageButton>(R.id.btnViewMode).setOnClickListener { toggleViewMode() }
-        findViewById<View>(R.id.btnReadingAnalytics).setOnClickListener {
-            startActivity(Intent(this, com.javierrb35.bibliotecaia.analytics.ReadingDashboardActivity::class.java))
-        }
-        findViewById<View>(R.id.btnOrganize).setOnClickListener {
-            startActivity(Intent(this, OrganizeActivity::class.java))
-        }
         findViewById<View>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -405,7 +398,6 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btnCentralLibrary).setOnClickListener { openCentral() }
         setCentralMode(savedInstanceState?.getBoolean("central_mode") == true)
-        findViewById<View>(R.id.btnMissingOriginals).setOnClickListener { showMissingOriginals() }
         observeCatalog()
         observeBatchQueue()
         observeAutoCatalogQueue()
@@ -423,6 +415,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         consumeImportIntent(intent)
+        consumeShortcut(intent)
     }
 
     // Notification returns to this Activity without leaving the application.
@@ -430,6 +423,19 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeImportIntent(intent)
+        consumeShortcut(intent)
+    }
+
+    /** Library actions started from Ajustes (LibraryShortcuts); they report here. */
+    private fun consumeShortcut(intent: Intent) {
+        val action = intent.getStringExtra(LibraryShortcuts.EXTRA_ACTION) ?: return
+        intent.removeExtra(LibraryShortcuts.EXTRA_ACTION)
+        window.decorView.post {
+            when (action) {
+                LibraryShortcuts.MISSING_ORIGINALS -> showMissingOriginals()
+                LibraryShortcuts.CATALOG_ALL -> promptAutoCatalogAll()
+            }
+        }
     }
 
     private fun consumeImportIntent(intent: Intent) {
@@ -469,7 +475,6 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             if (centralFlow.value.first && BackupRoutine.centralUri(applicationContext) != null &&
                 !SharedLibrary.namedFolderMode(applicationContext)) refreshCentralCatalogue()
-            refreshMissingOriginals()
         }
         // ADR-010: devices are independent. The automatic backup refresh runs
         // only without a library folder (as before step 3); a manual backup is in Settings.
@@ -684,8 +689,6 @@ class MainActivity : AppCompatActivity() {
                         if (req.filters.count == 0) "Filtros" else "Filtros (${req.filters.count})"
                     com.javierrb35.bibliotecaia.analytics.PerfLog.firstList(
                         if (req.mode.first) "biblioteca completa" else "dispositivo", shown)
-                    // Suspends on Room: run after the visible state is complete.
-                    refreshMissingOriginals()
                 }
             }
         }
@@ -894,7 +897,7 @@ class MainActivity : AppCompatActivity() {
         if (catalogSubmitting) return
         lifecycleScope.launch {
             val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                db.backupDao().booksAll().size
+                db.bookDao().count()
             }
             if (count == 0) {
                 Toast.makeText(this@MainActivity, R.string.catalog_auto_empty, Toast.LENGTH_SHORT).show()
@@ -1161,16 +1164,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun refreshMissingOriginals() {
-        val missing = LibraryIndex.missing(db, { BackupRoutine.browseHashes(applicationContext) }, limit = 1)
-        findViewById<View>(R.id.btnMissingOriginals).visibility =
-            if (missing.isEmpty()) View.GONE else View.VISIBLE
-    }
-
     private fun showMissingOriginals() {
         lifecycleScope.launch {
             val missing = LibraryIndex.missing(db, { BackupRoutine.browseHashes(applicationContext) })
-            if (missing.isEmpty()) { refreshMissingOriginals(); return@launch }
+            if (missing.isEmpty()) {
+                Toast.makeText(this@MainActivity, R.string.central_missing_none, Toast.LENGTH_LONG).show()
+                return@launch
+            }
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle(R.string.central_missing_title)
                 .setItems(missing.map { it.title }.toTypedArray()) { _, index ->

@@ -3,6 +3,11 @@
     <string name="bia_ux_continue">CONTINUAR LEYENDO</string>
     <string name="bia_ux_open_reader">Leer</string>
     <string name="bia_ux_continue_a11y">Continuar leyendo: %1$s</string>
+    <string name="library_connect_drive">Conecta tu biblioteca de Drive</string>
+    <string name="central_missing_none">No falta ningún original: todos los libros de este dispositivo tienen su archivo.</string>
+    <string name="settings_reading_section">Lectura y organización</string>
+    <string name="settings_reading_analytics">Análisis de lectura</string>
+    <string name="settings_organize">Organizar géneros, etiquetas y colecciones</string>
     <string name="bia_ux_continue_remote">%1$s · Sin descargar: se abre desde la biblioteca</string>
     <string name="bia_ux_continue_remote_a11y">Continuar leyendo: %1$s. Sin descargar: se abre desde la biblioteca</string>
     <string name="bia_ux_organize_a11y">Organizar biblioteca</string>
