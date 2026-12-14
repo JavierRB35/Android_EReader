@@ -10,6 +10,7 @@ Tamaños orientativos: **pequeño** (≈ una tarde), **mediano** (uno o dos día
 | # | Mejora | Prioridad | Tamaño |
 |---|---|---|---|
 | 1 | «Continuar leyendo» incluye libros leídos sin descargar | 1 | Pequeño |
+| 1b | Pantalla principal limpia: opciones de configuración a Ajustes | 1 | Pequeño-mediano |
 | 2 | Botón «Descargar» visible | 1 | Pequeño-mediano |
 | 3 | Buscador compacto al buscar | 1 | Pequeño-mediano |
 | 4 | Textos que aún prometen sincronizar | 1 | Pequeño |
@@ -40,6 +41,12 @@ Tamaños orientativos: **pequeño** (≈ una tarde), **mediano** (uno o dos día
 ```
 
 **Cuidado:** no romper la regla actual de ocultar el libro si se está quitando del dispositivo; no volver a cargar el catálogo completo al arrancar (ver #228).
+
+## 1b. Pantalla principal limpia (añadida el 14/12/2026)
+
+**Qué ve el usuario:** encima de los libros aparecen opciones de configuración: «Configurar copia y sincronización», «Catalogación automática», «Recuperar archivos ausentes» y los iconos de «Análisis de lectura» y «Organizar» (que el propietario apenas usa).
+
+**Propuesta acordada:** la cabecera queda con el título y ⚙. Análisis de lectura y Organizar pasan a Ajustes («Lectura y organización»); «Catalogar toda la biblioteca» a Ajustes › Inteligencia artificial; «Recuperar archivos ausentes» a Ajustes › Biblioteca (ambas siguen mostrando su progreso en la biblioteca). Mientras falte conectar la carpeta, un único aviso «Conecta tu biblioteca de Drive».
 
 ## 2. Botón «Descargar» visible
 
