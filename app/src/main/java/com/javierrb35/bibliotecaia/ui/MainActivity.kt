@@ -164,7 +164,7 @@ class MainActivity : AppCompatActivity() {
     private fun openCentral() {
         if (centralFlow.value.first) return
         if (BackupRoutine.centralUri(applicationContext) == null) {
-            // Nothing to show yet: the «En mi móvil» tab stays checked.
+            // Nothing to show yet: the «En mi dispositivo» tab stays checked.
             findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.libraryScope)
                 .check(R.id.btnDeviceLibrary)
             androidx.appcompat.app.AlertDialog.Builder(this)

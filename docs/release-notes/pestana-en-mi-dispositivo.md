@@ -1,0 +1,1 @@
+- La pestaña «En mi móvil» se llama ahora «En mi dispositivo», que vale igual para móvil y tableta.

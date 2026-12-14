@@ -8,7 +8,7 @@
     <string name="settings_advanced_show">Opciones avanzadas</string>
     <string name="settings_advanced_hide">Ocultar opciones avanzadas</string>
     <string name="settings_advanced_hint">Comprobaciones y herramientas que casi nunca hacen falta.</string>
-    <string name="library_scope_device">En mi móvil</string>
+    <string name="library_scope_device">En mi dispositivo</string>
     <string name="library_scope_all">Toda la biblioteca</string>
     <string name="library_filters_clear_all">Quitar todo</string>
     <string name="library_filter_remove">Quitar filtro %1$s</string>
