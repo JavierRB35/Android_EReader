@@ -587,15 +587,8 @@ class MainActivity : AppCompatActivity() {
         LibraryIndex.Request(req.query, req.status, req.favorite, req.collection, req.filters)
 
     /** Any change to the tables the library screen shows, conflated. */
-    private fun catalogChanges() = kotlinx.coroutines.flow.callbackFlow {
-        val observer = object : androidx.room.InvalidationTracker.Observer(arrayOf("books", "book_synopses",
-            "book_tags", "book_categories", "collection_books", "tags", "categories", "collections")) {
-            override fun onInvalidated(tables: Set<String>) { trySend(Unit) }
-        }
-        db.invalidationTracker.addObserver(observer)
-        send(Unit)
-        awaitClose { db.invalidationTracker.removeObserver(observer) }
-    }.conflate()
+    private fun catalogChanges() = RoomChanges.of(db, "books", "book_synopses",
+        "book_tags", "book_categories", "collection_books", "tags", "categories", "collections")
 
     private suspend fun loadCatalog(req: SearchRequest, pending: Set<LibraryBatchQueue.PendingCopy>): CatalogResult =
         withContext(Dispatchers.IO) {
@@ -767,7 +760,19 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private var filterNamesLoad: kotlinx.coroutines.Job? = null
     private fun showSearchFilters() {
+        // Large complete view: the options are read from the database off the main
+        // thread first (Tab A9+, 152.604 books: reading them here closed the app).
+        if (largeMode && centralFlow.value.first && largeNames == null) {
+            if (filterNamesLoad?.isActive == true) return
+            filterNamesLoad = lifecycleScope.launch {
+                val names = withContext(Dispatchers.IO) { LibraryIndex.names(db) }
+                largeNames = names
+                if (!isFinishing && !isDestroyed) showSearchFilters()
+            }
+            return
+        }
         val old = advancedFilters.value
         val container = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -779,7 +784,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Large complete view: options come from the database, not a loaded window.
         val sqlNames = if (largeMode && centralFlow.value.first)
-            largeNames ?: LibraryIndex.names(db).also { largeNames = it } else null
+            largeNames else null
         fun choice(title: String, values: List<Pair<String,String>>, selected: String): () -> String {
             container.addView(TextView(this).apply { text = title; setPadding(0,12,0,4) })
             val choices = if (values.none { it.first == selected }) values + (selected to selected) else values
