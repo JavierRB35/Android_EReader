@@ -40,7 +40,7 @@
         <item name="chipMinHeight">42dp</item>
         <item name="android:textColor">@color/bia_text</item>
     </style>
-    <!-- «En mi móvil» / «Toda la biblioteca»: segmented tabs, checked = current view. -->
+    <!-- «En mi dispositivo» / «Toda la biblioteca»: segmented tabs, checked = current view. -->
     <style name="Widget.BibliotecaIA.ScopeTab" parent="Widget.Material3.Button.OutlinedButton">
         <item name="android:minHeight">48dp</item>
         <item name="android:textSize">14sp</item>

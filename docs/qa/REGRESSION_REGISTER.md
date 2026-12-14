@@ -602,4 +602,4 @@ Primera conexión física de una tablet Samsung Tab A9+ (Android 16) a la biblio
 - Cierre: `showSearchFilters` llamaba a `LibraryIndex.names(db)` en el hilo principal en la vista completa grande (`IllegalStateException` de Room). Corrección: carga en IO y reapertura del diálogo. Prueba: `LargeLibraryStartupDeviceTest.filtersOfLargeCompleteViewOpenWithoutReadingTheDatabaseOnTheMainThread` (sin la corrección reproduce la excepción).
 - Petición del propietario: `ScreenAwake` mantiene la pantalla encendida mientras una pantalla de la app está en primer plano (interruptor en Ajustes, activado por defecto). Prueba: `ScreenAwakeDeviceTest`.
 Estado: Implementado; verificado en emulador; pendiente comprobar en la tablet tras publicar.
-
+- 14/12/2026, petición del propietario tras probar la tableta: la pestaña `library_scope_device` pasa de «En mi móvil» a «En mi dispositivo». Solo texto; ninguna prueba depende de él.
