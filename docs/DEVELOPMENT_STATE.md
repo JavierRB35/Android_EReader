@@ -1,3 +1,7 @@
+# Mejoras de usabilidad acordadas (14/12/2026)
+
+- Revisión UX desde el punto de vista de alguien que abre la app por primera vez; lista de 11 mejoras priorizadas y acordada con el propietario: `docs/ui-ux/mejoras-usabilidad-20261214.md`. Solo plan; nada implementado. Se desarrollará en ramas propias, en el orden del documento.
+
 # Arranque lento de la lista del dispositivo (13/12/2026)
 
 - Pregunta del propietario: por qué tarda tanto al abrir la app en mostrar los libros del dispositivo. Rama `claude/project-thread-daisjf`.
