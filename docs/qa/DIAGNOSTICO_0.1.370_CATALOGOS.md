@@ -64,13 +64,27 @@ Diagnóstico ejecutado por el propietario con `McFadden, El novio, El_novio, Bur
 - El otro `El novio` (`598f0d11`) viene de Windows (paquete `33843710`) con el título «El_novio_Freida_McFadden», que es el nombre del archivo. Hay que corregirlo en el importador de Windows: Android solo rellena campos vacíos.
 - La diferencia entre 152.609 (Drive) y 152.608 sigue sin confirmar. Lo más probable es `7ab02234`, el libro del archivo `78f72…` que el teléfono no ve. El catálogo de prueba `de4194…` del 7/12 está fuera de `_Dispositivos`.
 
+### Prueba con el teléfono conectado por depuración inalámbrica (15/12/2026, 12:43)
+
+Hecha desde el PC por adb, sin borrar ni cambiar nada a mano:
+1. En la app de Google Drive del teléfono, `_Catalogo/_Dispositivos` **ya mostraba los dos archivos** (`440ab…` del 14/12 y `78f72…` de las 11:24). Se refrescó la carpeta deslizando hacia abajo.
+2. Diagnóstico antes de actualizar: «Catálogos de dispositivos visibles: 2»; `78f72 n.º 1` **SIN LEER**. Es decir, el proveedor SAF ya lo listaba tras abrir y refrescar la carpeta en la app de Drive.
+3. «Actualizar catálogo de la biblioteca»: «152609 libros en el catálogo; 1 fichas nuevas en este dispositivo. Catálogos de otros dispositivos: 1 (1 leídos ahora, 0 ya leídos antes)».
+4. Diagnóstico después: `78f72 n.º 1` **leído**; índice 152.609 (Windows 152.604, otros dispositivos 1, este dispositivo 4); fichas 152.609; sin fichas perdidas. `7ab02234 · El novio · Freida McFadden · origen: dispositivo 78f72 n.º 1`, con ficha e índice de búsqueda.
+
+Conclusiones:
+- **La causa de que faltara el `El novio` del piloto era que el proveedor de Drive del teléfono no listaba el archivo `78f72…`**, creado desde Google Cloud. Al abrir y refrescar la carpeta en la app de Drive, el listado SAF se puso al día y la app lo leyó a la primera. No hubo ningún fallo al abrirlo ni al aplicarlo.
+- **Los tres recuentos coinciden ahora: 152.609** (Drive, índice y fichas). La diferencia con Drive era ese libro.
+- Yesteryear ya no figuraba como quitado antes de esta prueba: se recuperó entre los dos diagnósticos (no lo hizo esta sesión). Aparece con título, autora y año. El teléfono republicó su archivo propio como `440ab n.º 2`, con los metadatos completados (`refreshOwnEntries`).
+- Pendiente: el listado SAF de Drive puede quedarse atrasado con archivos que crea otro cliente. Si se repite, el remedio no destructivo es abrir y refrescar `_Catalogo/_Dispositivos` en la app de Drive y volver a «Actualizar catálogo». El diagnóstico ya muestra si el archivo no se lista o está «SIN LEER».
+
 ## Tabla por huella
 
 | Huella | Visible por SAF | Catálogo elegido y motivo | Integridad | applied / own | entries | Room books | Eliminación local | Índice de búsqueda | Resultado sin filtros |
 |---|---|---|---|---|---|---|---|---|---|
-| 7ab02234 (`El novio`, piloto) | **no**: `78f72…` no aparece en el listado del teléfono | ninguno: el archivo no se lista | correcta (SHA del archivo y del EPUB) | no / no | no | no | no | no (no hay ficha) | no aparece |
+| 7ab02234 (`El novio`, piloto) | no en el primer diagnóstico; **sí tras refrescar la carpeta en la app de Drive** | `78f72` n.º 1, el único de ese dispositivo | correcta (SHA del archivo y del EPUB) | sí / no | sí | sí | no | sí | aparece, origen «dispositivo 78f72 n.º 1» |
 | 598f0d11 (`El_novio_Freida_McFadden`) | sí (paquete `33843710`) | Windows, puntero 75 | correcta | sí / no | sí | sí | no | sí | aparece, con el título mal puesto |
-| 98cb523d (Yesteryear) | sí (archivo propio) | `440ab` n.º 1, propio, no se lee | correcta | sí / sí | sí (entra en 152.608) | no | **sí, a propósito** | no (no hay ficha) | no aparece, como se esperaba |
+| 98cb523d (Yesteryear) | sí (archivo propio) | `440ab`, propio, no se lee | correcta | sí / sí | sí | quitado a propósito en el primer diagnóstico; recuperado después, con ficha | no en la prueba final | sí | aparece con título, autora y año |
 
 ## Cambios
 
