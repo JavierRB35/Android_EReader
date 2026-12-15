@@ -1,3 +1,9 @@
+# Recordar el orden de la biblioteca (15/12/2026)
+
+- Petición del propietario: ver los libros por los últimos incorporados y que la app lo recuerde. El orden «Incorporación» (`addedAt` descendente) ya existía, pero se perdía al cerrar la app. Rama `feature/recordar-orden`.
+- Cambio: `ui/LibrarySortPreference` guarda `Filters.sort` en `biblioteca_prefs` (clave `library_sort`) y `MainActivity` lo carga al arrancar; «Limpiar filtros» conserva el orden; `Filters.narrows` hace que el orden solo no cuente como filtro para el estado vacío. Prueba JVM `LibrarySortPreferenceTest`; comprobado en emulador Pixel 7a (elegir «Incorporación», cerrar la app del todo, reabrir: sigue «Orden: Incorporación»).
+- Límite conocido: `addedAt` es la fecha en que el libro llega a cada dispositivo; los libros del catálogo que entraron juntos en la primera sincronización comparten fecha.
+
 # Avisos de «Quitar de mi biblioteca» (14/12/2026)
 
 - Petición del propietario: compartir la biblioteca con Mar y Julián, cada dispositivo con sus propias lecturas, pudiendo añadir libros pero no borrarlos. Rama `fix/avisos-eliminar-libro`.
