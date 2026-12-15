@@ -836,8 +836,8 @@ class MainActivity : AppCompatActivity() {
         primary.contentDescription = if (!central) "Guardar en biblioteca"
             else if (preferredFormat) "Descargar formato preferido al dispositivo" else "Descargar al dispositivo"
         val secondary = findViewById<TextView>(R.id.btnBatchSecondary)
-        secondary.text = if (central) "Eliminar" else "Retirar del dispositivo"
-        secondary.contentDescription = if (central) "Eliminar definitivamente de la biblioteca"
+        secondary.text = if (central) BookRemovalText.SHORT_ACTION else "Retirar del dispositivo"
+        secondary.contentDescription = if (central) BookRemovalText.ACTION_DESCRIPTION
             else "Retirar del dispositivo"
         if (central) secondary.setTextColor(com.google.android.material.color.MaterialColors.getColor(
             secondary, com.google.android.material.R.attr.colorError))
@@ -1054,11 +1054,10 @@ class MainActivity : AppCompatActivity() {
         if (!SharedLibrary.namedFolderMode(applicationContext)) return
         val details = books.take(8).joinToString("\n") { "• " + it.title.take(100) + " (" + it.format.name + ")" }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Eliminar definitivamente ${books.size} libros")
-            .setMessage(details + (if (books.size > 8) "\n… y ${books.size - 8} más." else "") +
-                "\n\nSe eliminarán de Drive y de los dispositivos vinculados al sincronizar, junto con sus notas, marcadores y posiciones. Solo los formatos seleccionados; las copias históricas externas no se modificarán. Esta operación no es una retirada del dispositivo.")
+            .setTitle(BookRemovalText.batchTitle(books.size))
+            .setMessage(BookRemovalText.batchMessage(details + (if (books.size > 8) "\n… y ${books.size - 8} más." else "")))
             .setNegativeButton(R.string.dialog_cancel, null)
-            .setPositiveButton("Eliminar definitivamente") { _, _ -> startBookBatch(LibraryBatchAction.DELETE, books) }
+            .setPositiveButton(BookRemovalText.CONFIRM) { _, _ -> startBookBatch(LibraryBatchAction.DELETE, books) }
             .show()
     }
 

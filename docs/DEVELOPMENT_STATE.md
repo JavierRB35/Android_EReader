@@ -1,3 +1,9 @@
+# Avisos de «Quitar de mi biblioteca» (14/12/2026)
+
+- Petición del propietario: compartir la biblioteca con Mar y Julián, cada dispositivo con sus propias lecturas, pudiendo añadir libros pero no borrarlos. Rama `fix/avisos-eliminar-libro`.
+- Análisis: con ADR-010 ya se cumple (lecturas solo locales; cada dispositivo publica su propio `bia-dispositivo-v1`; «Eliminar» solo borra en el dispositivo vía `SharedLibrary.deletePermanent` → `BookDeletion`; Drive no deja a un editor borrar archivos de otro dueño). Pero los avisos prometían borrar el original de Drive y los «dispositivos vinculados».
+- Cambio: textos centralizados en `ui/BookRemovalText` («Quitar de mi biblioteca»), usados en la ficha, la selección múltiple y el progreso. Sin cambio de comportamiento. Prueba JVM `BookRemovalTextTest`; `LibraryHomeUxDeviceTest` actualizado. Pendiente: CI y prueba con la cuenta de otra persona (que la carpeta compartida aparezca en su selector de carpetas, compartida como Editor).
+
 # Mejoras de usabilidad acordadas (14/12/2026)
 
 - Revisión UX desde el punto de vista de alguien que abre la app por primera vez; lista de 11 mejoras priorizadas y acordada con el propietario: `docs/ui-ux/mejoras-usabilidad-20261214.md`. Implementada el 14/12/2026 (PR #232, #233 y la de `feature/mejoras-usabilidad`); verificado en emulador Pixel 6 API 34, sin Drive real ni teléfono. Pendiente: lector a pantalla completa con acciones en ⋮ y reordenar el resto de la ficha (tras la PR #231).
