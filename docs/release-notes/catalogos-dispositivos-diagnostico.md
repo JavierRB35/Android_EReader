@@ -1,0 +1,5 @@
+- Los libros que otro dispositivo añade a la biblioteca ya no se quedan sin leer en silencio. Si Drive no entrega su catálogo, la app lo reintenta, avisa de qué falló y lo vuelve a intentar en la siguiente actualización, sin perder lo que ya tenía.
+- «Actualizar catálogo de la biblioteca» muestra cuántos catálogos de otros dispositivos ha leído y cualquier aviso, en lugar de un «0 nuevos» que podía ocultar un fallo.
+- Nuevo «Diagnóstico del catálogo» en Ajustes. Solo lee y no cambia nada: muestra lo que ve Drive, lo que hay en este dispositivo y, para los títulos o autores que escribas, dónde está cada libro. Se puede copiar.
+- Desde el diagnóstico puedes recuperar las fichas que estén en el catálogo y falten en este dispositivo. No se descargan libros. Los libros que quitaste siguen quitados salvo que marques cuáles quieres de nuevo.
+- Los libros que añades desde el móvil publican después su argumento y etiquetas cuando la ficha los obtiene, tomados del propio EPUB si faltaban. Los demás dispositivos solo rellenan los campos vacíos y nunca sustituyen lo que tú escribiste.
