@@ -22,6 +22,9 @@ internal object LibrarySearch {
         val count: Int get() = listOf(category, tag, collection, format, availability, decade).count { it.isNotEmpty() } +
             (if (favorite) 1 else 0) + (if (sort != "relevance") 1 else 0)
 
+        /** True when something hides books; the order alone never does (it is remembered between launches). */
+        val narrows: Boolean get() = count - (if (sort != "relevance") 1 else 0) > 0
+
         /** UX mejora 5: one removable label per active filter, in the dialog's order. */
         fun active(): List<Pair<String, String>> = buildList {
             if (category.isNotEmpty()) add("category" to "Género: $category")

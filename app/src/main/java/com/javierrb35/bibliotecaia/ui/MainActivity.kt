@@ -364,6 +364,9 @@ class MainActivity : AppCompatActivity() {
         }.also { selectionBack = it })
 
         val search = findViewById<EditText>(R.id.txtSearch)
+        // The chosen order («Ordenar por») survives closing the app.
+        advancedFilters.value = LibrarySearch.Filters(
+            sort = LibrarySortPreference.load(getSharedPreferences(PREFS, MODE_PRIVATE)))
         savedInstanceState?.getStringArray("advanced_search")?.takeIf { it.size >= 7 }?.let {
             advancedFilters.value = LibrarySearch.Filters(it[0],it[1],it[2],it[3],it[4],it[5]=="true",it[6], it.getOrElse(7) { "" })
         }
@@ -395,7 +398,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnClearFilters).setOnClickListener {
             search.text?.clear()
-            advancedFilters.value = LibrarySearch.Filters()
+            // Clearing filters keeps the remembered order.
+            advancedFilters.value = LibrarySearch.Filters(sort = advancedFilters.value.sort)
             selection.clear()
             renderSelection()
             shelves.check(R.id.chipAll)
@@ -418,7 +422,10 @@ class MainActivity : AppCompatActivity() {
         // UX mejora 5: active filters shown under the count, each removable.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                advancedFilters.collect { renderActiveFilters(it) }
+                advancedFilters.collect {
+                    renderActiveFilters(it)
+                    LibrarySortPreference.save(getSharedPreferences(PREFS, MODE_PRIVATE), it.sort)
+                }
             }
         }
         setCentralMode(savedInstanceState?.getBoolean("central_mode") == true)
@@ -683,7 +690,7 @@ class MainActivity : AppCompatActivity() {
                     val shown = if (large) total else visibleBooks.size
                     findViewById<TextView>(R.id.txtBookCount).text =
                         resources.getQuantityString(R.plurals.bia_ux_book_count, shown, shown)
-                    val filters = req.query.isNotEmpty() || req.status != "ALL" || req.favorite || req.filters.count > 0
+                    val filters = req.query.isNotEmpty() || req.status != "ALL" || req.favorite || req.filters.narrows
                     val collection = collectionFlow.value.isNotEmpty()
                     val emptyTitle = when {
                         filters -> R.string.bia_ux_no_matches_title

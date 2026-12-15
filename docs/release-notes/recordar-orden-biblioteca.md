@@ -1,0 +1,1 @@
+- La biblioteca recuerda el orden elegido en «Ordenar por» (por ejemplo «Incorporación», los últimos añadidos primero) aunque cierres la app; «Limpiar filtros» ya no lo quita.
