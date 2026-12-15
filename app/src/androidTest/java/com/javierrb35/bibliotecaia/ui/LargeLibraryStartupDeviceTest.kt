@@ -54,6 +54,9 @@ class LargeLibraryStartupDeviceTest {
                 val ids = db.backupDao().recentlyOpenedLocal(10).map { it.id }.filter { it.startsWith("startup-") }
                 assertEquals(listOf("startup-2", "startup-3", "startup-1"), ids)
                 assertEquals(listOf("startup-2", "startup-3"), db.backupDao().recentlyOpenedLocal(2).map { it.id })
+                // «Continuar leyendo» (UX mejora 1): a book read without downloading it counts too.
+                assertEquals(listOf("startup-4", "startup-2", "startup-3", "startup-1"),
+                    db.backupDao().recentlyOpened(10).map { it.id }.filter { it.startsWith("startup-") })
             }
         } finally {
             db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'startup-%'")
@@ -97,6 +100,38 @@ class LargeLibraryStartupDeviceTest {
         } finally {
             db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'startup-%'")
             dir.deleteRecursively()
+        }
+    }
+
+    /** Tab A9+ (14/12/2026): «Filtros» in the complete view of a large library closed the app. */
+    @Test fun filtersOfLargeCompleteViewOpenWithoutReadingTheDatabaseOnTheMainThread() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = AppDatabase.get(context)
+        val count = LibraryIndex.LARGE_LIBRARY + 500
+        try {
+            runBlocking {
+                for (start in 0 until count step 500) db.backupDao().insertBooksIgnore(
+                    (start until minOf(start + 500, count)).map { book(1000 + it) })
+            }
+            val scenario = ActivityScenario.launch(MainActivity::class.java)
+            try {
+                scenario.onActivity {
+                    MainActivity::class.java.getDeclaredMethod("setCentralMode", Boolean::class.javaPrimitiveType)
+                        .apply { isAccessible = true }.invoke(it, true)
+                }
+                waitFor(scenario, "large complete view") { field<Boolean>(it, "largeMode") &&
+                    field<MutableStateFlow<Pair<Boolean, Set<String>?>>>(it, "centralFlow").value.first }
+                // Room throws IllegalStateException if this reads the database on the main thread.
+                scenario.onActivity { it.findViewById<View>(R.id.btnSearchFilters).performClick() }
+                waitFor(scenario, "filter options read off the main thread") {
+                    field<LibraryIndex.Names?>(it, "largeNames") != null }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Género o categoría"))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                    .check(androidx.test.espresso.assertion.ViewAssertions.matches(
+                        androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+            } finally { scenario.close() }
+        } finally {
+            db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'startup-%'")
         }
     }
 }

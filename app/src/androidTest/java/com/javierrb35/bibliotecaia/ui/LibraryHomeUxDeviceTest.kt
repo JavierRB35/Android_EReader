@@ -70,7 +70,7 @@ class LibraryHomeUxDeviceTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
             scenario.onActivity { activity ->
-                assertEquals("En Biblioteca", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipPending).text.toString())
+                assertEquals("Sin empezar", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipPending).text.toString())
                 assertEquals("Quiero leer", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipWantToRead).text.toString())
                 assertEquals("Leído", activity.findViewById<com.google.android.material.chip.Chip>(R.id.chipFinished).text.toString())
                 activity.findViewById<ChipGroup>(R.id.chipShelves).check(R.id.chipWantToRead)
@@ -314,7 +314,11 @@ class LibraryHomeUxDeviceTest {
         try {
             scenario.onActivity { activity ->
                 assertNotNull(activity.findViewById<android.view.View>(R.id.btnImport))
-                assertNotNull(activity.findViewById<android.view.View>(R.id.btnOrganize))
+                // Pantalla principal limpia: organizing, reading analysis, cataloguing and
+                // missing originals live in Ajustes, not in the library header.
+                for (moved in listOf("btnOrganize", "btnReadingAnalytics", "btnAutoCatalog", "btnMissingOriginals"))
+                    org.junit.Assert.assertEquals(moved, 0,
+                        activity.resources.getIdentifier(moved, "id", activity.packageName))
                 assertNotNull(activity.findViewById<android.view.View>(R.id.btnSettings))
                 assertNotNull(activity.findViewById<android.view.View>(R.id.recentBookCard))
                 val switcher = activity.findViewById<ImageButton>(R.id.btnViewMode)

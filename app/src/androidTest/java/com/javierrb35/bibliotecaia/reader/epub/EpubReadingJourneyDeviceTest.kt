@@ -102,7 +102,7 @@ class EpubReadingJourneyDeviceTest {
     }
 
     private fun findToggle(root: View): TextView? {
-        if (root is TextView && root.text in listOf("Maquetación", "Selección precisa")) return root
+        if (root is TextView && root.text in listOf("Diseño original", "Texto adaptable")) return root
         if (root is ViewGroup) for (i in 0 until root.childCount) {
             findToggle(root.getChildAt(i))?.let { return it }
         }
@@ -160,7 +160,7 @@ class EpubReadingJourneyDeviceTest {
                 waitUntil("Original layout must actually be visible and focused") {
                     reader.hasWindowFocus() && chapterLoader(reader).visibility == View.GONE &&
                         reader.findViewById<View>(R.id.epub_navigator).isShown &&
-                        findToggle(reader.window.decorView)?.text == "Selección precisa"
+                        findToggle(reader.window.decorView)?.text == "Texto adaptable"
                 }
                 val originalStart = System.currentTimeMillis()
                 scenario.onActivity { it.onUserInteraction() }
@@ -176,7 +176,7 @@ class EpubReadingJourneyDeviceTest {
                 waitUntil("Original layout must recover after recreation") {
                     reader.hasWindowFocus() && chapterLoader(reader).visibility == View.GONE &&
                         reader.findViewById<View>(R.id.epub_navigator).isShown &&
-                        findToggle(reader.window.decorView)?.text == "Selección precisa"
+                        findToggle(reader.window.decorView)?.text == "Texto adaptable"
                 }
                 val recreatedStart = System.currentTimeMillis()
                 scenario.onActivity { it.onUserInteraction() }
@@ -293,12 +293,12 @@ class EpubReadingJourneyDeviceTest {
             instrumentation.runOnMainSync { switch.performClick() }
             waitUntil("Maquetación Readium was not shown after switching modes") {
                 reopened.findViewById<View>(R.id.epub_navigator).visibility == View.VISIBLE &&
-                    switch.text == "Selección precisa"
+                    switch.text == "Texto adaptable"
             }
             instrumentation.runOnMainSync { switch.performClick() }
             waitUntil("Native EPUB mode must be really visible and ready before a touch") {
                 val text = reopened.findViewById<TextView>(R.id.epub_native_text)
-                switch.text == "Maquetación" && text.isShown &&
+                switch.text == "Diseño original" && text.isShown &&
                     chapterLoader(reopened).visibility == View.GONE &&
                     reopened.hasWindowFocus() && marked(text.text, quote)
             }

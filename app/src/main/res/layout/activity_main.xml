@@ -39,16 +39,6 @@
             android:maxLines="1" android:ellipsize="end"
             app:autoSizeTextType="uniform" app:autoSizeMinTextSize="16sp" app:autoSizeMaxTextSize="24sp"
             android:accessibilityHeading="true"/>
-        <ImageButton android:id="@+id/btnReadingAnalytics" android:layout_width="48dp"
-            android:layout_height="48dp" android:padding="12dp"
-            android:src="@drawable/ic_reading_analytics" android:scaleType="fitCenter"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Análisis de lectura"/>
-        <ImageButton android:id="@+id/btnOrganize" android:layout_width="48dp"
-            android:layout_height="48dp" android:padding="12dp"
-            android:src="@drawable/ic_ux_organize" android:scaleType="fitCenter"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/bia_ux_organize_a11y"/>
         <ImageButton android:id="@+id/btnSettings" android:layout_width="48dp"
             android:layout_height="48dp" android:padding="12dp"
             android:src="@drawable/ic_ux_settings" android:scaleType="fitCenter"
@@ -97,11 +87,10 @@
                         android:layout_height="match_parent"
                         android:gravity="center"
                         android:padding="3dp"
-                        android:maxLines="3"
-                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:fontFamily="serif"
                         android:textColor="@color/bia_text"
-                        android:textSize="8sp"/>
+                        android:textSize="18sp"/>
                     <ImageView
                         android:id="@+id/imgRecentCover"
                         android:layout_width="match_parent"
@@ -120,7 +109,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/bia_ux_continue"
                         android:textColor="@color/bia_accent"
-                        android:textSize="9sp"
+                        android:textSize="11sp"
                         android:letterSpacing="0.08"/>
                     <TextView
                         android:id="@+id/txtRecentBook"
@@ -137,7 +126,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:textSize="10sp"
+                        android:textSize="12sp"
                         android:textColor="@color/bia_text_secondary"/>
                     <com.google.android.material.progressindicator.LinearProgressIndicator
                         android:id="@+id/recentProgress"
@@ -165,37 +154,24 @@
             android:id="@+id/btnStorageSetup"
             style="@style/Widget.MaterialComponents.Button.TextButton"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Configurar copia y sincronización" android:textAllCaps="false"
+            android:text="@string/library_connect_drive" android:textAllCaps="false"
             android:letterSpacing="0" android:minHeight="40dp" android:insetTop="0dp" android:insetBottom="0dp"
             android:visibility="gone" />
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical">
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnCentralLibrary"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp" android:layout_weight="1" android:minHeight="48dp" android:textSize="12sp" android:letterSpacing="0"
-            android:layout_height="wrap_content"
-            android:text="@string/central_complete"
-            android:textAllCaps="false" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAutoCatalog"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="0dp" android:layout_weight="1" android:minHeight="48dp" android:textSize="12sp" android:letterSpacing="0"
-            android:layout_height="wrap_content"
-            android:text="@string/catalog_auto_action"
-            android:textAllCaps="false" />
-        </LinearLayout>
+        <!-- UX mejora 6: two fixed tabs; the checked one is where you are. -->
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/libraryScope" android:layout_width="match_parent" android:layout_height="wrap_content"
+            app:singleSelection="true" app:selectionRequired="true" app:checkedButton="@+id/btnDeviceLibrary">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDeviceLibrary" style="@style/Widget.BibliotecaIA.ScopeTab"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/library_scope_device"/>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCentralLibrary" style="@style/Widget.BibliotecaIA.ScopeTab"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/library_scope_all"/>
+        </com.google.android.material.button.MaterialButtonToggleGroup>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnMissingOriginals"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/central_missing_title"
-            android:textAllCaps="false"
-            android:letterSpacing="0" android:minHeight="40dp" android:insetTop="0dp" android:insetBottom="0dp"
-            android:visibility="gone" />
 
 
 
@@ -272,6 +248,14 @@
                 android:src="@drawable/ic_ux_list" android:padding="12dp" android:scaleType="fitCenter"
                 android:contentDescription="@string/action_list"/>
         </LinearLayout>
+
+        <!-- UX mejora 5: every active filter is visible and removable in one tap. -->
+        <HorizontalScrollView android:id="@+id/activeFiltersScroll" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:scrollbars="none" android:visibility="gone">
+            <com.google.android.material.chip.ChipGroup android:id="@+id/activeFilters"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                app:singleLine="true" app:chipSpacingHorizontal="6dp"/>
+        </HorizontalScrollView>
     </LinearLayout>
 
     <LinearLayout android:id="@+id/bookBatchProgress" android:layout_width="match_parent"

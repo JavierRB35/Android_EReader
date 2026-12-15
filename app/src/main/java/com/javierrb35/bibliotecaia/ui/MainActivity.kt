@@ -142,31 +142,34 @@ class MainActivity : AppCompatActivity() {
             val hashes = withContext(Dispatchers.IO) { BackupRoutine.browseHashes(applicationContext) }
             if (centralFlow.value.first) centralFlow.value = true to hashes
         }
-        findViewById<TextView>(R.id.btnCentralLibrary).setText(
-            if (central) R.string.central_device else R.string.central_complete)
+        // The checked tab says where you are; the title no longer repeats it.
+        findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.libraryScope)
+            .check(if (central) R.id.btnCentralLibrary else R.id.btnDeviceLibrary)
         findViewById<TextView>(R.id.txtTitle).text =
-            if (central) getString(R.string.central_complete)
-            else intent.getStringExtra(EXTRA_COLLECTION_NAME)?.let {
+            intent.getStringExtra(EXTRA_COLLECTION_NAME)?.takeIf { !central }?.let {
                 getString(R.string.collection_view_title, it)
-            } ?: getString(R.string.central_device_title)
+            } ?: getString(R.string.library_title)
     }
 
     private var hashesLoad: kotlinx.coroutines.Job? = null
 
-    /** Most recent local book for «Retomar lectura», without loading the catalogue. */
-    private suspend fun recentLocalBook() = withContext(Dispatchers.IO) {
-        db.backupDao().recentlyOpenedLocal(RECENT_CANDIDATES).firstOrNull {
-            java.io.File(it.localPath).isFile &&
-                LibraryBatchQueue.PendingCopy.of(it) !in pendingRemovalCopies.value.orEmpty()
-        }
+    /**
+     * Most recent book for «Continuar leyendo», downloaded or read on demand,
+     * without loading the catalogue.
+     */
+    private suspend fun recentBook() = RecentReading.latest(applicationContext) {
+        LibraryBatchQueue.PendingCopy.of(it) in pendingRemovalCopies.value.orEmpty()
     }
 
     private fun openCentral() {
-        if (centralFlow.value.first) { setCentralMode(false); return }
+        if (centralFlow.value.first) return
         if (BackupRoutine.centralUri(applicationContext) == null) {
+            // Nothing to show yet: the «En mi dispositivo» tab stays checked.
+            findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.libraryScope)
+                .check(R.id.btnDeviceLibrary)
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Biblioteca compartida")
-                .setMessage("Configura Drive para compartir libros y posiciones entre dispositivos. Si solo quieres consultar una copia de seguridad antigua, puedes abrirla sin modificarla.")
+                .setTitle("Toda la biblioteca")
+                .setMessage("Conecta la carpeta de la biblioteca en Drive para ver todos sus libros y leer o descargar el que quieras. Tus notas y posiciones se quedan en este móvil. Si solo quieres consultar una copia de seguridad antigua, puedes abrirla sin modificarla.")
                 .setPositiveButton("Configurar biblioteca") { _, _ ->
                     startActivity(Intent(this, SettingsActivity::class.java))
                 }
@@ -222,6 +225,13 @@ class MainActivity : AppCompatActivity() {
                 selection.toggle(book.id)
                 renderSelection()
             }
+        }, onDownload = { book ->
+            // One tap downloads this book, through the same queue and progress panel as a selection.
+            if (displayedSearch != currentSearch()) return@BookAdapter
+            if (selection.active) {
+                selection.toggle(book.id)
+                renderSelection()
+            } else startBookBatch(LibraryBatchAction.DOWNLOAD, listOf(book))
         }) { book ->
             if (displayedSearch != currentSearch()) return@BookAdapter
             if (selection.active) {
@@ -237,7 +247,8 @@ class MainActivity : AppCompatActivity() {
         // A vertical gesture in either direction expands the catalogue BEFORE
         // RecyclerView consumes scroll distance. Rebase the same gesture after layout.
         (recycler as LibraryGestureRecyclerView).onVerticalDragStart = {
-            if (controlsCollapsed || selection.active) false
+            // While searching the field stays; the results already have the room.
+            if (controlsCollapsed || selection.active || searchCompact) false
             else {
                 setLibraryControlsCollapsed(true)
                 true
@@ -262,7 +273,6 @@ class MainActivity : AppCompatActivity() {
             val books = selectedBooks()
             if (books.isNotEmpty()) promptAutoCatalog(books)
         }
-        findViewById<View>(R.id.btnAutoCatalog).setOnClickListener { promptAutoCatalogAll() }
         findViewById<View>(R.id.txtAutoCatalogProgress).setOnClickListener {
             val current = queuedCatalog
             if (catalogHistory.isNotEmpty() || current != null) {
@@ -358,13 +368,17 @@ class MainActivity : AppCompatActivity() {
             advancedFilters.value = LibrarySearch.Filters(it[0],it[1],it[2],it[3],it[4],it[5]=="true",it[6], it.getOrElse(7) { "" })
         }
         findViewById<View>(R.id.btnSearchFilters).setOnClickListener { showSearchFilters() }
-        search.setOnFocusChangeListener { _, _ -> renderSearchSuggestions() }
+        search.setOnFocusChangeListener { _, focused ->
+            setSearchCompact(focused || !search.text.isNullOrBlank())
+            renderSearchSuggestions()
+        }
         search.setText(savedInstanceState?.getString(STATE_QUERY).orEmpty())
         queryFlow.value = search.text?.toString()?.trim().orEmpty()
         search.doOnTextChanged { text, _, _, _ ->
             selection.clear()
             renderSelection()
             queryFlow.value = text?.toString()?.trim().orEmpty()
+            setSearchCompact(search.hasFocus() || !text.isNullOrBlank())
             suggestions = emptyList()
             renderSearchSuggestions()
         }
@@ -388,12 +402,6 @@ class MainActivity : AppCompatActivity() {
             findViewById<HorizontalScrollView>(R.id.scrollShelves).smoothScrollTo(0, 0)
         }
         findViewById<ImageButton>(R.id.btnViewMode).setOnClickListener { toggleViewMode() }
-        findViewById<View>(R.id.btnReadingAnalytics).setOnClickListener {
-            startActivity(Intent(this, com.javierrb35.bibliotecaia.analytics.ReadingDashboardActivity::class.java))
-        }
-        findViewById<View>(R.id.btnOrganize).setOnClickListener {
-            startActivity(Intent(this, OrganizeActivity::class.java))
-        }
         findViewById<View>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -404,8 +412,16 @@ class MainActivity : AppCompatActivity() {
             openImportPicker()
         }
         findViewById<View>(R.id.btnCentralLibrary).setOnClickListener { openCentral() }
+        findViewById<View>(R.id.btnDeviceLibrary).setOnClickListener {
+            if (centralFlow.value.first) setCentralMode(false)
+        }
+        // UX mejora 5: active filters shown under the count, each removable.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                advancedFilters.collect { renderActiveFilters(it) }
+            }
+        }
         setCentralMode(savedInstanceState?.getBoolean("central_mode") == true)
-        findViewById<View>(R.id.btnMissingOriginals).setOnClickListener { showMissingOriginals() }
         observeCatalog()
         observeBatchQueue()
         observeAutoCatalogQueue()
@@ -423,6 +439,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         consumeImportIntent(intent)
+        consumeShortcut(intent)
     }
 
     // Notification returns to this Activity without leaving the application.
@@ -430,6 +447,19 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeImportIntent(intent)
+        consumeShortcut(intent)
+    }
+
+    /** Library actions started from Ajustes (LibraryShortcuts); they report here. */
+    private fun consumeShortcut(intent: Intent) {
+        val action = intent.getStringExtra(LibraryShortcuts.EXTRA_ACTION) ?: return
+        intent.removeExtra(LibraryShortcuts.EXTRA_ACTION)
+        window.decorView.post {
+            when (action) {
+                LibraryShortcuts.MISSING_ORIGINALS -> showMissingOriginals()
+                LibraryShortcuts.CATALOG_ALL -> promptAutoCatalogAll()
+            }
+        }
     }
 
     private fun consumeImportIntent(intent: Intent) {
@@ -469,7 +499,6 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             if (centralFlow.value.first && BackupRoutine.centralUri(applicationContext) != null &&
                 !SharedLibrary.namedFolderMode(applicationContext)) refreshCentralCatalogue()
-            refreshMissingOriginals()
         }
         // ADR-010: devices are independent. The automatic backup refresh runs
         // only without a library folder (as before step 3); a manual backup is in Settings.
@@ -477,9 +506,10 @@ class MainActivity : AppCompatActivity() {
             BackupRoutine.refreshOnLibraryOpen(applicationContext, BuildConfig.VERSION_NAME)
         // Retomar lectura is local UI; it must not await a remote pull.
         lifecycleScope.launch {
-            val latest = recentLocalBook()
+            val recent = recentBook()
+            val latest = recent?.book
             val card = findViewById<View>(R.id.recentBookCard)
-            recentCopy = latest?.let { LibraryBatchQueue.PendingCopy.of(it) }
+            recentCopy = recent?.takeIf { it.downloaded }?.let { LibraryBatchQueue.PendingCopy.of(it.book) }
             // Collection pages stay focused on their own content.
             if (latest == null || collectionFlow.value.isNotEmpty()) {
                 card.visibility = View.GONE
@@ -487,14 +517,20 @@ class MainActivity : AppCompatActivity() {
             } else {
                 findViewById<TextView>(R.id.txtRecentBook).text = latest.title
                 val percent = (latest.progress.coerceIn(0f, 1f) * 100).toInt()
+                val progressText = getString(R.string.bia_progress, percent)
                 findViewById<TextView>(R.id.txtRecentProgress).text =
-                    getString(R.string.bia_progress, percent)
+                    if (recent.downloaded) progressText
+                    else getString(R.string.bia_ux_continue_remote, progressText)
                 findViewById<com.google.android.material.progressindicator.LinearProgressIndicator>(
                     R.id.recentProgress).setProgressCompat(percent, false)
-                findViewById<TextView>(R.id.txtRecentCoverFallback).text = latest.title
+                // Without a cover, the initial (the title is already beside it at a readable size).
+                findViewById<TextView>(R.id.txtRecentCoverFallback).text =
+                    latest.title.trim().take(1).uppercase()
                 val coverView = findViewById<ImageView>(R.id.imgRecentCover)
                 coverView.setImageDrawable(null)
-                card.contentDescription = getString(R.string.bia_ux_continue_a11y, latest.title)
+                card.contentDescription = getString(
+                    if (recent.downloaded) R.string.bia_ux_continue_a11y else R.string.bia_ux_continue_remote_a11y,
+                    latest.title)
                 card.setOnClickListener { ReaderRouter.open(this@MainActivity, latest.id) }
                 card.visibility = View.VISIBLE
                 val bitmap = try {
@@ -551,15 +587,8 @@ class MainActivity : AppCompatActivity() {
         LibraryIndex.Request(req.query, req.status, req.favorite, req.collection, req.filters)
 
     /** Any change to the tables the library screen shows, conflated. */
-    private fun catalogChanges() = kotlinx.coroutines.flow.callbackFlow {
-        val observer = object : androidx.room.InvalidationTracker.Observer(arrayOf("books", "book_synopses",
-            "book_tags", "book_categories", "collection_books", "tags", "categories", "collections")) {
-            override fun onInvalidated(tables: Set<String>) { trySend(Unit) }
-        }
-        db.invalidationTracker.addObserver(observer)
-        send(Unit)
-        awaitClose { db.invalidationTracker.removeObserver(observer) }
-    }.conflate()
+    private fun catalogChanges() = RoomChanges.of(db, "books", "book_synopses",
+        "book_tags", "book_categories", "collection_books", "tags", "categories", "collections")
 
     private suspend fun loadCatalog(req: SearchRequest, pending: Set<LibraryBatchQueue.PendingCopy>): CatalogResult =
         withContext(Dispatchers.IO) {
@@ -677,8 +706,6 @@ class MainActivity : AppCompatActivity() {
                         if (req.filters.count == 0) "Filtros" else "Filtros (${req.filters.count})"
                     com.javierrb35.bibliotecaia.analytics.PerfLog.firstList(
                         if (req.mode.first) "biblioteca completa" else "dispositivo", shown)
-                    // Suspends on Room: run after the visible state is complete.
-                    refreshMissingOriginals()
                 }
             }
         }
@@ -710,7 +737,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderActiveFilters(filters: LibrarySearch.Filters) {
+        val group = findViewById<ChipGroup>(R.id.activeFilters)
+        group.removeAllViews()
+        val active = filters.active()
+        findViewById<View>(R.id.activeFiltersScroll).visibility = if (active.isEmpty()) View.GONE else View.VISIBLE
+        fun chip(label: String, onClose: () -> Unit) = com.google.android.material.chip.Chip(this).apply {
+            text = label
+            isCloseIconVisible = true
+            closeIconContentDescription = getString(R.string.library_filter_remove, label)
+            setOnCloseIconClickListener { onClose() }
+            setOnClickListener { onClose() }
+        }
+        fun apply(next: LibrarySearch.Filters) {
+            selection.clear()
+            advancedFilters.value = next
+            renderSelection()
+        }
+        for ((key, label) in active) group.addView(chip(label) { apply(advancedFilters.value.without(key)) })
+        if (active.size > 1) group.addView(chip(getString(R.string.library_filters_clear_all)) {
+            apply(LibrarySearch.Filters())
+        })
+    }
+
+    private var filterNamesLoad: kotlinx.coroutines.Job? = null
     private fun showSearchFilters() {
+        // Large complete view: the options are read from the database off the main
+        // thread first (Tab A9+, 152.604 books: reading them here closed the app).
+        if (largeMode && centralFlow.value.first && largeNames == null) {
+            if (filterNamesLoad?.isActive == true) return
+            filterNamesLoad = lifecycleScope.launch {
+                val names = withContext(Dispatchers.IO) { LibraryIndex.names(db) }
+                largeNames = names
+                if (!isFinishing && !isDestroyed) showSearchFilters()
+            }
+            return
+        }
         val old = advancedFilters.value
         val container = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -722,7 +784,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Large complete view: options come from the database, not a loaded window.
         val sqlNames = if (largeMode && centralFlow.value.first)
-            largeNames ?: LibraryIndex.names(db).also { largeNames = it } else null
+            largeNames else null
         fun choice(title: String, values: List<Pair<String,String>>, selected: String): () -> String {
             container.addView(TextView(this).apply { text = title; setPadding(0,12,0,4) })
             val choices = if (values.none { it.first == selected }) values + (selected to selected) else values
@@ -741,9 +803,7 @@ class MainActivity : AppCompatActivity() {
         val decade = choice("Época", listOf("" to "Todas") + LibrarySearch.periods(
             sqlNames?.years ?: scope.mapNotNull { LibrarySearch.year(it.book) }), old.decade)
         val availability = choice("Disponibilidad",listOf("" to "Todos","local" to "Descargados","remote" to "No descargados"),old.availability)
-        val sort = choice("Ordenar por",listOf("relevance" to "Relevancia","title" to "Título",
-            "author" to "Autor","year_desc" to "Año (más recientes primero)","year_asc" to "Año (más antiguos primero)",
-            "series" to "Serie (en orden)","recent" to "Última lectura","added" to "Incorporación"),old.sort)
+        val sort = choice("Ordenar por", LibrarySearch.SORT_LABELS.toList(), old.sort)
         val favorite = android.widget.CheckBox(this).apply { text = "Solo favoritos"; isChecked = old.favorite }
         container.addView(favorite)
         val scroll = android.widget.ScrollView(this).apply { addView(container) }
@@ -800,7 +860,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<View>(R.id.libraryQuickActions).visibility =
-            if (controlsCollapsed) View.GONE else normal
+            if (controlsCollapsed || searchCompact) View.GONE else normal
         findViewById<View>(R.id.btnLibraryControls).visibility = normal
         findViewById<View>(R.id.mainNavigation).visibility = normal
         findViewById<View>(R.id.bookSelectionBar).visibility = contextual
@@ -887,7 +947,7 @@ class MainActivity : AppCompatActivity() {
         if (catalogSubmitting) return
         lifecycleScope.launch {
             val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                db.backupDao().booksAll().size
+                db.bookDao().count()
             }
             if (count == 0) {
                 Toast.makeText(this@MainActivity, R.string.catalog_auto_empty, Toast.LENGTH_SHORT).show()
@@ -1153,16 +1213,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun refreshMissingOriginals() {
-        val missing = LibraryIndex.missing(db, { BackupRoutine.browseHashes(applicationContext) }, limit = 1)
-        findViewById<View>(R.id.btnMissingOriginals).visibility =
-            if (missing.isEmpty()) View.GONE else View.VISIBLE
-    }
-
     private fun showMissingOriginals() {
         lifecycleScope.launch {
             val missing = LibraryIndex.missing(db, { BackupRoutine.browseHashes(applicationContext) })
-            if (missing.isEmpty()) { refreshMissingOriginals(); return@launch }
+            if (missing.isEmpty()) {
+                Toast.makeText(this@MainActivity, R.string.central_missing_none, Toast.LENGTH_LONG).show()
+                return@launch
+            }
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle(R.string.central_missing_title)
                 .setItems(missing.map { it.title }.toTypedArray()) { _, index ->
@@ -1174,12 +1231,29 @@ class MainActivity : AppCompatActivity() {
 
     private var controlsCollapsed = false
 
+    /**
+     * UX mejora 3: while searching, «Continuar leyendo», the tabs and the reading
+     * states step aside so the keyboard leaves room for the results.
+     */
+    private var searchCompact = false
+    private fun setSearchCompact(compact: Boolean) {
+        if (searchCompact == compact) return
+        searchCompact = compact
+        if (compact) controlsCollapsed = false
+        renderTopControls()
+    }
+
+    private fun renderTopControls() {
+        fun show(visible: Boolean) = if (visible) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.libraryQuickActions).visibility = show(!controlsCollapsed && !searchCompact)
+        findViewById<View>(R.id.librarySearchControls).visibility = show(!controlsCollapsed)
+        findViewById<View>(R.id.scrollShelves).visibility = show(!searchCompact)
+    }
+
     private fun setLibraryControlsCollapsed(collapsed: Boolean) {
         if (selection.active || controlsCollapsed == collapsed) return
         controlsCollapsed = collapsed
-        val visibility = if (collapsed) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.libraryQuickActions).visibility = visibility
-        findViewById<View>(R.id.librarySearchControls).visibility = visibility
+        renderTopControls()
         findViewById<ImageButton>(R.id.btnLibraryControls).apply {
             rotation = if (collapsed) 180f else 0f
             contentDescription = getString(if (collapsed) R.string.library_controls_show else R.string.library_controls_hide)
@@ -1283,7 +1357,7 @@ class MainActivity : AppCompatActivity() {
                         append(" en la biblioteca compartida; originales verificados.")
                     else if (!central) append(" en el dispositivo.")
                     if (result.centralError != null)
-                        append("\nPublicación pendiente o incompleta. Los originales no retirados se conservan en el dispositivo para sincronizarlos más adelante: ").append(result.centralError)
+                        append("\nPublicación pendiente o incompleta. Los libros siguen en este dispositivo y se subirán a la biblioteca más adelante: ").append(result.centralError)
                     if (result.failures.isNotEmpty())
                         append("\n").append(result.failures.size).append(" no importados: ").append(result.failures.take(4).joinToString(" · "))
                 }
@@ -1313,7 +1387,6 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_OPEN_IMPORT = "bibliotecaia.premium_open_import"
         const val STATE_QUERY = "ux_library_query"
         const val STATE_SHELF = "ux_library_shelf"
-        private const val RECENT_CANDIDATES = 50
         const val EXTRA_COLLECTION_ID = "collection_id"
         const val EXTRA_COLLECTION_NAME = "collection_name"
         val IMPORT_MIME_TYPES = arrayOf(

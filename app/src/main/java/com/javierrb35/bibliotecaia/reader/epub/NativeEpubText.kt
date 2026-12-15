@@ -56,7 +56,7 @@ internal object NativeEpubText {
                 ?: "Capítulo"
             val text = readableText(body)
             require(text.isNotBlank()) {
-                "Este capítulo no tiene texto seleccionable. Utiliza Maquetación."
+                "Este capítulo no tiene texto seleccionable. Usa «Diseño original»."
             }
             Chapter(link.url().toString(), title, text)
         }

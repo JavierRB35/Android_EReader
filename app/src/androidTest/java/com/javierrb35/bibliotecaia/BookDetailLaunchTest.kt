@@ -49,8 +49,8 @@ class BookDetailLaunchTest {
             throw AssertionError("Estado no mostrado: " + expected)
         }
         try {
-            awaitLabel("En Biblioteca")
-            for ((label, code) in listOf("Quiero leer" to "WANT_TO_READ", "Leído" to "FINISHED", "En Biblioteca" to "PENDING")) {
+            awaitLabel("Sin empezar")
+            for ((label, code) in listOf("Quiero leer" to "WANT_TO_READ", "Leído" to "FINISHED", "Sin empezar" to "PENDING")) {
                 instrumentation.runOnMainSync {
                     activity.findViewById<android.view.View>(R.id.btnCycleStatus).performClick()
                 }

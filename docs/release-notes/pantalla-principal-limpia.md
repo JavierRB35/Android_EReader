@@ -1,0 +1,4 @@
+- Pantalla de la biblioteca más despejada: arriba quedan solo «Continuar leyendo», la búsqueda y tus libros.
+- «Análisis de lectura» y «Organizar géneros, etiquetas y colecciones» pasan a Ajustes → «Lectura y organización».
+- «Catalogar toda la biblioteca» pasa a Ajustes → Inteligencia artificial, y «Recuperar archivos ausentes» a Ajustes → Biblioteca. Siguen funcionando igual: al pulsarlos vuelves a la biblioteca, donde se ve el progreso.
+- Si la carpeta de Drive aún no está conectada, la biblioteca lo dice con un único aviso: «Conecta tu biblioteca de Drive».

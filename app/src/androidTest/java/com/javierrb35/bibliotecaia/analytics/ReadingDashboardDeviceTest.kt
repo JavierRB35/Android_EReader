@@ -12,10 +12,24 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ReadingDashboardDeviceTest {
-    @Test fun dashboardOpensFromHomeAndPeriodSurvivesRecreation() {
-        ActivityScenario.launch(MainActivity::class.java).use {
-            onView(withContentDescription("Análisis de lectura")).perform(click())
-            onView(withText("Análisis de lectura")).check(matches(isDisplayed()))
+    // Pantalla principal limpia (14/12/2026): the dashboard opens from Ajustes, not the library header.
+    @Test fun dashboardOpensFromSettingsAndPeriodSurvivesRecreation() {
+        ActivityScenario.launch(com.javierrb35.bibliotecaia.ui.SettingsActivity::class.java).use {
+            // performClick: an update snackbar at the bottom may cover the button after scrollTo.
+            onView(withText("Análisis de lectura")).perform(androidx.test.espresso.action.ViewActions.scrollTo(),
+                object : androidx.test.espresso.ViewAction {
+                    override fun getConstraints() = isEnabled()
+                    override fun getDescription() = "performClick"
+                    override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                        view.performClick()
+                        uiController.loopMainThreadUntilIdle()
+                    }
+                })
+            // The dashboard is a new activity; on slow CI emulators it may not be resumed yet.
+            val until = android.os.SystemClock.uptimeMillis() + 10_000
+            while (runCatching { onView(withContentDescription("Período")).check(matches(isDisplayed())) }.isFailure &&
+                android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(100)
+            onView(withContentDescription("Período")).check(matches(isDisplayed()))
             onView(withContentDescription("Período")).perform(click())
             onView(withText("Hoy")).perform(click())
             onView(withText("Hoy")).check(matches(isDisplayed()))
@@ -542,7 +556,7 @@ class ReadingDashboardDeviceTest {
                     withText(org.hamcrest.Matchers.containsString("Obras en catálogo: 5"))))
                     .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
                 portfolio.check(matches(withText(org.hamcrest.Matchers.allOf(
-                    org.hamcrest.Matchers.containsString("En Biblioteca: 1"),
+                    org.hamcrest.Matchers.containsString("Sin empezar: 1"),
                     org.hamcrest.Matchers.containsString("Quiero leer: 1"),
                     org.hamcrest.Matchers.containsString("En lectura: 1"),
                     org.hamcrest.Matchers.containsString("Leído: 1"),

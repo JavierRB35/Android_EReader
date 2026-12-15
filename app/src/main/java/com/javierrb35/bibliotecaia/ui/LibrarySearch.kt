@@ -21,7 +21,39 @@ internal object LibrarySearch {
     ) {
         val count: Int get() = listOf(category, tag, collection, format, availability, decade).count { it.isNotEmpty() } +
             (if (favorite) 1 else 0) + (if (sort != "relevance") 1 else 0)
+
+        /** UX mejora 5: one removable label per active filter, in the dialog's order. */
+        fun active(): List<Pair<String, String>> = buildList {
+            if (category.isNotEmpty()) add("category" to "Género: $category")
+            if (tag.isNotEmpty()) add("tag" to "Etiqueta: $tag")
+            if (collection.isNotEmpty()) add("collection" to "Colección: $collection")
+            if (format.isNotEmpty()) add("format" to format)
+            if (decade.isNotEmpty()) add("decade" to (periods(listOfNotNull(range(decade)?.first))
+                .firstOrNull { it.first == decade }?.second ?: decade))
+            when (availability) {
+                "local" -> add("availability" to "Descargados")
+                "remote" -> add("availability" to "No descargados")
+            }
+            if (favorite) add("favorite" to "Solo favoritos")
+            if (sort != "relevance") add("sort" to "Orden: " + (SORT_LABELS[sort] ?: sort))
+        }
+
+        fun without(key: String): Filters = when (key) {
+            "category" -> copy(category = "")
+            "tag" -> copy(tag = "")
+            "collection" -> copy(collection = "")
+            "format" -> copy(format = "")
+            "decade" -> copy(decade = "")
+            "availability" -> copy(availability = "")
+            "favorite" -> copy(favorite = false)
+            "sort" -> copy(sort = "relevance")
+            else -> this
+        }
     }
+
+    val SORT_LABELS = linkedMapOf("relevance" to "Relevancia", "title" to "Título", "author" to "Autor",
+        "year_desc" to "Año (más recientes primero)", "year_asc" to "Año (más antiguos primero)",
+        "series" to "Serie (en orden)", "recent" to "Última lectura", "added" to "Incorporación")
 
     /** Year shown on the card: the sourced original year, else the catalogue/edition year. */
     fun year(b: BookEntity): Int? = b.originalPublicationYear ?: b.publicationYear
