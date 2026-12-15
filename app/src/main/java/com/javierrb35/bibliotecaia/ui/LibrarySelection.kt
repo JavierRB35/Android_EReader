@@ -17,7 +17,7 @@ internal class LibrarySelection {
 }
 
 internal enum class LibraryBatchAction(val label: String) {
-    DOWNLOAD("Descargar al dispositivo"), SAVE("Guardar en biblioteca"), REMOVE("Retirar del dispositivo"), DELETE("Eliminar definitivamente")
+    DOWNLOAD("Descargar al dispositivo"), SAVE("Guardar en biblioteca"), REMOVE("Retirar del dispositivo"), DELETE(BookRemovalText.ACTION)
 }
 
 internal object LibraryBatch {
