@@ -97,6 +97,9 @@ interface BackupDao {
     suspend fun deletedBook(hash: String): DeletedBookEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveDeletedBook(deletion: DeletedBookEntity)
+    /** Only on the user's explicit decision to show removed books again (catalogue recovery). */
+    @Query("DELETE FROM deleted_books WHERE contentHash IN (:hashes)")
+    suspend fun forgetDeletedBooks(hashes: List<String>): Int
     @Query("DELETE FROM annotation_versions WHERE annotationId IN (SELECT id FROM annotations WHERE bookId = :id)")
     suspend fun deleteBookAnnotationVersions(id: String)
     @Query("DELETE FROM annotations WHERE bookId = :id")

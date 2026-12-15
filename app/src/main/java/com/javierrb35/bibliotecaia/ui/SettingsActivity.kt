@@ -251,15 +251,20 @@ class SettingsActivity : AppCompatActivity() {
             } else lifecycleScope.launch {
                 Toast.makeText(this@SettingsActivity, "Leyendo el catálogo de Windows; con muchos libros Drive puede tardar un minuto…", Toast.LENGTH_LONG).show()
                 val message = try {
-                    val outcome = com.javierrb35.bibliotecaia.sync.PcCatalogue.refresh(app, db)
-                    if (outcome.pointer == null) com.javierrb35.bibliotecaia.sync.PcCatalogue.status(app)
-                    else "Catálogo actualizado: ${outcome.books} libros; ${outcome.added} nuevos en este dispositivo."
+                    val catalogue = com.javierrb35.bibliotecaia.sync.PcCatalogue
+                    val outcome = catalogue.refresh(app, db)
+                    val published = if (catalogue.needsPublish(app)) catalogue.publishLocal(app, db, emptySet()).errors else emptyList()
+                    CatalogueRefreshText.message(outcome, catalogue.status(app), published)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { "No se pudo leer el catálogo: " + (e.message ?: e.javaClass.simpleName) }
-                Toast.makeText(this@SettingsActivity, message, Toast.LENGTH_LONG).show()
+                // Long enough to read (a toast truncates the warnings).
+                androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Catálogo de la biblioteca").setMessage(message)
+                    .setPositiveButton(android.R.string.ok, null).show()
                 refreshUnifiedStatus()
             }
         }
+        action(setupCard, "Diagnóstico del catálogo") { askCatalogueDiagnosis() }
         // Moved from the library screen (pantalla principal limpia); runs and reports there.
         action(setupCard, getString(R.string.central_missing_title)) {
             LibraryShortcuts.open(this, LibraryShortcuts.MISSING_ORIGINALS)
@@ -400,6 +405,90 @@ class SettingsActivity : AppCompatActivity() {
                 else -> "configurado"
             }
             AiClients.providerName(provider) + ": " + status
+        }
+    }
+
+    /** Read-only: what Drive lists, the local catalogue and Room; optional search terms. */
+    private fun askCatalogueDiagnosis() {
+        val app = applicationContext
+        if (!SharedLibrary.configured(app) || !SharedLibrary.hasAccess(app)) {
+            Toast.makeText(this, "Conecta primero la carpeta de la biblioteca.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "Títulos, autores o archivos, separados por comas (opcional)"
+            setSingleLine(false)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Diagnóstico del catálogo")
+            .setMessage("Solo lee: no cambia la biblioteca, ni tus libros ni tus datos.")
+            .setView(input)
+            .setPositiveButton("Analizar") { _, _ -> runCatalogueDiagnosis(input.text.toString().split(',')) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun runCatalogueDiagnosis(terms: List<String>) {
+        val app = applicationContext
+        val progress = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Diagnóstico del catálogo")
+            .setMessage("Leyendo lo que muestra Drive y el catálogo de este dispositivo…").setCancelable(false).show()
+        lifecycleScope.launch {
+            val result = try { com.javierrb35.bibliotecaia.sync.PcCatalogue.diagnose(app, db, terms) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { com.javierrb35.bibliotecaia.sync.PcCatalogue.Diagnosis(
+                    "No se pudo completar el diagnóstico: " + (e.message ?: e.javaClass.simpleName), 0, emptyList()) }
+            progress.dismiss()
+            if (isFinishing || isDestroyed) return@launch
+            val builder = androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                .setTitle("Diagnóstico del catálogo")
+                .setMessage(result.text)
+                .setPositiveButton("Copiar") { _, _ ->
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Diagnóstico BibliotecaAI", result.text))
+                    Toast.makeText(this@SettingsActivity, "Diagnóstico copiado.", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+            if (result.missing > 0 || result.removed.isNotEmpty())
+                builder.setNeutralButton("Recuperar fichas…") { _, _ -> confirmCatalogueRecovery(result) }
+            builder.show()
+        }
+    }
+
+    private fun confirmCatalogueRecovery(result: com.javierrb35.bibliotecaia.sync.PcCatalogue.Diagnosis) {
+        val removed = result.removed
+        val text = CatalogueRefreshText.recovery(result.missing, removed.size)
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Recuperar fichas").setMessage(text)
+            .setNegativeButton(android.R.string.cancel, null)
+        if (result.missing > 0) builder.setPositiveButton("Recuperar ${result.missing}") { _, _ -> recoverCatalogue(emptySet()) }
+        if (removed.isNotEmpty()) builder.setNeutralButton("Elegir quitados…") { _, _ ->
+            val chosen = BooleanArray(removed.size)
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Mostrar de nuevo libros que quitaste")
+                .setMultiChoiceItems(removed.map { it.second }.toTypedArray(), chosen) { _, i, on -> chosen[i] = on }
+                .setPositiveButton("Recuperar") { _, _ ->
+                    recoverCatalogue(removed.filterIndexed { i, _ -> chosen[i] }.map { it.first }.toSet())
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+        builder.show()
+    }
+
+    private fun recoverCatalogue(restore: Set<String>) {
+        val app = applicationContext
+        val progress = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Recuperar fichas")
+            .setMessage("Leyendo de nuevo solo los paquetes que contienen esas fichas…").setCancelable(false).show()
+        lifecycleScope.launch {
+            val message = try {
+                val catalogue = com.javierrb35.bibliotecaia.sync.PcCatalogue
+                CatalogueRefreshText.message(catalogue.recoverMissing(app, db, restore), catalogue.status(app), emptyList())
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { "No se pudo recuperar: " + (e.message ?: e.javaClass.simpleName) + ". No se ha borrado nada." }
+            progress.dismiss()
+            if (isFinishing || isDestroyed) return@launch
+            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity).setTitle("Recuperar fichas")
+                .setMessage(message).setPositiveButton(android.R.string.ok, null).show()
+            refreshUnifiedStatus()
         }
     }
 

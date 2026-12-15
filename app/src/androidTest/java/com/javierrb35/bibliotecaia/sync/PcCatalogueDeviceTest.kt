@@ -21,6 +21,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,6 +39,7 @@ class PcCatalogueDeviceTest {
     private lateinit var db: AppDatabase
     private var opened = 0
     private var failOpens = 0
+    private var failDeviceOpens = 0
 
     private inner class DirSource : PcCatalogue.Source {
         override val rootId: String get() = root.absolutePath
@@ -47,6 +49,7 @@ class PcCatalogueDeviceTest {
         override fun open(doc: PcCatalogue.Doc): InputStream {
             opened++
             if (failOpens > 0 && doc.name.startsWith("bia-pack-")) { failOpens--; throw java.io.FileNotFoundException("tnh: Cello error 2") }
+            if (failDeviceOpens > 0 && doc.name.startsWith("bia-dispositivo-")) { failDeviceOpens--; throw java.io.FileNotFoundException("tnh: Cello error 2") }
             return File(doc.documentId).inputStream()
         }
         override fun create(parentId: String, name: String, directory: Boolean): PcCatalogue.Doc {
@@ -387,5 +390,204 @@ class PcCatalogueDeviceTest {
         opened = 0
         assertEquals(0, PcCatalogue.refresh(context, db).added)
         assertEquals(0, opened)
+    }
+
+    // ------------------------------------------- other devices' catalogues (#0.1.370 report)
+
+    private fun deviceFile(device: String, seq: Int, vararg books: JSONObject): File {
+        val raw = gzip(JSONObject().put("version", 1).put("device", device).put("books", JSONArray(books.toList())).toString().toByteArray())
+        val dir = File(folder, PcCatalogue.DEVICES).apply { mkdirs() }
+        return File(dir, "bia-dispositivo-v1-$device-$seq-${sha(raw)}.json.gz").apply { writeBytes(raw) }
+    }
+
+    private fun year(value: Int): JSONObject.() -> Unit = {
+        put("x", JSONArray().put(JSONArray().put("año de publicación").put(value.toString())))
+    }
+
+    private fun hashesFound(q: String, filters: com.javierrb35.bibliotecaia.ui.LibrarySearch.Filters =
+        com.javierrb35.bibliotecaia.ui.LibrarySearch.Filters()): Set<String> {
+        com.javierrb35.bibliotecaia.ui.LibraryIndex.forget(db)
+        com.javierrb35.bibliotecaia.ui.LibraryIndex.ensure(db)
+        return com.javierrb35.bibliotecaia.ui.LibraryIndex.window(db,
+            com.javierrb35.bibliotecaia.ui.LibraryIndex.Request(q, "ALL", false, "", filters), 0, 1000)
+            .map { it.book.contentHash }.toSet()
+    }
+
+    @Test fun deviceCatalogueAddedLaterIsReadOnceEvenWithTheWindowsPointerUnchanged() = runBlocking {
+        PcCatalogue.packRetryPausesMs = listOf(1L, 1L, 1L)
+        // Windows has an earlier edition of the same work, with another hash.
+        val variant = "variante anterior de la misma obra".toByteArray()
+        pointer(75, 2, listOf(pack(entry("windows".toByteArray(), "Windows.epub", "Windows"),
+            entry(variant, "El_novio_Freida_McFadden - Freida McFadden.epub", "El_novio_Freida_McFadden") {
+                put("a", "Freida McFadden"); year(2026)() })))
+        val earlier = (1..4).map { "anterior $it".toByteArray() }
+        deviceFile("440ab" + "0".repeat(27), 1, *earlier.mapIndexed { i, b -> entry(b, "Anterior$i.epub", "Anterior $i") }.toTypedArray())
+        val ownBook = "libro de este dispositivo".toByteArray()
+        deviceFile(DeviceIdentity.id(context), 3, entry(ownBook, "Propio.epub", "Propio"))
+
+        val first = PcCatalogue.refresh(context, db)
+        assertEquals(6, first.added)
+        assertEquals(1, first.devices.found)
+        assertEquals("el archivo propio se reconoce y no se lee", 1, first.devices.own)
+        assertNull(db.bookDao().findByHash(sha(ownBook)))
+
+        // The pilot publishes one book later; the Windows pointer does not change.
+        val novio = "el novio, edición nueva".toByteArray()
+        deviceFile("78f72" + "0".repeat(27), 1, entry(novio, "El_novio_Freida_McFadden.epub", "El novio") {
+            put("a", "Freida McFadden"); put("d", "Argumento"); put("g", JSONArray().put("Novela, Intriga, Psicológico")); year(2024)() })
+        val second = PcCatalogue.refresh(context, db)
+        assertEquals(1, second.added)
+        assertEquals(1, second.devices.read)
+        assertEquals(1, second.devices.alreadyRead)
+        assertEquals(listOf<String>(), second.devices.failures)
+        assertEquals(0, PcCatalogue.refresh(context, db).added)
+        PcCatalogue.closeIndexForTest() // the app is closed and opened again
+        val reopened = PcCatalogue.refresh(context, db)
+        assertEquals(0, reopened.added)
+        assertEquals(0, reopened.devices.read)
+        assertTrue(sha(novio) in PcCatalogue.hashes(context))
+        assertEquals("2 de Windows + 4 + 1; el archivo propio no cuenta", 7, PcCatalogue.hashes(context).size)
+        assertEquals("dos ediciones distintas, dos fichas", "El novio", db.bookDao().findByHash(sha(novio))!!.title)
+        assertNotNull(db.bookDao().findByHash(sha(variant)))
+
+        // Large-library search: author, both spellings of the title, with filters active and reset.
+        assertEquals(setOf(sha(novio), sha(variant)), hashesFound("McFadden"))
+        assertEquals(setOf(sha(novio), sha(variant)), hashesFound("El novio"))
+        assertEquals(setOf(sha(novio), sha(variant)), hashesFound("El_novio"))
+        assertEquals(setOf(sha(novio), sha(variant)), hashesFound("McFadden",
+            com.javierrb35.bibliotecaia.ui.LibrarySearch.Filters(decade = "2020-2029")))
+        assertEquals(setOf<String>(), hashesFound("McFadden", com.javierrb35.bibliotecaia.ui.LibrarySearch.Filters(decade = "1900-1909")))
+        assertEquals("filtros restablecidos", setOf(sha(novio), sha(variant)), hashesFound("McFadden"))
+        assertEquals("ficha con sus metadatos", "Argumento", db.synopsisDao().byBook(db.bookDao().findByHash(sha(novio))!!.id)?.text)
+    }
+
+    @Test fun deviceCatalogueFailuresAreRetriedReportedAndNeverLoseBooksAlreadyRead() = runBlocking {
+        PcCatalogue.packRetryPausesMs = listOf(1L, 1L, 1L)
+        pointer(1, 1, listOf(pack(entry("w".toByteArray(), "W.epub", "W"))))
+        val device = "abcde" + "0".repeat(27)
+        val a = "libro a".toByteArray(); val b = "libro b".toByteArray(); val c = "libro c".toByteArray()
+        deviceFile(device, 1, entry(a, "A.epub", "A"))
+        assertEquals(2, PcCatalogue.refresh(context, db).added)
+
+        // Drive fails to open a freshly published file twice: retried, read.
+        deviceFile(device, 2, entry(a, "A.epub", "A"), entry(b, "B.epub", "B"))
+        failDeviceOpens = 2
+        val retried = PcCatalogue.refresh(context, db)
+        assertEquals(1, retried.added)
+        assertEquals(listOf<String>(), retried.devices.failures)
+
+        // Persistent failure: reported (phase and cause), the books already read are kept.
+        deviceFile(device, 3, entry(a, "A.epub", "A"), entry(b, "B.epub", "B"), entry(c, "C.epub", "C"))
+        failDeviceOpens = 100
+        val failed = PcCatalogue.refresh(context, db)
+        assertEquals(0, failed.added)
+        assertEquals(1, failed.devices.failures.size)
+        assertTrue(failed.devices.failures.single(), failed.devices.failures.single().contains("abrir") &&
+            failed.devices.failures.single().contains("Cello error 2"))
+        assertTrue(PcCatalogue.status(context), PcCatalogue.status(context).contains("avisos"))
+        assertTrue(sha(a) in PcCatalogue.hashes(context) && sha(b) in PcCatalogue.hashes(context))
+        failDeviceOpens = 0
+        assertEquals("se recupera en la siguiente actualización", 1, PcCatalogue.refresh(context, db).added)
+
+        // A damaged file (its content does not match its name) is rejected and reported; nothing is lost.
+        File(folder, PcCatalogue.DEVICES + "/bia-dispositivo-v1-$device-4-${"0".repeat(64)}.json.gz").writeBytes(gzip("{}".toByteArray()))
+        val rejected = PcCatalogue.refresh(context, db)
+        assertEquals(1, rejected.devices.failures.size)
+        for (h in listOf(a, b, c)) {
+            assertTrue(sha(h) in PcCatalogue.hashes(context))
+            assertNotNull(db.bookDao().findByHash(sha(h)))
+        }
+        File(folder, PcCatalogue.DEVICES).listFiles()!!.filter { "-4-" in it.name }.forEach { it.delete() }
+
+        // `_Dispositivos` temporarily missing from Drive's listing: reported, nothing purged.
+        val devices = File(folder, PcCatalogue.DEVICES)
+        val hidden = File(root, "oculta").also { check(devices.renameTo(it)) }
+        val missing = PcCatalogue.refresh(context, db)
+        assertFalse(missing.devices.folderVisible)
+        assertTrue(missing.devices.failures.joinToString(), missing.devices.failures.any { it.contains(PcCatalogue.DEVICES) })
+        for (h in listOf(a, b, c)) assertTrue(sha(h) in PcCatalogue.hashes(context))
+        check(hidden.renameTo(devices))
+        val back = PcCatalogue.refresh(context, db)
+        assertEquals(listOf<String>(), back.devices.failures)
+        assertEquals(1, back.devices.alreadyRead)
+        assertEquals(4, PcCatalogue.hashes(context).size)
+    }
+
+    @Test fun diagnosisExplainsMissingRecordsAndRecoveryRespectsRemovedBooks() = runBlocking {
+        val lost = "ficha perdida".toByteArray(); val removed = "quitada a propósito".toByteArray(); val kept = "presente".toByteArray()
+        pointer(1, 3, listOf(pack(entry(lost, "Perdida.epub", "Perdida"), entry(removed, "Quitada.epub", "Quitada"),
+            entry(kept, "Presente.epub", "Presente"))))
+        val novio = "novio".toByteArray()
+        deviceFile("78f72" + "0".repeat(27), 1, entry(novio, "El_novio.epub", "El novio"))
+        assertEquals(4, PcCatalogue.refresh(context, db).added)
+        // A record lost after an interruption (two sources) and one the user removed on purpose.
+        for (h in listOf(lost, novio)) db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE contentHash=?", arrayOf(sha(h)))
+        com.javierrb35.bibliotecaia.data.BookDeletion.remove(db, db.bookDao().findByHash(sha(removed))!!.id)
+        // `_Catalogo` at Drive's 200-item listing limit.
+        repeat(200 - folder.listFiles()!!.size) { File(folder, "relleno-$it.bin").writeBytes(byteArrayOf(1)) }
+        fun count() = db.openHelper.readableDatabase.query("SELECT count(*) FROM books").use { it.moveToFirst(); it.getInt(0) }
+        val before = count()
+
+        val report = PcCatalogue.diagnose(context, db, listOf("Perdida", "novio", "Quitada"))
+        assertEquals(2, report.missing)
+        assertEquals(listOf(sha(removed)), report.removed.map { it.first })
+        assertTrue(report.text, report.text.contains("200 elementos") && report.text.contains("como máximo 200"))
+        assertTrue(report.text, report.text.contains("78f72 n.º 1") && report.text.contains(": leído"))
+        assertTrue(report.text, report.text.contains("sin ficha: ${sha(lost).take(8)}"))
+        assertTrue(report.text, report.text.contains("quitado: sí"))
+        assertEquals("el diagnóstico no cambia nada", before, count())
+
+        assertEquals(2, PcCatalogue.recoverMissing(context, db, emptySet()).added)
+        assertNotNull(db.bookDao().findByHash(sha(lost)))
+        assertNotNull(db.bookDao().findByHash(sha(novio)))
+        assertNull("un libro quitado no vuelve sin decisión expresa", db.bookDao().findByHash(sha(removed)))
+        assertEquals(0, PcCatalogue.diagnose(context, db, emptyList()).missing)
+        assertEquals(1, PcCatalogue.recoverMissing(context, db, setOf(sha(removed))).added)
+        assertNotNull(db.bookDao().findByHash(sha(removed)))
+        assertEquals("nada se duplica", 0, PcCatalogue.recoverMissing(context, db, emptySet()).added)
+        assertEquals(4, count())
+    }
+
+    @Test fun publishedEntriesGainMetadataAddedLaterAndOtherDevicesFillOnlyEmptyFields() = runBlocking {
+        folder.deleteRecursively()
+        val bytes = "yesteryear".toByteArray()
+        val book = localBook(bytes, "Yesteryear.epub", "Yesteryear")
+        assertEquals(1, PcCatalogue.publishLocal(context, db, setOf(book.contentHash)).verified)
+        fun published(file: File) = JSONObject(java.util.zip.GZIPInputStream(file.inputStream()).bufferedReader().readText())
+            .getJSONArray("books").getJSONObject(0)
+        val firstFile = deviceFiles().single()
+        val firstRaw = firstFile.readBytes()
+        assertFalse(published(firstFile).has("d"))
+
+        // The record is completed later on this device (automatic cataloguing or the user).
+        db.synopsisDao().save(com.javierrb35.bibliotecaia.data.BookSynopsisEntity(book.id, "Argumento completo",
+            com.javierrb35.bibliotecaia.backup.MetadataReconciler.IMPORTED_SYNOPSIS_PROVIDER, 1L, false))
+        db.tagDao().insert(com.javierrb35.bibliotecaia.data.TagEntity("t-intriga", "Intriga"))
+        db.refsDao().addBookTag(com.javierrb35.bibliotecaia.data.BookTagCrossRef(book.id, "t-intriga"))
+        assertEquals(listOf<String>(), PcCatalogue.publishLocal(context, db, emptySet()).errors)
+        val secondFile = deviceFiles().single()
+        assertTrue(secondFile.name != firstFile.name)
+        assertEquals("Argumento completo", published(secondFile).getString("d"))
+        assertEquals("Intriga", published(secondFile).getJSONArray("g").getString(0))
+        PcCatalogue.publishLocal(context, db, emptySet())
+        assertEquals("sin cambios no se reescribe", secondFile.name, deviceFiles().single().name)
+        val secondRaw = secondFile.readBytes()
+
+        // Another device read the first version; it gains the synopsis but keeps its own tags.
+        db.close()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        PcCatalogue.resetForTest(context)
+        deviceFiles().forEach { it.delete() }
+        val other = "0123456789abcdef0123456789abcdef"
+        File(folder, PcCatalogue.DEVICES + "/bia-dispositivo-v1-$other-1-${sha(firstRaw)}.json.gz").writeBytes(firstRaw)
+        assertEquals(1, PcCatalogue.refresh(context, db).added)
+        val remote = db.bookDao().findByHash(book.contentHash)!!
+        assertNull(db.synopsisDao().byBook(remote.id))
+        db.tagDao().insert(com.javierrb35.bibliotecaia.data.TagEntity("t-mia", "Mía"))
+        db.refsDao().addBookTag(com.javierrb35.bibliotecaia.data.BookTagCrossRef(remote.id, "t-mia"))
+        File(folder, PcCatalogue.DEVICES + "/bia-dispositivo-v1-$other-2-${sha(secondRaw)}.json.gz").writeBytes(secondRaw)
+        assertEquals(0, PcCatalogue.refresh(context, db).added)
+        assertEquals("Argumento completo", db.synopsisDao().byBook(remote.id)?.text)
+        assertEquals(listOf("Mía"), db.refsDao().tagNamesForBook(remote.id))
     }
 }

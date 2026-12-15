@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.JsonReader
 import androidx.room.withTransaction
+import com.javierrb35.bibliotecaia.ui.LibraryIndex
 import com.javierrb35.bibliotecaia.backup.CentralCatalogue
 import com.javierrb35.bibliotecaia.backup.MetadataReconciler
 import com.javierrb35.bibliotecaia.backup.OriginalLinker
@@ -81,7 +82,18 @@ internal object PcCatalogue {
     @Volatile private var version = 0
 
     data class Doc(val name: String, val documentId: String, val size: Long, val directory: Boolean)
-    data class Outcome(val pointer: String?, val books: Int, val added: Int)
+    data class Outcome(val pointer: String?, val books: Int, val added: Int,
+                       val devices: DeviceReport = DeviceReport())
+
+    /**
+     * Other devices' catalogue files in one refresh: found (newest per device,
+     * own excluded), already read before, read now and failed (with the phase
+     * and exception class; never book content or private URIs).
+     */
+    data class DeviceReport(val folderVisible: Boolean = true, val found: Int = 0, val own: Int = 0,
+                            val alreadyRead: Int = 0, val read: Int = 0, val failures: List<String> = emptyList())
+
+    private data class DeviceFile(val device: String, val seq: Long, val sha: String, val doc: Doc, val parentId: String)
 
     // ------------------------------------------------------------------ SAF
 
@@ -180,7 +192,7 @@ internal object PcCatalogue {
      * 2 and 3 re-read the Windows packs once to complete the books already in
      * Room (year; then series and genres).
      */
-    private class Index(private val app: Context) : SQLiteOpenHelper(app.applicationContext, "pc_catalogue_v2.db", null, 3) {
+    private class Index(private val app: Context) : SQLiteOpenHelper(app.applicationContext, "pc_catalogue_v2.db", null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE entries(hash TEXT PRIMARY KEY, dir TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, shard INTEGER, pack TEXT NOT NULL)")
             db.execSQL("CREATE TABLE shards(n INTEGER PRIMARY KEY, name TEXT NOT NULL, sha TEXT NOT NULL, bytes INTEGER NOT NULL)")
@@ -202,6 +214,9 @@ internal object PcCatalogue {
             db.execSQL("CREATE TABLE IF NOT EXISTS own(hash TEXT PRIMARY KEY, entry TEXT NOT NULL, seq INTEGER NOT NULL)")
             // Thumbnails published by other devices inside their catalogue file.
             db.execSQL("CREATE TABLE IF NOT EXISTS covers(hash TEXT PRIMARY KEY, jpeg BLOB NOT NULL)")
+            // Which device and sequence each applied device file (`d:<sha>`) belongs to (schema 4):
+            // a device's older file is forgotten only when its newer one has been read.
+            db.execSQL("CREATE TABLE IF NOT EXISTS device_files(pack TEXT PRIMARY KEY, device TEXT NOT NULL, seq INTEGER NOT NULL)")
         }
     }
 
@@ -229,7 +244,7 @@ internal object PcCatalogue {
     internal fun resetForTest(context: Context) {
         index(context).apply { delete("entries", null, null); delete("shards", null, null)
             delete("docs", null, null); delete("applied", null, null)
-            delete("own", null, null); delete("covers", null, null) }
+            delete("own", null, null); delete("covers", null, null); delete("device_files", null, null) }
         prefs(context).edit().clear().apply()
         cachedHashes = null
     }
@@ -330,7 +345,7 @@ internal object PcCatalogue {
             try {
                 val db = AppDatabase.get(app)
                 refresh(app, db)
-                if (pendingWork(app)) publishLocal(app, db, emptySet())
+                if (needsPublish(app)) publishLocal(app, db, emptySet())
             }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { prefs(app).edit().putString("status", "Catálogo no actualizado: " + (e.message ?: "error")).apply() }
@@ -440,36 +455,11 @@ internal object PcCatalogue {
                 changed = true
             }
             // 2) Books added from Android: one catalogue file per device, newest wins.
-            val own = DeviceIdentity.id(app)
-            val devicesDir = listing.firstOrNull { it.name == DEVICES && it.directory }
-            val deviceListing = listing + (devicesDir?.let { children(app, tree, it.documentId) } ?: emptyList())
-            val latest = deviceListing.mapNotNull { doc ->
-                devicePattern.matchEntire(doc.name)?.let { m -> Triple(m.groupValues[1], m.groupValues[2].toLong(), doc) }
-            }.filter { it.first != own }.groupBy { it.first }.mapValues { (_, files) -> files.maxBy { it.second } }
-            val keepDevices = HashSet<String>()
-            var complete = true
-            for ((_, entry) in latest) {
-                currentCoroutineContext().ensureActive()
-                val doc = entry.third
-                val sha = devicePattern.matchEntire(doc.name)!!.groupValues[3]
-                val key = "d:$sha"
-                if (applied(local, key)) { keepDevices += key; continue }
-                val file = File(app.cacheDir, "pc-device-$sha.gz")
-                try {
-                    runInterruptible { verifiedCopy(open(app, tree, doc), file, sha, -1L, MAX_DEVICE) }
-                    added += apply(app, db, local, key, file, deleted, names, tally)
-                    keepDevices += key
-                    changed = true
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { complete = false } // still uploading: keep its previous file's books
-                finally { file.delete() }
-            }
-            if (complete) {
-                val keep = keepDevices.joinToString(",") { "'$it'" }.ifEmpty { "''" }
-                local.execSQL("DELETE FROM entries WHERE pack LIKE 'd:%' AND pack NOT IN ($keep)")
-                local.execSQL("DELETE FROM applied WHERE pack LIKE 'd:%' AND pack NOT IN ($keep)")
-            }
-            if (chosen == null && pointer(app) == null && latest.isEmpty() && pointers.isNotEmpty())
+            val devices = readDevices(app, db, tree, local, folder, listing, deleted, names, tally)
+            added += devices.second
+            if (devices.second > 0 || devices.first.read > 0) changed = true
+            val report = devices.first
+            if (chosen == null && pointer(app) == null && report.found == 0 && pointers.isNotEmpty())
                 prefs(app).edit().putString("status", "Catálogo no disponible todavía; espera a que Drive termine de subirlo.").apply()
             if (changed) {
                 version++
@@ -482,8 +472,100 @@ internal object PcCatalogue {
             if (tally.packs > 0) PerfLog.record("Catálogo leído: ${tally.packs} paquetes, ${tally.books} libros, $added nuevos, " +
                 "${tally.completed} completados en ${PerfLog.seconds(started)} (descarga de Drive " +
                 String.format(Locale.ROOT, "%.1f s", tally.download / 1000.0) + ")")
-            Outcome(pointer(app), hashes(app).size, added)
+            if (report.failures.isNotEmpty()) prefs(app).edit().putString("status",
+                "Catálogo leído con avisos: " + report.failures.joinToString(" · ").take(600)).apply()
+            Outcome(pointer(app), hashes(app).size, added, report)
         }
+    }
+
+    /**
+     * Read the newest catalogue file of every other device (`_Dispositivos`, and
+     * `_Catalogo` itself for files of older versions). A file Drive fails to open
+     * is retried after listing its folder again; a failure is reported (phase and
+     * exception class) and that device's books already read are kept. Books are
+     * never forgotten because a file or the folder is temporarily missing.
+     */
+    private suspend fun readDevices(app: Context, db: AppDatabase, tree: Uri, local: SQLiteDatabase, folder: Doc,
+                                    listing: List<Doc>, deleted: Set<String>, names: Names, tally: Tally): Pair<DeviceReport, Int> {
+        val own = DeviceIdentity.id(app)
+        val devicesDir = listing.firstOrNull { it.name == DEVICES && it.directory }
+        val failures = ArrayList<String>()
+        val subListing = devicesDir?.let { dir ->
+            try { children(app, tree, dir.documentId) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failures += "carpeta $DEVICES: no se pudo listar (${describe(e)})"; null }
+        }.orEmpty()
+        fun parse(doc: Doc, parentId: String) = devicePattern.matchEntire(doc.name)?.let { m ->
+            DeviceFile(m.groupValues[1], m.groupValues[2].toLong(), m.groupValues[3], doc, parentId) }
+        val files = listing.mapNotNull { parse(it, folder.documentId) } +
+            subListing.mapNotNull { doc -> devicesDir?.let { parse(doc, it.documentId) } }
+        val latest = files.filter { it.device != own }.groupBy { it.device }.mapValues { (_, all) -> all.maxBy { it.seq } }
+        val readBefore = local.rawQuery("SELECT count(*) FROM applied WHERE pack LIKE 'd:%'", null)
+            .use { it.moveToFirst(); it.getInt(0) }
+        if (devicesDir == null && readBefore > 0)
+            failures += "la carpeta $DEVICES no aparece en el listado de Drive; se conservan los $readBefore catálogos ya leídos"
+        var added = 0
+        var already = 0
+        var read = 0
+        for ((device, entry) in latest) {
+            currentCoroutineContext().ensureActive()
+            val key = "d:${entry.sha}"
+            val label = "dispositivo ${device.take(5)} n.º ${entry.seq}"
+            if (applied(local, key)) { remember(local, key, device, entry.seq); already++; continue }
+            val file = File(app.cacheDir, "pc-device-${entry.sha}.gz")
+            var phase = "abrir"
+            try {
+                var doc = entry.doc
+                var attempt = 0
+                while (true) {
+                    try {
+                        val current = doc
+                        runInterruptible { verifiedCopy(open(app, tree, current), file, entry.sha, -1L, MAX_DEVICE) }
+                        break
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        if (attempt >= packRetryPausesMs.size) throw e
+                        PerfLog.record("Catálogo de $label: Drive falló al abrirlo (${describe(e)}); reintento ${attempt + 1}")
+                        kotlinx.coroutines.delay(packRetryPausesMs[attempt++])
+                        doc = children(app, tree, entry.parentId).firstOrNull { it.name == entry.doc.name }
+                            ?: throw IOException("ya no está en la carpeta (sustituido por uno más reciente)")
+                    }
+                }
+                phase = "aplicar"
+                added += apply(app, db, local, key, file, deleted, names, tally)
+                remember(local, key, device, entry.seq)
+                read++
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                failures += "$label: no se pudo $phase (${describe(e)})"
+                PerfLog.record("Catálogo de $label: no se pudo $phase (${describe(e)}); se conservan sus libros ya leídos")
+            } finally { file.delete() }
+        }
+        // Legacy files read before schema 4 have no device: forget them only after a clean, complete read.
+        if (failures.isEmpty() && devicesDir != null) {
+            val keep = latest.values.joinToString(",") { "'d:${it.sha}'" }.ifEmpty { "''" }
+            val orphan = "pack LIKE 'd:%' AND pack NOT IN ($keep) AND pack NOT IN (SELECT pack FROM device_files)"
+            local.execSQL("DELETE FROM entries WHERE $orphan")
+            local.execSQL("DELETE FROM applied WHERE $orphan")
+        }
+        return DeviceReport(devicesDir != null, latest.size, files.count { it.device == own }, already, read, failures) to added
+    }
+
+    private fun describe(e: Throwable) = e.javaClass.simpleName + (e.message?.let { ": " + it.take(160) } ?: "")
+
+    /** Map a device file to its device; that device's older files (and their books) are replaced. */
+    private fun remember(local: SQLiteDatabase, key: String, device: String, seq: Long) {
+        local.beginTransaction()
+        try {
+            val older = "SELECT pack FROM device_files WHERE device=? AND pack<>? AND seq<?"
+            val args = arrayOf<Any>(device, key, seq)
+            local.execSQL("DELETE FROM entries WHERE pack IN ($older)", args)
+            local.execSQL("DELETE FROM applied WHERE pack IN ($older)", args)
+            local.execSQL("DELETE FROM device_files WHERE device=? AND pack<>? AND seq<?", args)
+            local.insertWithOnConflict("device_files", null, ContentValues().apply {
+                put("pack", key); put("device", device); put("seq", seq) }, SQLiteDatabase.CONFLICT_REPLACE)
+            local.setTransactionSuccessful()
+        } finally { local.endTransaction() }
     }
 
     private fun applied(local: SQLiteDatabase, key: String) =
@@ -642,6 +724,17 @@ internal object PcCatalogue {
                             completed = completed.copy(series = book.series, seriesIndex = book.seriesIndex)
                         var touched = completed != existing
                         if (touched) db.bookDao().update(completed)
+                        // A newer catalogue file may carry the synopsis/tags the first one lacked: empty fields only.
+                        if (book.synopsis.isNotBlank() && db.synopsisDao().byBook(existing.id) == null) {
+                            db.synopsisDao().save(BookSynopsisEntity(existing.id, book.synopsis,
+                                MetadataReconciler.IMPORTED_SYNOPSIS_PROVIDER, now, false))
+                            touched = true
+                        }
+                        if (book.tags.any { it.isNotBlank() } && db.refsDao().tagNamesForBook(existing.id).isEmpty()) {
+                            for (tag in book.tags.filter { it.isNotBlank() }.distinct())
+                                db.refsDao().addBookTag(BookTagCrossRef(existing.id, names.tag(tag.trim())))
+                            touched = true
+                        }
                         if (genres.isNotEmpty()) {
                             val has = db.refsDao().categoryNamesForBook(existing.id).map { it.lowercase(Locale.ROOT) }.toHashSet()
                             for (genre in genres) if (genre.lowercase(Locale.ROOT) !in has) {
@@ -971,7 +1064,8 @@ internal object PcCatalogue {
         }
     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-    private suspend fun entryJson(context: Context, db: AppDatabase, book: BookEntity, dir: String, name: String): String {
+    private suspend fun entryJson(context: Context, db: AppDatabase, book: BookEntity, dir: String, name: String,
+                                  cover: String? = null): String {
         val json = JSONObject().put("h", book.contentHash).put("s", book.sizeBytes).put("p", dir).put("n", name)
             .put("f", book.format.name).put("t", book.title.take(2000))
         book.authors?.takeIf { it.isNotBlank() }?.let { json.put("a", it.take(2000)) }
@@ -989,9 +1083,63 @@ internal object PcCatalogue {
             book.seriesIndex?.let { extended.put(org.json.JSONArray().put("número de serie").put(it.toString())) }
         }
         if (extended.length() > 0) json.put("x", extended)
-        thumbnail(context, book)?.let { json.put("cv64", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
+        (cover ?: thumbnail(context, book)?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) })
+            ?.let { json.put("cv64", it) }
         return json.toString()
     }
+
+    private fun canonical(json: JSONObject): String =
+        json.keys().asSequence().sorted().joinToString("\u0000") { it + "=" + json.get(it).toString() }
+
+    /**
+     * A book this device published is listed with the metadata it had at upload
+     * time (the synopsis and subjects of an EPUB are filled in later). Complete
+     * the empty fields from the local original's own metadata (never replacing
+     * what the user wrote), then republish entries that changed. Only this
+     * device's file is ever rewritten.
+     */
+    private suspend fun refreshOwnEntries(context: Context, db: AppDatabase, local: SQLiteDatabase): Boolean {
+        val rows = local.rawQuery("SELECT hash, entry FROM own", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
+        var changed = false
+        for ((hash, entry) in rows) {
+            currentCoroutineContext().ensureActive()
+            val book = db.bookDao().findByHash(hash) ?: continue // removed here: its published entry is kept
+            completeFromOriginal(db, book)
+            val old = runCatching { JSONObject(entry) }.getOrNull() ?: continue
+            val fresh = JSONObject(entryJson(context, db, book, old.optString("p"), old.optString("n"),
+                old.optString("cv64").ifBlank { null }))
+            if (canonical(fresh) == canonical(old)) continue
+            local.update("own", ContentValues().apply { put("entry", fresh.toString()) }, "hash=?", arrayOf(hash))
+            changed = true
+        }
+        if (changed) check(prefs(context).edit().putBoolean("own_dirty", true).commit())
+        return changed
+    }
+
+    /** Synopsis and subjects from the local EPUB/MOBI metadata, into empty fields only. */
+    private suspend fun completeFromOriginal(db: AppDatabase, book: BookEntity) {
+        val file = File(book.localPath)
+        if (book.localPath.isBlank() || !file.isFile) return
+        val hasSynopsis = db.synopsisDao().byBook(book.id)?.text?.isNotBlank() == true
+        val hasTags = db.refsDao().tagNamesForBook(book.id).isNotEmpty()
+        if (hasSynopsis && hasTags) return
+        val rich = runInterruptible { com.javierrb35.bibliotecaia.importer.BookRichMetadataParser.parse(book.format, file) } ?: return
+        db.withTransaction {
+            if (!hasSynopsis && !rich.description.isNullOrBlank() && db.synopsisDao().byBook(book.id) == null)
+                db.synopsisDao().save(BookSynopsisEntity(book.id, rich.description.trim().take(100_000),
+                    MetadataReconciler.IMPORTED_SYNOPSIS_PROVIDER, System.currentTimeMillis(), false))
+            val subjects = rich.tags.map { it.trim().take(512) }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.take(64)
+            if (!hasTags && subjects.isNotEmpty() && db.refsDao().tagNamesForBook(book.id).isEmpty()) {
+                val names = Names(db).also { it.load() }
+                for (tag in subjects) db.refsDao().addBookTag(BookTagCrossRef(book.id, names.tag(tag)))
+            }
+        }
+    }
+
+    /** This device has books to upload, or books it published whose entries may need completing. */
+    internal fun needsPublish(context: Context): Boolean = pendingWork(context) ||
+        index(context).rawQuery("SELECT 1 FROM own LIMIT 1", null).use { it.moveToFirst() }
 
     /**
      * Rewrite this device's catalogue file (every book it has added), verify it
@@ -1077,7 +1225,11 @@ internal object PcCatalogue {
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { errors += (book?.title ?: hash.take(12)).take(80) + ": " + (e.message ?: "No se pudo subir.") }
                 }
-                if (prefs(app).getBoolean("own_dirty", false)) {
+                try { refreshOwnEntries(app, db, local) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { errors += "Fichas de este dispositivo: " + (e.message ?: e.javaClass.simpleName) }
+                val rewrite = prefs(app).getBoolean("own_dirty", false)
+                if (rewrite) {
                     try { runInterruptible { writeDeviceCatalogue(app, tree) } }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { errors += "Catálogo de este dispositivo: " + (e.message ?: "no se pudo guardar.") }
@@ -1090,11 +1242,192 @@ internal object PcCatalogue {
                 }
                 val confirmed = if (prefs(app).getBoolean("own_dirty", false)) emptySet()
                     else selected.intersect(hashes(app))
-                prefs(app).edit().putString("status", if (errors.isEmpty()) "Biblioteca: ${hashes(app).size} libros."
-                    else "Subida pendiente; se reintentará: " + errors.joinToString(" · ").take(600)).apply()
+                // Leave the refresh's own status (and its warnings) alone when nothing was done here.
+                if (added || rewrite || errors.isNotEmpty())
+                    prefs(app).edit().putString("status", if (errors.isEmpty()) "Biblioteca: ${hashes(app).size} libros."
+                        else "Subida pendiente; se reintentará: " + errors.joinToString(" · ").take(600)).apply()
                 SharedLibrary.Result(confirmed.size, errors)
             }
         }
+
+    // --------------------------------------------------------- diagnosis
+
+    /** Read-only report (copiable); [missing] rows can be recovered, [removed] only on explicit request. */
+    data class Diagnosis(val text: String, val missing: Int, val removed: List<Pair<String, String>>)
+
+    private data class EntryRow(val hash: String, val pack: String, val file: String)
+
+    private fun inRoom(db: AppDatabase, hashes: List<String>): Set<String> {
+        if (hashes.isEmpty()) return emptySet()
+        val marks = hashes.joinToString(",") { "?" }
+        return db.openHelper.readableDatabase.query("SELECT contentHash FROM books WHERE contentHash IN ($marks)",
+            hashes.toTypedArray<Any>()).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+    }
+
+    /** Catalogue entries without a Room row, by primary-key pages (never the whole catalogue in memory). */
+    private fun missingInRoom(db: AppDatabase, local: SQLiteDatabase): List<EntryRow> {
+        val missing = ArrayList<EntryRow>()
+        var after = ""
+        while (true) {
+            val page = local.rawQuery("SELECT hash, pack, file FROM entries WHERE hash > ? ORDER BY hash LIMIT 500", arrayOf(after))
+                .use { c -> buildList { while (c.moveToNext()) add(EntryRow(c.getString(0), c.getString(1), c.getString(2))) } }
+            if (page.isEmpty()) break
+            val present = inRoom(db, page.map { it.hash })
+            page.filterTo(missing) { it.hash !in present }
+            after = page.last().hash
+        }
+        return missing
+    }
+
+    private fun localOnlyCount(db: AppDatabase, local: SQLiteDatabase): Int {
+        var count = 0
+        var after = ""
+        val room = db.openHelper.readableDatabase
+        while (true) {
+            val page = room.query("SELECT contentHash FROM books WHERE contentHash > ? ORDER BY contentHash LIMIT 500", arrayOf<Any>(after))
+                .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+            if (page.isEmpty()) break
+            val marks = page.joinToString(",") { "?" }
+            val known = local.rawQuery("SELECT hash FROM entries WHERE hash IN ($marks)", page.toTypedArray())
+                .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+            count += page.count { it !in known }
+            after = page.last()
+        }
+        return count
+    }
+
+    private fun sourceOf(local: SQLiteDatabase, pack: String): String = when {
+        pack == "own" -> "este dispositivo"
+        pack.startsWith("d:") -> local.rawQuery("SELECT device, seq FROM device_files WHERE pack=?", arrayOf(pack)).use { c ->
+            if (c.moveToFirst()) "dispositivo ${c.getString(0).take(5)} n.º ${c.getLong(1)}" else "dispositivo (archivo ${pack.drop(2).take(8)})" }
+        else -> "Windows (paquete ${pack.take(8)})"
+    }
+
+    /**
+     * What this device sees and has, for the owner to copy: the catalogue files
+     * Drive lists, the local index, Room and, for each search term, every
+     * matching book with where it stands. Reads only; changes nothing.
+     */
+    suspend fun diagnose(context: Context, db: AppDatabase, terms: List<String>): Diagnosis = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val app = context.applicationContext
+            val local = index(app)
+            val own = DeviceIdentity.id(app)
+            val out = StringBuilder()
+            fun line(text: String) { out.append(text).append('\n') }
+            fun yes(value: Boolean?) = when (value) { true -> "sí"; false -> "no"; null -> "—" }
+            line("Diagnóstico del catálogo · BibliotecaAI ${com.javierrb35.bibliotecaia.BuildConfig.VERSION_NAME}")
+            line("Este dispositivo: ${own.take(5)}")
+            val tree = tree(app)
+            if (tree == null) line("Sin carpeta de biblioteca conectada.") else try {
+                val folder = catalogueFolder(app, tree, refreshRoot = true)
+                if (folder == null) line("Drive no muestra la carpeta $FOLDER en la biblioteca conectada.") else {
+                    val listing = children(app, tree, folder.documentId)
+                    val pointers = listing.mapNotNull { pointerPattern.matchEntire(it.name)?.groupValues?.get(1)?.toLong() }.sorted()
+                    val dir = listing.firstOrNull { it.name == DEVICES && it.directory }
+                    line("$FOLDER según Drive: ${listing.size} elementos (${listing.count { packPattern.matches(it.name) }} paquetes, " +
+                        "${listing.count { shardPattern.matches(it.name) }} archivos de portadas, ${pointers.size} punteros, " +
+                        (if (dir != null) "carpeta $DEVICES visible)" else "SIN carpeta $DEVICES)"))
+                    if (listing.size >= 200) line("Aviso: Drive en Android enumera como máximo 200 elementos por carpeta; con 200 o más puede ocultar alguno.")
+                    line("Punteros de Windows visibles: ${pointers.joinToString(", ").ifEmpty { "ninguno" }}; aplicado: " +
+                        (pointer(app)?.let { pointerPattern.matchEntire(it)?.groupValues?.get(1) } ?: "ninguno"))
+                    val sub = dir?.let { children(app, tree, it.documentId) }.orEmpty()
+                    val files = (listing.map { it to FOLDER } + sub.map { it to "$FOLDER/$DEVICES" }).mapNotNull { (doc, where) ->
+                        devicePattern.matchEntire(doc.name)?.let { m -> Triple(m, doc, where) } }
+                    line("Catálogos de dispositivos visibles: ${files.size}")
+                    for ((m, _, where) in files.sortedWith(compareBy({ it.first.groupValues[1] }, { it.first.groupValues[2].toLong() }))) {
+                        val device = m.groupValues[1]
+                        val state = when {
+                            device == own -> "propio (no se lee)"
+                            applied(local, "d:" + m.groupValues[3]) -> "leído"
+                            else -> "SIN LEER"
+                        }
+                        line("· ${device.take(5)} n.º ${m.groupValues[2]} (huella ${m.groupValues[3].take(8)}) en $where: $state")
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { line("No se pudo listar la biblioteca: ${describe(e)}") }
+
+            val bySource = local.rawQuery("SELECT CASE WHEN pack='own' THEN 2 WHEN pack LIKE 'd:%' THEN 1 ELSE 0 END, count(*) " +
+                "FROM entries GROUP BY 1", null).use { c -> buildMap { while (c.moveToNext()) put(c.getInt(0), c.getInt(1)) } }
+            line("Índice local del catálogo: ${bySource.values.sum()} libros (Windows ${bySource[0] ?: 0}, " +
+                "otros dispositivos ${bySource[1] ?: 0}, este dispositivo ${bySource[2] ?: 0})")
+            local.rawQuery("SELECT e.pack, count(*) FROM entries e WHERE e.pack LIKE 'd:%' GROUP BY e.pack", null).use { c ->
+                while (c.moveToNext()) line("· ${sourceOf(local, c.getString(0))}: ${c.getInt(1)} libros") }
+            val roomTotal = db.openHelper.readableDatabase.query("SELECT count(*) FROM books").use { it.moveToFirst(); it.getInt(0) }
+            line("Fichas en este dispositivo: $roomTotal")
+            val deleted = db.backupDao().deletedBooksAll().map { it.contentHash }.toHashSet()
+            val missing = missingInRoom(db, local)
+            val (removed, lost) = missing.partition { it.hash in deleted }
+            line("En el catálogo sin ficha aquí: ${missing.size} (quitados por ti: ${removed.size}; sin ficha: ${lost.size})")
+            for (row in lost.take(20)) line("· sin ficha: ${row.hash.take(8)} · ${row.file.take(80)} · ${sourceOf(local, row.pack)}")
+            for (row in removed.take(20)) line("· quitado: ${row.hash.take(8)} · ${row.file.take(80)} · ${sourceOf(local, row.pack)}")
+            line("Fichas que no están en el catálogo compartido (solo de este dispositivo): ${localOnlyCount(db, local)}")
+
+            for (term in terms.map { it.trim() }.filter { it.length >= 2 }.take(10)) {
+                val like = "%" + term.replace("\\", "").replace("%", "") + "%"
+                val hashes = LinkedHashSet<String>()
+                db.openHelper.readableDatabase.query("SELECT contentHash FROM books WHERE title LIKE ? OR authors LIKE ? OR fileName LIKE ? LIMIT 20",
+                    arrayOf<Any>(like, like, like)).use { c -> while (c.moveToNext()) hashes += c.getString(0) }
+                local.rawQuery("SELECT hash FROM entries WHERE file LIKE ? OR hash LIKE ? LIMIT 20",
+                    arrayOf(like, term.lowercase(Locale.ROOT) + "%")).use { c -> while (c.moveToNext()) hashes += c.getString(0) }
+                line("Búsqueda «$term»: ${hashes.size} resultado(s)")
+                for (hash in hashes) {
+                    val entry = local.rawQuery("SELECT pack, file FROM entries WHERE hash=?", arrayOf(hash))
+                        .use { if (it.moveToFirst()) it.getString(0) to it.getString(1) else null }
+                    val book = db.bookDao().findByHash(hash)
+                    val ownRow = local.rawQuery("SELECT 1 FROM own WHERE hash=?", arrayOf(hash)).use { it.moveToFirst() }
+                    line("· ${hash.take(8)} · ${(book?.title ?: entry?.second ?: "").take(80)} · ${book?.authors.orEmpty().take(60)}" +
+                        " · origen: ${entry?.let { sourceOf(local, it.first) } ?: "—"} · leído: ${yes(entry?.let { applied(local, it.first) || it.first == "own" })}" +
+                        " · propio: ${yes(ownRow)} · índice del catálogo: ${yes(entry != null)} · ficha: ${yes(book != null)}" +
+                        " · quitado: ${yes(hash in deleted)} · índice de búsqueda: ${yes(book?.let { LibraryIndex.indexed(db, it.id) })}")
+                }
+            }
+            Diagnosis(out.toString().trimEnd(), lost.size, removed.map { it.hash to it.file })
+        }
+    }
+
+    /**
+     * Recover the books listed in the catalogue that have no record here: their
+     * packs or device files are read again (Room rows are only added, never
+     * replaced). Books the user removed stay removed unless listed in [restore].
+     * Originals are not downloaded.
+     */
+    suspend fun recoverMissing(context: Context, db: AppDatabase, restore: Set<String>): Outcome {
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val local = index(app)
+                restore.filter { hashPattern.matches(it) }.chunked(500).forEach { db.backupDao().forgetDeletedBooks(it) }
+                val deleted = db.backupDao().deletedBooksAll().map { it.contentHash }.toHashSet()
+                val missing = missingInRoom(db, local).filter { it.hash !in deleted }
+                val packs = missing.map { it.pack }.toSet()
+                PerfLog.record("Catálogo: recuperación de ${missing.size} fichas en ${packs.size} fuentes" +
+                    (if (restore.isNotEmpty()) " (${restore.size} quitados vuelven a mostrarse)" else ""))
+                for (pack in packs - "own") local.delete("applied", "pack=?", arrayOf(pack))
+                if (packs.any { it != "own" && !it.startsWith("d:") }) prefs(app).edit().remove("pointer").commit()
+                val ownHashes = missing.filter { it.pack == "own" }.map { it.hash }.toSet()
+                if (ownHashes.isNotEmpty()) {
+                    val file = File(app.cacheDir, "pc-own-recover.gz")
+                    try {
+                        java.util.zip.GZIPOutputStream(file.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use { w ->
+                            w.write("{\"version\":1,\"books\":[")
+                            var first = true
+                            local.rawQuery("SELECT hash, entry FROM own", null).use { c ->
+                                while (c.moveToNext()) if (c.getString(0) in ownHashes) {
+                                    if (!first) w.write(","); w.write(c.getString(1)); first = false
+                                }
+                            }
+                            w.write("]}")
+                        }
+                        apply(app, db, local, "own", file, deleted, Names(db), null)
+                        local.delete("applied", "pack='own'", null)
+                    } finally { file.delete() }
+                }
+            }
+        }
+        return refresh(app, db)
+    }
 
     // ------------------------------------------------------------------ covers
 

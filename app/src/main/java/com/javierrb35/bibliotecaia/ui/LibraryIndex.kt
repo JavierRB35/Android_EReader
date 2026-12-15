@@ -106,6 +106,12 @@ internal object LibraryIndex {
     /** Tests: forget the per-process verification so ensure() re-checks. */
     @Synchronized internal fun forget(db: AppDatabase) { ready.remove(db) }
 
+    /** Diagnostics: whether a book has its row in the search index; null when the index does not exist. */
+    internal fun indexed(db: AppDatabase, bookId: String): Boolean? = try {
+        db.openHelper.readableDatabase.query("SELECT 1 FROM $TABLE WHERE docid=(SELECT rowid FROM books WHERE id=?)",
+            arrayOf<Any>(bookId)).use { it.moveToFirst() }
+    } catch (_: android.database.sqlite.SQLiteException) { null }
+
     fun bookCount(db: AppDatabase): Int = db.openHelper.readableDatabase
         .query("SELECT count(*) FROM books").use { it.moveToFirst(); it.getInt(0) }
 

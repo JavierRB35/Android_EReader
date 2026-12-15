@@ -604,3 +604,16 @@ Primera conexión física de una tablet Samsung Tab A9+ (Android 16) a la biblio
 - Petición del propietario: `ScreenAwake` mantiene la pantalla encendida mientras una pantalla de la app está en primer plano (interruptor en Ajustes, activado por defecto). Prueba: `ScreenAwakeDeviceTest`.
 Estado: Implementado; verificado en emulador; pendiente comprobar en la tablet tras publicar.
 - 14/12/2026, petición del propietario tras probar la tableta: la pestaña `library_scope_device` pasa de «En mi móvil» a «En mi dispositivo». Solo texto; ninguna prueba depende de él.
+
+## 15/12/2026 · Catálogos de otros dispositivos sin leer y fichas ausentes (informe 0.1.370)
+- Causa comprobada en el código: en `PcCatalogue.refresh`, un fallo al abrir o aplicar el catálogo de otro dispositivo se silenciaba (`catch { complete = false }`), sin reintento ni aviso. Ajustes mostraba igualmente «Catálogo actualizado… 0 nuevos». Además, si `_Dispositivos` no aparecía en el listado, el índice borraba las entradas ya leídas de todos los dispositivos.
+- Corrección: `readDevices` reintenta tres veces volviendo a listar la carpeta. Informa de la fase («abrir» o «aplicar») y de la clase de la excepción en `Outcome.devices` y en el estado. Conserva lo ya leído y solo olvida el archivo anterior de un dispositivo cuando el nuevo de ese mismo dispositivo se ha leído (tabla `device_files`, índice local esquema 4). Ajustes muestra el resultado en un diálogo (`CatalogueRefreshText`).
+- Metadatos (caso Yesteryear): la entrada de un libro añadido en Android se serializaba al subirlo y no se actualizaba nunca. Ahora `refreshOwnEntries` rellena los campos vacíos de sinopsis y etiquetas desde el OPF del original local y vuelve a publicar solo el archivo de este dispositivo. `apply` completa la sinopsis y las etiquetas únicamente si están vacías.
+- Diagnóstico de solo lectura (`PcCatalogue.diagnose`, Ajustes → «Diagnóstico del catálogo»). Recuperación explícita (`recoverMissing`): vuelve a leer solo las fuentes que contienen las fichas ausentes. Los libros quitados solo vuelven si se marcan.
+- Pruebas permanentes:
+  - `PcCatalogueDeviceTest.deviceCatalogueAddedLaterIsReadOnceEvenWithTheWindowsPointerUnchanged`
+  - `deviceCatalogueFailuresAreRetriedReportedAndNeverLoseBooksAlreadyRead` (apertura fallida, archivo dañado, carpeta oculta)
+  - `diagnosisExplainsMissingRecordsAndRecoveryRespectsRemovedBooks` (200 elementos, ficha perdida, borrado voluntario)
+  - `publishedEntriesGainMetadataAddedLaterAndOtherDevicesFillOnlyEmptyFields`
+  - `CatalogueRefreshTextTest`
+- Estado: Implementado; verificado en el emulador (Pixel 7a API 34, CI sintético). La causa en el teléfono queda pendiente del diagnóstico físico; véase `docs/qa/DIAGNOSTICO_0.1.370_CATALOGOS.md`.
