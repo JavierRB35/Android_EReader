@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="organization_search">Buscar por nombre</string>
+    <string name="organization_no_matches">No hay coincidencias</string>
+    <string name="organization_search_categories">Buscar categorías</string>
+    <string name="organization_search_tags">Buscar etiquetas</string>
+    <string name="organization_search_collections">Buscar colecciones</string>
+    <string name="organization_subcategory">%1$s · %2$s</string>
+</resources>
