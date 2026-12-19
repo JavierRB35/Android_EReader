@@ -3,12 +3,13 @@ package com.javierrb35.bibliotecaia.ui
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
 import android.widget.EditText
-import android.widget.LinearLayout
+import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.javierrb35.bibliotecaia.R
 import com.javierrb35.bibliotecaia.data.AppDatabase
@@ -17,6 +18,7 @@ import com.javierrb35.bibliotecaia.data.CollectionEntity
 import com.javierrb35.bibliotecaia.data.TagEntity
 import kotlinx.coroutines.launch
 import java.util.UUID
+import com.google.android.material.tabs.TabLayout
 
 /**
  * Organizador de la biblioteca (§7.3–7.4): categorías con subcategorías, etiquetas y
@@ -26,68 +28,113 @@ class OrganizeActivity : AppCompatActivity() {
 
     private val db by lazy { AppDatabase.get(this) }
 
-    private lateinit var categoriesList: LinearLayout
-    private lateinit var tagsList: LinearLayout
-    private lateinit var collectionsList: LinearLayout
+    private lateinit var list: ListView
+    private lateinit var search: EditText
+    private lateinit var empty: TextView
+    private lateinit var tabs: TabLayout
+    private var categories = emptyList<CategoryEntity>()
+    private var categoryIndex = OrganizationSearch(categories) { it.name }
+    private var tagIndex = OrganizationSearch(emptyList<TagEntity>()) { it.name }
+    private var collectionIndex = OrganizationSearch(emptyList<CollectionEntity>()) { it.name }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_organize)
-
-        categoriesList = findViewById(R.id.listCategories)
-        tagsList = findViewById(R.id.listTags)
-        collectionsList = findViewById(R.id.listCollections)
-
-        findViewById<View>(R.id.btnAddCategory).setOnClickListener { promptNewCategory() }
-        findViewById<View>(R.id.btnAddTag).setOnClickListener { promptNewTag() }
-        findViewById<View>(R.id.btnAddCollection).setOnClickListener { promptNewCollection() }
-
+        list = findViewById(R.id.organizationList)
+        search = findViewById(R.id.organizationSearch)
+        empty = findViewById(R.id.organizationEmpty)
+        tabs = findViewById(R.id.organizationTabs)
+        list.emptyView = empty
+        tabs.addTab(tabs.newTab().setText(R.string.organize_section_categories))
+        tabs.addTab(tabs.newTab().setText(R.string.organize_section_tags))
+        tabs.addTab(tabs.newTab().setText(R.string.organize_section_collections))
+        tabs.selectTab(tabs.getTabAt(savedInstanceState?.getInt("organization_tab") ?: 0))
+        search.setText(savedInstanceState?.getString("organization_query").orEmpty())
+        findViewById<View>(R.id.organizationAdd).setOnClickListener {
+            when (tabs.selectedTabPosition) {
+                0 -> promptNewCategory()
+                1 -> promptNewTag()
+                else -> promptNewCollection()
+            }
+        }
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                search.text.clear()
+                render()
+            }
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
+        search.doOnTextChanged { _, _, _, _ -> render() }
+        render()
         observeAll()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("organization_tab", tabs.selectedTabPosition)
+        outState.putString("organization_query", search.text.toString())
+        super.onSaveInstanceState(outState)
     }
 
     private fun observeAll() {
         lifecycleScope.launch {
-            db.categoryDao().observeAll().collect { renderCategories(it) }
+            db.categoryDao().observeAll().collect {
+                categories = it
+                categoryIndex = OrganizationSearch(it) { item -> item.name }
+                if (tabs.selectedTabPosition == 0) render()
+            }
         }
         lifecycleScope.launch {
-            db.tagDao().observeAll().collect { renderTags(it) }
+            db.tagDao().observeAll().collect {
+                tagIndex = OrganizationSearch(it) { item -> item.name }
+                if (tabs.selectedTabPosition == 1) render()
+            }
         }
         lifecycleScope.launch {
-            db.collectionDao().observeAll().collect { renderCollections(it) }
+            db.collectionDao().observeAll().collect {
+                collectionIndex = OrganizationSearch(it) { item -> item.name }
+                if (tabs.selectedTabPosition == 2) render()
+            }
         }
+    }
+
+    private fun render() {
+        val query = search.text.toString()
+        empty.setText(if (query.isBlank()) R.string.organize_empty else R.string.organization_no_matches)
+        when (tabs.selectedTabPosition) {
+            0 -> {
+                search.setHint(R.string.organization_search_categories)
+                val visible = categoryIndex.matching(query)
+                val parents = categories.associateBy { it.id }
+                rows(visible.map { category ->
+                    category.parentId?.let { parents[it] }?.let { parent ->
+                        getString(R.string.organization_subcategory, category.name, parent.name)
+                    } ?: category.name
+                }) { position -> showCategoryOptions(visible[position], categories) }
+            }
+            1 -> {
+                search.setHint(R.string.organization_search_tags)
+                val visible = tagIndex.matching(query)
+                rows(visible.map { it.name }) { position -> showTagOptions(visible[position]) }
+            }
+            else -> {
+                search.setHint(R.string.organization_search_collections)
+                val visible = collectionIndex.matching(query)
+                rows(visible.map { it.name }) { position -> showCollectionOptions(visible[position]) }
+            }
+        }
+    }
+
+    private fun rows(labels: List<String>, onClick: (Int) -> Unit) {
+        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+        list.setOnItemClickListener { _, _, position, _ -> onClick(position) }
     }
 
     // ---------- Categorías ----------
 
-    private fun renderCategories(categories: List<CategoryEntity>) {
-        categoriesList.removeAllViews()
-        if (categories.isEmpty()) {
-            categoriesList.addView(sectionEmptyView())
-            return
-        }
-        categories.forEach { category ->
-            val depth = depthOf(category, categories)
-            val label = if (depth > 0) "   ".repeat(depth) + "└ " + category.name else category.name
-            categoriesList.addView(rowView(label) { showCategoryOptions(category, categories) })
-        }
-    }
-
-    private fun depthOf(category: CategoryEntity, all: List<CategoryEntity>): Int {
-        var depth = 0
-        var parentId = category.parentId
-        val byId = all.associateBy { it.id }
-        while (parentId != null && depth < 3) {
-            depth++
-            parentId = byId[parentId]?.parentId
-        }
-        return depth
-    }
-
     private fun showCategoryOptions(category: CategoryEntity, all: List<CategoryEntity>) {
         val options = arrayOf(
             getString(R.string.organize_rename),
-            getString(R.string.organize_move_up),
-            getString(R.string.organize_move_down),
             getString(R.string.organize_convert_to_subcategory),
             getString(R.string.organize_delete)
         )
@@ -100,10 +147,8 @@ class OrganizeActivity : AppCompatActivity() {
                             db.categoryDao().update(category.copy(name = newName))
                         }
                     }
-                    1 -> moveCategory(category, all, -1)
-                    2 -> moveCategory(category, all, +1)
-                    3 -> promptCategoryParent(category, all)
-                    4 -> confirmDelete(category.name) {
+                    1 -> promptCategoryParent(category, all)
+                    2 -> confirmDelete(category.name) {
                         lifecycleScope.launch {
                             db.categoryDao().deleteRefsForCategory(category.id)
                             db.categoryDao().deleteById(category.id)
@@ -116,18 +161,6 @@ class OrganizeActivity : AppCompatActivity() {
                 }
             }
             .show()
-    }
-
-    private fun moveCategory(category: CategoryEntity, all: List<CategoryEntity>, delta: Int) {
-        lifecycleScope.launch {
-            val ordered = all
-            val index = ordered.indexOfFirst { it.id == category.id }
-            val target = index + delta
-            if (index < 0 || target < 0 || target >= ordered.size) return@launch
-            val other = ordered[target]
-            db.categoryDao().update(category.copy(sortOrder = other.sortOrder))
-            db.categoryDao().update(other.copy(sortOrder = category.sortOrder))
-        }
     }
 
     private fun promptNewCategory() {
@@ -157,34 +190,17 @@ class OrganizeActivity : AppCompatActivity() {
 
     private fun promptCategoryParent(category: CategoryEntity, all: List<CategoryEntity>) {
         val others = all.filter { it.id != category.id && it.parentId == null }
-        val names = mutableListOf(getString(R.string.organize_no_parent))
-        names.addAll(others.map { it.name })
-        val current = others.indexOfFirst { it.id == category.parentId } + 1
-        AlertDialog.Builder(this)
-            .setTitle(R.string.organize_convert_to_subcategory)
-            .setSingleChoiceItems(names.toTypedArray(), current) { dialog, which ->
-                lifecycleScope.launch {
-                    val parent = if (which == 0) null else others[which - 1].id
-                    db.categoryDao().update(category.copy(parentId = parent))
-                }
-                dialog.dismiss()
+        val choices = listOf("" to getString(R.string.organize_no_parent)) +
+            others.map { it.id to it.name }
+        SearchableOrganizationChoice.show(this, getString(R.string.organize_convert_to_subcategory),
+            choices, category.parentId.orEmpty()) { chosen ->
+            lifecycleScope.launch {
+                db.categoryDao().update(category.copy(parentId = chosen.ifEmpty { null }))
             }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
+        }
     }
 
     // ---------- Etiquetas ----------
-
-    private fun renderTags(tags: List<TagEntity>) {
-        tagsList.removeAllViews()
-        if (tags.isEmpty()) {
-            tagsList.addView(sectionEmptyView())
-            return
-        }
-        tags.forEach { tag ->
-            tagsList.addView(rowView(tag.name) { showTagOptions(tag) })
-        }
-    }
 
     private fun showTagOptions(tag: TagEntity) {
         val options = arrayOf(getString(R.string.organize_rename), getString(R.string.organize_delete))
@@ -224,17 +240,6 @@ class OrganizeActivity : AppCompatActivity() {
     }
 
     // ---------- Colecciones ----------
-
-    private fun renderCollections(collections: List<CollectionEntity>) {
-        collectionsList.removeAllViews()
-        if (collections.isEmpty()) {
-            collectionsList.addView(sectionEmptyView())
-            return
-        }
-        collections.forEach { collection ->
-            collectionsList.addView(rowView(collection.name) { showCollectionOptions(collection) })
-        }
-    }
 
     private fun showCollectionOptions(collection: CollectionEntity) {
         val options = arrayOf(
@@ -310,32 +315,4 @@ class OrganizeActivity : AppCompatActivity() {
             .setNegativeButton(R.string.dialog_cancel, null)
             .show()
     }
-
-    private fun rowView(label: String, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            textSize = 15f
-            setTextColor(getColor(R.color.bia_text))
-            setPadding(dp(17), dp(16), dp(17), dp(16))
-            minHeight = dp(55)
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(R.drawable.bg_book_detail_row)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Opciones de " + label
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(6)
-            }
-        }
-
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-    private fun sectionEmptyView(): TextView =
-        TextView(this).apply {
-            text = getString(R.string.organize_empty)
-            textSize = 13f
-            setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.bia_text_secondary))
-            setPadding(0, 16, 0, 16)
-        }
 }

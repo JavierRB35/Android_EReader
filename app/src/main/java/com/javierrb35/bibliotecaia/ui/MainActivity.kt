@@ -795,9 +795,29 @@ class MainActivity : AppCompatActivity() {
             return { choices[spinner.selectedItemPosition.coerceAtLeast(0)].first }
         }
         fun names(values: List<String>) = listOf("" to "Todas") +
-            values.distinct().sortedBy { LibrarySearch.normalize(it) }.map { it to it }
-        val category = choice("Género o categoría", names(sqlNames?.categories ?: scope.flatMap { it.categories }),old.category)
-        val tag = choice("Etiqueta", names(sqlNames?.tags ?: scope.flatMap { it.tags }),old.tag)
+            OrganizationSearch(values.distinct()) { it }.matching().map { it to it }
+        fun searchableChoice(title: String, values: List<Pair<String, String>>, selected: String): () -> String {
+            var current = selected
+            val choices = if (values.none { it.first == selected }) values + (selected to selected) else values
+            container.addView(TextView(this).apply { text = title; setPadding(0,12,0,4) })
+            val button = com.google.android.material.button.MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = choices.first { it.first == current }.second
+                isAllCaps = false
+                contentDescription = "$title: $text"
+                setOnClickListener {
+                    SearchableOrganizationChoice.show(this@MainActivity, title, choices, current) { value ->
+                        current = value
+                        text = choices.first { it.first == current }.second
+                        contentDescription = "$title: $text"
+                    }
+                }
+            }
+            container.addView(button, android.widget.LinearLayout.LayoutParams(-1, -2))
+            return { current }
+        }
+        val category = searchableChoice("Género o categoría", names(sqlNames?.categories ?: scope.flatMap { it.categories }),old.category)
+        val tag = searchableChoice("Etiqueta", names(sqlNames?.tags ?: scope.flatMap { it.tags }),old.tag)
         val collection = choice("Colección", names(sqlNames?.collections ?: scope.flatMap { it.collections }),old.collection)
         val format = choice("Formato",listOf("" to "Todos","EPUB" to "EPUB","MOBI" to "MOBI"),old.format)
         val decade = choice("Época", listOf("" to "Todas") + LibrarySearch.periods(

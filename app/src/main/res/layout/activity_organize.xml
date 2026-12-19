@@ -1,94 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bia_background"
-    android:fillViewport="true">
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:focusableInTouchMode="true">
 
-    <LinearLayout
+    <com.javierrb35.bibliotecaia.ui.EditorialTextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/organize_title"
+        android:textSize="33sp"
+        android:fontFamily="serif"
+        android:textColor="@color/bia_text"
+        android:accessibilityHeading="true" />
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/organizationTabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+        app:tabMode="scrollable"
+        app:tabGravity="start" />
 
-        <com.javierrb35.bibliotecaia.ui.EditorialTextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/organize_title"
-            android:textSize="33sp"
-            android:fontFamily="serif"
-            android:textColor="@color/bia_text"
-            android:accessibilityHeading="true" />
+    <EditText
+        android:id="@+id/organizationSearch"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:inputType="text"
+        android:singleLine="true"
+        android:hint="@string/organization_search_categories" />
+
+    <Button
+        android:id="@+id/organizationAdd"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/organize_add"
+        android:textColor="@color/bia_accent" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/organizationList"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="23dp"
-            android:text="@string/organize_section_categories"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="@color/bia_accent" />
-
-        <Button
-            android:id="@+id/btnAddCategory"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/organize_add"
-            android:textColor="@color/bia_accent" />
-
-        <LinearLayout
-            android:id="@+id/listCategories"
+            android:id="@+id/organizationEmpty"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/organize_section_tags"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="@color/bia_accent" />
-
-        <Button
-            android:id="@+id/btnAddTag"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/organize_add"
-            android:textColor="@color/bia_accent" />
-
-        <LinearLayout
-            android:id="@+id/listTags"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/organize_section_collections"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="@color/bia_accent" />
-
-        <Button
-            android:id="@+id/btnAddCollection"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/organize_add"
-            android:textColor="@color/bia_accent" />
-
-        <LinearLayout
-            android:id="@+id/listCollections"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-    </LinearLayout>
-
-</ScrollView>
+            android:paddingTop="16dp"
+            android:text="@string/organize_empty"
+            android:textColor="@color/bia_text_secondary" />
+    </FrameLayout>
+</LinearLayout>

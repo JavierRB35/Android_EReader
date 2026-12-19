@@ -1,0 +1,3 @@
+- Categorías y etiquetas en orden alfabético español, con búsqueda instantánea sin distinguir mayúsculas ni tildes.
+- Busca también al filtrar la biblioteca o asignar categorías y etiquetas a un libro, sin perder las selecciones ocultas.
+- Organizador con pestañas independientes y listas desplazables de categorías, etiquetas y colecciones.

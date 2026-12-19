@@ -1,3 +1,9 @@
+# Búsqueda alfabética de categorías y etiquetas (19/12/2026)
+
+- Rama `fix/busqueda-categorias-etiquetas`. Requisitos cerrados de implementación: (1) orden español A–Z en organizador, filtros y ficha; (2) búsqueda parcial sin mayúsculas ni tildes en listas largas; (3) conservar IDs marcados aunque la consulta oculte filas; (4) acceso inmediato a cada sección del organizador mediante pestañas y lista virtualizada. Se conserva `parentId`, `sortOrder` y todas las relaciones persistidas; se retira el control manual de subir/bajar por incompatibilidad con orden A–Z fijo. Colecciones reciben el mismo tratamiento.
+- Causa: organizador dibujaba todas las filas sin búsqueda y respetaba sortOrder/orden DAO; el filtro usaba Spinner sin búsqueda; ficha vinculaba selección a posiciones. Solución de presentación compartida `OrganizationSearch` y `OrganizationSelection`; sin cambios de BD, catálogo, Drive ni dependencias.
+- Pruebas permanentes `OrganizationSearchTest` (JVM) y `BookDetailOrganizationDeviceTest` (emulador), incluidas en gates existentes. Pendiente ejecución CI sobre HEAD, fusión, publicación automática y prueba física del propietario.
+
 # Avisos de «Quitar de mi biblioteca» (14/12/2026)
 
 - Petición del propietario: compartir la biblioteca con Mar y Julián, cada dispositivo con sus propias lecturas, pudiendo añadir libros pero no borrarlos. Rama `fix/avisos-eliminar-libro`.

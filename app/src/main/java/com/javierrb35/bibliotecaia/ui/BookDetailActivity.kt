@@ -20,6 +20,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.javierrb35.bibliotecaia.R
 import com.javierrb35.bibliotecaia.data.AppDatabase
@@ -734,7 +735,7 @@ class BookDetailActivity : AppCompatActivity() {
     private fun renderAssignment(
         textId: Int, rowId: Int, title: String, values: List<String>
     ) {
-        val selected = values.joinToString(", ")
+        val selected = OrganizationSearch(values) { it }.matching().joinToString(", ")
         findViewById<TextView>(textId).text =
             selected.ifEmpty { getString(R.string.detail_assignment_empty) }
         findViewById<View>(rowId).contentDescription =
@@ -837,25 +838,46 @@ class BookDetailActivity : AppCompatActivity() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20.dp, 4.dp, 20.dp, 0)
+            isFocusableInTouchMode = true
         }
         val options = snapshot.options
+        val index = OrganizationSearch(options) { it.name }
+        val selection = OrganizationSelection(snapshot.selected)
+        var visible = emptyList<BookOrganizationEditor.Option>()
         val checklist = ListView(this).apply {
             choiceMode = ListView.CHOICE_MODE_MULTIPLE
-            adapter = ArrayAdapter(this@BookDetailActivity,
-                android.R.layout.simple_list_item_multiple_choice, options.map { it.name })
         }
         if (options.isNotEmpty()) {
-            container.addView(TextView(this).apply {
-                text = getString(R.string.detail_assignment_existing)
-                setTextColor(0xffb7aa9b.toInt())
-                textSize = 13f
-                setPadding(0, 8.dp, 0, 3.dp)
-            })
-            container.addView(checklist, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (48 * options.size.coerceAtMost(5)).dp))
-            options.forEachIndexed { i, option ->
-                checklist.setItemChecked(i, option.id in snapshot.selected)
+            val search = EditText(this).apply {
+                hint = getString(R.string.organization_search)
+                setSingleLine(true)
             }
+            container.addView(search)
+            val frame = android.widget.FrameLayout(this)
+            val empty = TextView(this).apply {
+                text = getString(R.string.organization_no_matches)
+                setPadding(0, 8.dp, 0, 0)
+            }
+            frame.addView(checklist)
+            frame.addView(empty)
+            checklist.emptyView = empty
+            container.addView(frame, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (48 * options.size.coerceAtMost(5)).dp))
+
+            fun render(query: String) {
+                visible = index.matching(query)
+                checklist.clearChoices()
+                checklist.adapter = ArrayAdapter(this@BookDetailActivity,
+                    android.R.layout.simple_list_item_multiple_choice, visible.map { it.name })
+                visible.forEachIndexed { i, option ->
+                    if (selection.contains(option.id)) checklist.setItemChecked(i, true)
+                }
+            }
+            checklist.setOnItemClickListener { _, _, position, _ ->
+                selection.set(visible[position].id, checklist.isItemChecked(position))
+            }
+            render("")
+            search.doOnTextChanged { text, _, _, _ -> render(text.toString()) }
         } else {
             container.addView(TextView(this).apply {
                 text = getString(R.string.detail_assignment_none_available)
@@ -884,9 +906,7 @@ class BookDetailActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             save.setOnClickListener {
-                val chosen = options.filterIndexed { i, _ ->
-                    checklist.isItemChecked(i)
-                }.map { it.id }.toSet()
+                val chosen = selection.ids()
                 save.isEnabled = false
                 lifecycleScope.launch {
                     try {
@@ -904,6 +924,9 @@ class BookDetailActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        container.requestFocus()
     }
 
     private fun statusLabel(status: ReadingStatus): String = getString(

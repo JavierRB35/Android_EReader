@@ -8,6 +8,8 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isChecked
 import androidx.test.espresso.matcher.ViewMatchers.withHint
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -179,6 +181,120 @@ class BookDetailOrganizationDeviceTest {
                 }
                 database.openHelper.writableDatabase.execSQL(
                     "DELETE FROM books WHERE id = ?", arrayOf(bookId))
+            }
+        }
+    }
+
+    @Test fun categoryAndTagSearchPreserveSelectionsHiddenByTheQuery() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val db = AppDatabase.get(context)
+        val bookId = UUID.randomUUID().toString()
+        val suffix = UUID.randomUUID().toString().take(8)
+        val first = "Álfa $suffix"
+        val second = "Zébra $suffix"
+        val categoryIds = List(2) { UUID.randomUUID().toString() }
+        val tagIds = List(2) { UUID.randomUUID().toString() }
+        runBlocking {
+            db.bookDao().insert(book(bookId))
+            listOf(first, second).forEachIndexed { i, name ->
+                db.categoryDao().insert(com.javierrb35.bibliotecaia.data.CategoryEntity(categoryIds[i], name))
+                db.tagDao().insert(com.javierrb35.bibliotecaia.data.TagEntity(tagIds[i], name))
+            }
+            db.refsDao().addBookCategory(com.javierrb35.bibliotecaia.data.BookCategoryCrossRef(bookId, categoryIds[0]))
+            db.refsDao().addBookTag(com.javierrb35.bibliotecaia.data.BookTagCrossRef(bookId, tagIds[0]))
+        }
+        val activity = instrumentation.startActivitySync(
+            Intent(context, BookDetailActivity::class.java).apply {
+                putExtra("book_id", bookId)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
+        ) as BookDetailActivity
+        try {
+            val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+            while (activity.findViewById<View>(R.id.btnLink).visibility != View.VISIBLE &&
+                android.os.SystemClock.uptimeMillis() < deadline) {
+                instrumentation.waitForIdleSync()
+                Thread.sleep(50)
+            }
+            listOf(R.id.btnEditCategories, R.id.btnEditTags).forEachIndexed { i, button ->
+                onView(withId(button)).perform(click())
+                onView(withHint(R.string.organization_search)).perform(
+                    replaceText("alfa $suffix"), closeSoftKeyboard())
+                onView(withText(first)).check(matches(isChecked()))
+                onView(withHint(R.string.organization_search)).perform(
+                    replaceText("ZEBRA $suffix"), closeSoftKeyboard())
+                onView(withText(second)).perform(click())
+                onView(withHint(R.string.organization_search)).perform(
+                    replaceText("no match $suffix"), closeSoftKeyboard())
+                onView(withText(R.string.organization_no_matches)).check(matches(
+                    androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                onView(withText(R.string.detail_assignment_save)).perform(click())
+                runBlocking {
+                    repeat(60) {
+                        val ids = if (i == 0) db.refsDao().categoryIdsForBook(bookId)
+                            else db.refsDao().tagIdsForBook(bookId)
+                        if (ids.toSet() == (if (i == 0) categoryIds else tagIds).toSet()) return@runBlocking
+                        delay(100)
+                    }
+                    fail("Search must not unassign hidden items")
+                }
+                instrumentation.waitForIdleSync()
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            runBlocking {
+                categoryIds.forEach { id ->
+                    db.refsDao().removeBookCategory(bookId, id)
+                    db.categoryDao().deleteById(id)
+                }
+                tagIds.forEach { id ->
+                    db.refsDao().removeBookTag(bookId, id)
+                    db.tagDao().deleteById(id)
+                }
+                db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id = ?", arrayOf(bookId))
+            }
+        }
+    }
+
+    @Test fun organizerSearchShowsSortedCategoriesAndTagsInSeparateLists() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val db = AppDatabase.get(context)
+        val suffix = UUID.randomUUID().toString().take(8)
+        val names = listOf("Zébra $suffix", "Álfa $suffix")
+        val categoryIds = List(2) { UUID.randomUUID().toString() }
+        val tagIds = List(2) { UUID.randomUUID().toString() }
+        runBlocking {
+            names.forEachIndexed { i, name ->
+                db.categoryDao().insert(com.javierrb35.bibliotecaia.data.CategoryEntity(categoryIds[i], name))
+                db.tagDao().insert(com.javierrb35.bibliotecaia.data.TagEntity(tagIds[i], name))
+            }
+        }
+        val activity = instrumentation.startActivitySync(
+            Intent(context, OrganizeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ) as OrganizeActivity
+        try {
+            for (section in listOf(R.string.organize_section_categories, R.string.organize_section_tags)) {
+                onView(withText(section)).perform(click())
+                onView(withId(R.id.organizationSearch)).perform(replaceText(suffix), closeSoftKeyboard())
+                val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+                var rows = emptyList<String>()
+                do {
+                    instrumentation.runOnMainSync {
+                        val adapter = activity.findViewById<android.widget.ListView>(R.id.organizationList).adapter
+                        rows = (0 until adapter.count).map { adapter.getItem(it).toString() }
+                    }
+                    if (rows == names.reversed()) break
+                    Thread.sleep(50)
+                } while (android.os.SystemClock.uptimeMillis() < deadline)
+                assertEquals(names.reversed(), rows)
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            runBlocking {
+                categoryIds.forEach { db.categoryDao().deleteById(it) }
+                tagIds.forEach { db.tagDao().deleteById(it) }
             }
         }
     }
