@@ -7,7 +7,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.*
 import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import java.time.*
 
 /** Correction workflow retains original evidence, and supports undo via a new revision. */
@@ -20,7 +19,7 @@ internal object ReadingCorrectionDialog {
                 val rows = withContext(Dispatchers.IO) {
                     val from = scope.window.from.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
                     val until = scope.window.until.atStartOfDay(zone).toInstant().toEpochMilli()
-                    val hashes = scope.dimensions.hashes(db.bookDao().searchDocuments().first(), scope.book)
+                    val hashes = scope.dimensions.hashes(ReadingCatalogue.load(db), scope.book)
                     val selected: (ReadingActivityEntity) -> Boolean = {
                         (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values &&
                             ReadingHourFilter.intersects(it, from, until, zone, scope.dimensions.hours)

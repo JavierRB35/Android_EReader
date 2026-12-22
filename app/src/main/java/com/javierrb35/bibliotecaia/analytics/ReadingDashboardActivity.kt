@@ -23,7 +23,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
@@ -347,7 +346,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
                     val previous = if (selectedPeriod == ReadingDashboardView.Period.HISTORY) null else window.previous()
                     val from = (previous?.from ?: window.from).atStartOfDay(selectedZone).toInstant().toEpochMilli().coerceAtLeast(0)
                     val until = window.until.atStartOfDay(selectedZone).toInstant().toEpochMilli()
-                    val catalogue = db.bookDao().searchDocuments().first()
+                    val catalogue = ReadingCatalogue.load(db)
                     val summary = ReadingSummary.load(applicationContext, db, catalogue, scope, selectedZone, previous)
                     val facts = summary.current
                     val prior = summary.previous

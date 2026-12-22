@@ -39,6 +39,11 @@ internal object PerfLog {
 
     fun seconds(sinceMs: Long): String = String.format(Locale.ROOT, "%.1f s", (now() - sinceMs) / 1000.0)
 
+    /** Record only what the reader would notice: operations of [thresholdMs] or longer. */
+    fun slow(label: String, startedMs: Long, thresholdMs: Long = 500L) {
+        if (now() - startedMs >= thresholdMs) record("$label en ${seconds(startedMs)}")
+    }
+
     @Synchronized fun record(message: String) {
         Log.i(TAG, message)
         val context = app ?: return
