@@ -547,9 +547,9 @@ class MainActivity : AppCompatActivity() {
                 // Rounded like the book cards, so the same book never shows two percentages.
                 val percent = Math.round(latest.progress.coerceIn(0f, 1f) * 100)
                 val progressText = getString(R.string.bia_progress, percent)
-                findViewById<TextView>(R.id.txtRecentProgress).text =
-                    if (recent.downloaded) progressText
-                    else getString(R.string.bia_ux_continue_remote, progressText)
+                findViewById<TextView>(R.id.txtRecentProgress).text = progressText
+                findViewById<View>(R.id.txtRecentRemote).visibility =
+                    if (recent.downloaded) View.GONE else View.VISIBLE
                 findViewById<com.google.android.material.progressindicator.LinearProgressIndicator>(
                     R.id.recentProgress).setProgressCompat(percent, false)
                 // Without a cover, the initial (the title is already beside it at a readable size).

@@ -156,24 +156,32 @@
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/detail_status"
-                    android:textSize="12sp"
-                    android:textColor="@color/bia_text_secondary" />
-
-                <TextView
-                    android:id="@+id/txtDetailStatus"
+                <!-- Label above the value, like «Mi lectura»: side by side the value was cut
+                     («En l…») on narrow phones or with a large font. -->
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:textStyle="bold"
-                    android:textSize="13sp"
-                    android:textColor="@color/bia_text" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="@string/detail_status"
+                        android:textSize="11sp"
+                        android:textColor="@color/bia_text_secondary" />
+
+                    <TextView
+                        android:id="@+id/txtDetailStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:textStyle="bold"
+                        android:textSize="13sp"
+                        android:textColor="@color/bia_text" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -641,6 +649,11 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="@string/detail_download_short"
+            android:letterSpacing="0"
+            android:maxLines="1"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            app:iconPadding="6dp"
             android:contentDescription="@string/central_download"
             android:textColor="@color/bia_accent"
             android:textAllCaps="false"

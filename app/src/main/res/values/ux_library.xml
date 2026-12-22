@@ -18,7 +18,7 @@
     <string name="settings_reading_section">Lectura y organización</string>
     <string name="settings_reading_analytics">Análisis de lectura</string>
     <string name="settings_organize">Organizar géneros, etiquetas y colecciones</string>
-    <string name="bia_ux_continue_remote">%1$s · Sin descargar: se abre desde la biblioteca</string>
+    <string name="bia_ux_continue_remote">· sin descargar</string>
     <string name="bia_ux_continue_remote_a11y">Continuar leyendo: %1$s. Sin descargar: se abre desde la biblioteca</string>
     <string name="bia_ux_organize_a11y">Organizar biblioteca</string>
     <string name="bia_ux_search_hint">Buscar libros</string>

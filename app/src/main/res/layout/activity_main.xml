@@ -106,30 +106,59 @@
                     android:layout_weight="1"
                     android:layout_marginStart="11dp"
                     android:orientation="vertical">
-                    <TextView
+                    <!-- Label and progress share one line: the shelf below gets the height. -->
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/bia_ux_continue"
-                        android:textColor="@color/bia_accent"
-                        android:textSize="11sp"
-                        android:letterSpacing="0.08"/>
-                    <TextView
-                        android:id="@+id/txtRecentBook"
+                        android:orientation="horizontal"
+                        android:baselineAligned="true">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="@string/bia_ux_continue"
+                            android:textColor="@color/bia_accent"
+                            android:textSize="11sp"
+                            android:letterSpacing="0.04"/>
+                        <!-- Only for a book read without downloading it; the first thing to give way. -->
+                        <TextView
+                            android:id="@+id/txtRecentRemote"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:text="@string/bia_ux_continue_remote"
+                            android:textSize="11sp"
+                            android:textColor="@color/bia_text_secondary"
+                            android:visibility="gone"/>
+                    </LinearLayout>
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:maxLines="1"
-                        android:ellipsize="end"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/bia_text"/>
-                    <TextView
-                        android:id="@+id/txtRecentProgress"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textSize="12sp"
-                        android:textColor="@color/bia_text_secondary"/>
+                        android:orientation="horizontal"
+                        android:baselineAligned="true">
+                        <TextView
+                            android:id="@+id/txtRecentBook"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/bia_text"/>
+                        <TextView
+                            android:id="@+id/txtRecentProgress"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:maxLines="1"
+                            android:textSize="12sp"
+                            android:textColor="@color/bia_text_secondary"/>
+                    </LinearLayout>
                     <com.google.android.material.progressindicator.LinearProgressIndicator
                         android:id="@+id/recentProgress"
                         android:layout_width="match_parent"
@@ -184,7 +213,7 @@
         <com.google.android.material.textfield.TextInputLayout
             style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:hint="@string/bia_ux_search_hint"
+            android:layout_marginTop="6dp" app:hintEnabled="false"
             app:boxBackgroundColor="@color/bia_surface" app:boxStrokeColor="@color/bia_field_stroke"
             app:boxCornerRadiusTopStart="@dimen/bia_radius_field" app:boxCornerRadiusTopEnd="@dimen/bia_radius_field"
             app:boxCornerRadiusBottomStart="@dimen/bia_radius_field" app:boxCornerRadiusBottomEnd="@dimen/bia_radius_field"
@@ -193,6 +222,8 @@
                 android:id="@+id/txtSearch" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:inputType="text"
                 android:imeOptions="actionSearch" android:singleLine="true"
+                android:hint="@string/bia_ux_search_hint" android:textColorHint="@color/bia_text_secondary"
+                android:paddingTop="12dp" android:paddingBottom="12dp"
                 android:textSize="14sp" android:minHeight="48dp"/>
         </com.google.android.material.textfield.TextInputLayout>
 
@@ -206,7 +237,7 @@
 
         <HorizontalScrollView android:id="@+id/scrollShelves"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="0dp" android:scrollbars="none">
+            android:layout_marginTop="-4dp" android:scrollbars="none">
             <com.google.android.material.chip.ChipGroup android:id="@+id/chipShelves"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 app:singleSelection="true" app:selectionRequired="true" app:singleLine="true"
@@ -234,7 +265,9 @@
         </HorizontalScrollView>
         </LinearLayout>
 
+        <!-- The 48dp touch targets overlap the air around the shelf chips and the list. -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
+            android:layout_marginTop="-6dp" android:layout_marginBottom="-6dp"
             android:gravity="center_vertical" android:orientation="horizontal">
             <TextView android:id="@+id/txtBookCount" android:layout_width="0dp"
                 android:layout_height="wrap_content" android:layout_weight="1"

@@ -46,11 +46,15 @@
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textAllCaps">false</item>
-        <!-- Large fonts and narrow phones: the label wraps instead of being cut («En mi disposi…»). -->
+        <!-- Large fonts and narrow phones: the label shrinks to fit instead of being cut
+             («En mi disposi…»); MaterialButton keeps its text on one line. -->
         <item name="android:paddingStart">8dp</item>
         <item name="android:paddingEnd">8dp</item>
-        <item name="android:maxLines">2</item>
-        <item name="android:ellipsize">none</item>
+        <item name="android:maxLines">1</item>
+        <item name="autoSizeTextType">uniform</item>
+        <item name="autoSizeMinTextSize">10sp</item>
+        <item name="autoSizeMaxTextSize">14sp</item>
+        <item name="autoSizeStepGranularity">1px</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
         <item name="backgroundTint">@color/bia_scope_tab_background</item>
