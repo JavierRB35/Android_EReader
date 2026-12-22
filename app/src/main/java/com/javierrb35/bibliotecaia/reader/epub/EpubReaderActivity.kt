@@ -783,9 +783,13 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                             nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
                             return true
                         }
-                        val layout = nativeText.layout ?: return true
-                        if (nativeText.isLayoutRequested || nativeScroll.isLayoutRequested ||
-                            nativeScroll.height == 0) return true
+                        val layout = nativeText.layout
+                        if (layout == null || nativeText.isLayoutRequested ||
+                            nativeScroll.isLayoutRequested || nativeScroll.height == 0) {
+                            // Still waiting: the visible loading surface keeps frames coming.
+                            loading.postInvalidateOnAnimation()
+                            return true
+                        }
                         nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
                         nativeScroll.scrollTo(0,
                             (layout.getLineTop(layout.getLineForOffset(offset)) +
@@ -809,7 +813,12 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                         return true
                     }
                 })
-                nativeScroll.invalidate()
+                // A chapter as tall as the previous one needs no new layout, and a
+                // TextView invalidated under the INVISIBLE scroll cannot schedule a
+                // frame (nor can the scroll itself): without this the listener was
+                // never called and the loading surface stayed forever.
+                nativeText.requestLayout()
+                loading.invalidate()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

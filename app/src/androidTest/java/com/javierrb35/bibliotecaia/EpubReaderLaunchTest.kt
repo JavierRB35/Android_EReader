@@ -376,6 +376,72 @@ class EpubReaderLaunchTest {
         }
     }
 
+    /**
+     * Revisión de UX 1.0 (bloqueante A1): el lector se quedaba para siempre en
+     * «Preparando el texto adaptable…». Un texto con la misma altura que el
+     * anterior no pide layout, y un TextView invalidado bajo la superficie
+     * oculta no puede programar un fotograma: nadie avisaba al lector.
+     */
+    @Test fun sameHeightChapterIsRevealedEvenWhenTheHiddenTextCannotScheduleAFrame() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
+        val previousMode = prefs.all["native_selection"] as? Boolean
+        prefs.edit().putBoolean("native_selection", true).commit()
+        val epub = File.createTempFile("book-same-height-", ".epub", context.filesDir)
+        Epub2RegressionFixture.write(epub)
+        val id = UUID.randomUUID().toString()
+        var activity: EpubReaderActivity? = null
+        try {
+            runBlocking {
+                AppDatabase.get(context).bookDao().insert(BookEntity(id = id, title = "Misma altura",
+                    authors = null, format = BookFormat.EPUB, fileName = epub.name,
+                    localPath = epub.absolutePath, contentHash = id.replace("-", ""),
+                    sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
+            }
+            val opened = instrumentation.startActivitySync(Intent(context, EpubReaderActivity::class.java)
+                .putExtra("book_id", id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as EpubReaderActivity
+            activity = opened
+            fun awaitShown(): Boolean {
+                var shown = false
+                for (step in 0 until 100) {
+                    instrumentation.runOnMainSync {
+                        val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
+                        shown = text != null && text.isShown && text.text.isNotBlank()
+                    }
+                    if (shown) return true
+                    Thread.sleep(100)
+                }
+                return false
+            }
+            assertTrue("El capítulo inicial debe mostrarse", awaitShown())
+            instrumentation.waitForIdleSync()
+            Thread.sleep(500)
+            val show = EpubReaderActivity::class.java.getDeclaredMethod(
+                "showNativeChapter", Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType, String::class.java,
+                Double::class.javaObjectType, Boolean::class.javaPrimitiveType)
+            show.isAccessible = true
+            val index = EpubReaderActivity::class.java.getDeclaredField("nativeIndex")
+            index.isAccessible = true
+            instrumentation.runOnMainSync {
+                // Como tras un toque: el texto queda invalidado y, al ocultarse la
+                // superficie en el mismo instante, ya no se vuelve a dibujar.
+                opened.findViewById<android.widget.TextView>(R.id.epub_native_text).invalidate()
+                // El mismo capítulo: mismo texto, misma altura, ningún layout nuevo.
+                show.invoke(opened, index.getInt(opened), 0, null, null, false)
+            }
+            assertTrue("El capítulo debe volver a mostrarse sin esperar a otro gesto", awaitShown())
+        } finally {
+            instrumentation.runOnMainSync { activity?.finish() }
+            instrumentation.waitForIdleSync()
+            if (previousMode == null) prefs.edit().remove("native_selection").commit()
+            else prefs.edit().putBoolean("native_selection", previousMode).commit()
+            epub.delete()
+        }
+    }
+
     private fun assertReaderLaunches(epub: File) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
