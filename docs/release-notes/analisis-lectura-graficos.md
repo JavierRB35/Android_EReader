@@ -1,0 +1,5 @@
+- «Análisis de lectura» ahora se entiende de un vistazo: el resumen aparece en tarjetas (días registrados, media por día, libros y sesiones) con la variación respecto al período anterior equivalente.
+- Nuevo gráfico de barras de la actividad por período: toca una barra para ver su dato y abrir ese tramo. Una línea discontinua marca la media, y los tramos sin registro se distinguen de los que tienen tiempo. La tabla sigue disponible con «Ver como tabla».
+- Nuevos gráficos de cuándo lees: tiempo medio por día de la semana y tiempo acumulado por hora del día.
+- Nuevo reparto por modalidad (lectura estimada, escucha y registro manual) y barras comparativas por libro, por autor y por categoría. Toca un libro para filtrar por él.
+- Los gráficos van primero y las herramientas de análisis pasan al final de la pantalla.

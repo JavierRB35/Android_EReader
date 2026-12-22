@@ -1,0 +1,1 @@
+- La app abre antes: la pantalla de bienvenida dura menos de un segundo en lugar de dos, y la biblioteca se prepara mientras se muestra.

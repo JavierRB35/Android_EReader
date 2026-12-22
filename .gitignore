@@ -20,3 +20,5 @@ build/
 
 # Generated in CI by tools/calibre-migrator/generate_pc_fixture.py
 app/src/androidTest/assets/pc-import-fixture/
+
+__pycache__/

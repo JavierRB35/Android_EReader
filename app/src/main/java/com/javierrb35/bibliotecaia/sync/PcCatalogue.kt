@@ -78,6 +78,7 @@ internal object PcCatalogue {
     val changes = MutableStateFlow(0)
     private val mutex = Mutex()
     private val coverLock = Any()
+    private val shardLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
     @Volatile private var cachedHashes: Pair<Int, Set<String>>? = null
     @Volatile private var version = 0
 
@@ -1447,14 +1448,16 @@ internal object PcCatalogue {
             ?: return null
         val dir = File(context.cacheDir, "pc-covers").apply { mkdirs() }
         val file = File(dir, shard.second + ".zip")
-        synchronized(coverLock) {
+        // Un cerrojo por paquete: descargar uno desde Drive no detiene las
+        // carátulas de los paquetes que ya están en el dispositivo.
+        synchronized(shardLocks.computeIfAbsent(shard.second) { Any() }) {
             if (!(file.isFile && file.length() == shard.third)) {
                 val tree = tree(context) ?: return null
                 val doc = cachedDoc(local, "catalogue", shard.first) ?: return null
                 val part = File(dir, shard.second + ".part")
                 verifiedCopy(open(context, tree, doc), part, shard.second, shard.third, MAX_SHARD)
                 if (!part.renameTo(file)) { part.delete(); return null }
-                trimCovers(dir)
+                synchronized(coverLock) { trimCovers(dir) }
             }
             file.setLastModified(System.currentTimeMillis())
         }

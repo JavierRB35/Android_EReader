@@ -22,11 +22,37 @@ import java.io.File
 import java.io.IOException
 
 object EpubOpener {
+    private const val VALIDATED = "epub_safety_v1"
+    private const val VALIDATED_MAX = 200
+
+    /** Identity of the bytes on disk: a changed or replaced file is validated again. */
+    internal fun validationKey(file: File) = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+
+    /** Keep the newest [max] keys, [key] last. */
+    internal fun remember(known: List<String>, key: String, max: Int = VALIDATED_MAX): List<String> =
+        (known.filter { it != key } + key).takeLast(max)
+
+    /**
+     * [EpubSafety.validate] decompresses the whole book to enforce its limits, which
+     * took seconds on every opening of a large EPUB. A file that already passed is
+     * not read again while its path, size and modification time stay the same.
+     */
+    private fun validateOnce(context: Context, file: File) {
+        val prefs = context.applicationContext.getSharedPreferences(VALIDATED, Context.MODE_PRIVATE)
+        val known = prefs.getString("ok", "").orEmpty().split('\n').filter { it.isNotEmpty() }
+        val key = validationKey(file)
+        if (key in known) return
+        val started = com.javierrb35.bibliotecaia.analytics.PerfLog.now()
+        EpubSafety.validate(file)
+        com.javierrb35.bibliotecaia.analytics.PerfLog.slow("Comprobación de seguridad del EPUB", started)
+        prefs.edit().putString("ok", remember(known, key).joinToString("\n")).apply()
+    }
+
     suspend fun open(context: Context, file: File): Publication {
         // Close a just-opened resource if cancellation happens during dispatcher hand-off.
         var opened: Publication? = null
         try { return withContext(Dispatchers.IO) {
-        EpubSafety.validate(file)
+        validateOnce(context, file)
         val offline = object : HttpClient {
             override suspend fun stream(request: HttpRequest): HttpTry<HttpStreamResponse> =
                 Try.failure(HttpError.IO(IOException("La lectura no permite solicitudes remotas.")))
