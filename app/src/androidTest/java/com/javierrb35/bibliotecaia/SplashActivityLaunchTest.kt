@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SplashActivityLaunchTest {
     @Test
-    fun splashDisplaysBackupStateAndLeavesAfterTwoSeconds() {
+    fun splashDisplaysBackupStateAndLeavesWithoutWaiting() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val intent = Intent(context, SplashActivity::class.java).apply {
@@ -33,8 +33,8 @@ class SplashActivityLaunchTest {
             val version = activity.findViewById<TextView>(R.id.splashVersion)
             assertTrue(version.isShown)
             assertEquals(context.getString(R.string.splash_version, installedVersion), version.text.toString())
-            assertTrue(!activity.isFinishing)
-            SystemClock.sleep(2_450L)
+            // The brand screen is brief (0.7 s): it never holds the library back.
+            SystemClock.sleep(1_500L)
             instrumentation.waitForIdleSync()
             assertTrue(activity.isFinishing || activity.isDestroyed)
         } finally {

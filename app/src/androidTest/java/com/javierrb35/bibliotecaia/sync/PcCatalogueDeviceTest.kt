@@ -590,4 +590,51 @@ class PcCatalogueDeviceTest {
         assertEquals("Argumento completo", db.synopsisDao().byBook(remote.id)?.text)
         assertEquals(listOf("Mía"), db.refsDao().tagNamesForBook(remote.id))
     }
+
+    // ------------------------------------------- weekly register of books added by other devices
+
+    @Test fun booksAddedByAnotherDeviceAreRegisteredOnceWithTheirOriginAndFirstSighting() = runBlocking {
+        val service = "78f72" + "0".repeat(27)
+        pointer(75, 1, listOf(pack(entry("windows".toByteArray(), "Windows.epub", "Windows"))))
+        deviceFile(DeviceIdentity.id(context), 1, entry("propio".toByteArray(), "Propio.epub", "Propio"))
+        val first = "primer libro del servicio".toByteArray()
+        deviceFile(service, 1, entry(first, "Primero.epub", "Primero"))
+        val before = System.currentTimeMillis()
+        assertEquals(2, PcCatalogue.refresh(context, db).added)
+
+        // Neither the Windows catalogue nor this device's own file is part of the register.
+        val seen = PcCatalogue.arrivals(context).single()
+        assertEquals(sha(first), seen.hash)
+        assertEquals(service, seen.device)
+        assertTrue("fecha de la primera lectura", seen.at >= before && seen.at == db.bookDao().findByHash(sha(first))!!.addedAt)
+
+        // The service publishes its next file (cumulative): only the new book is registered, the first keeps its date.
+        val second = "segundo libro del servicio".toByteArray()
+        deviceFile(service, 2, entry(first, "Primero.epub", "Primero"), entry(second, "Segundo.epub", "Segundo"))
+        assertEquals(1, PcCatalogue.refresh(context, db).added)
+        val register = PcCatalogue.arrivals(context).associateBy { it.hash }
+        assertEquals(setOf(sha(first), sha(second)), register.keys)
+        assertEquals(seen, register[sha(first)])
+        assertEquals(0, PcCatalogue.refresh(context, db).added)
+        PcCatalogue.closeIndexForTest() // the app is closed and opened again
+        assertEquals(register.values.toSet(), PcCatalogue.arrivals(context).toSet())
+    }
+
+    @Test fun booksAlreadyReadFromOtherDevicesJoinTheRegisterWhenTheIndexIsUpgraded() = runBlocking {
+        val service = "78f72" + "0".repeat(27)
+        val book = "libro leído antes de existir el registro".toByteArray()
+        deviceFile(service, 1, entry(book, "Anterior.epub", "Anterior"))
+        assertEquals(1, PcCatalogue.refresh(context, db).added)
+        // An index from the previous version: same data, no register yet.
+        PcCatalogue.closeIndexForTest()
+        android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath("pc_catalogue_v2.db").path, null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { old ->
+            old.execSQL("DROP TABLE arrivals")
+            old.version = 4
+        }
+        val upgraded = PcCatalogue.arrivals(context).single()
+        assertEquals(sha(book), upgraded.hash)
+        assertEquals(service, upgraded.device)
+        assertEquals("sin fecha propia: se usa la de la ficha", 0L, upgraded.at)
+    }
 }

@@ -42,6 +42,12 @@ class SplashActivity : AppCompatActivity() {
         // Existing routine launches I/O in its own application coroutine scope.
         // MainActivity/shared worker coordinate backup after remote refresh.
         // The backup routine itself also checks multi-device ownership.
+        // Open the database while the brand screen shows, so the library's
+        // first query does not pay for it.
+        val app = applicationContext
+        Thread {
+            runCatching { com.javierrb35.bibliotecaia.data.AppDatabase.get(app).openHelper.readableDatabase }
+        }.start()
         handler.postDelayed(openLibrary, SPLASH_DURATION_MS)
     }
 
@@ -51,6 +57,8 @@ class SplashActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val SPLASH_DURATION_MS = 2_000L
+        // A brand moment, not a wait: 2 s on top of the cold start made every
+        // opening feel slow and swallowed the first tap.
+        const val SPLASH_DURATION_MS = 700L
     }
 }
