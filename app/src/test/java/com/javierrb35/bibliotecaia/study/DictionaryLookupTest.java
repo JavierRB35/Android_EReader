@@ -20,6 +20,11 @@ public class DictionaryLookupTest {
         assertEquals("1. Que tiende a reñir.\n2. Segunda acepción.",DictionaryLookup.extractSpanish(html));
         assertNull(DictionaryLookup.extractSpanish("<h2>Inglés</h2><dl><dt>1</dt><dd>Other</dd></dl>"));
     }
+    @Test public void keepsSensesWhoseNumberCarriesASubjectLabelAndDropsHomographIndexes() {
+        String html="<h2 id='Español'>Español</h2><h3>Sustantivo</h3><dl><dt>1 <span>Gastronomía</span></dt>"
+            +"<dd>Bebida como el vino<sub>1</sub> tinto.</dd><dt>Uso</dt><dd>Coloquial.</dd></dl>";
+        assertEquals("1. Bebida como el vino tinto.",DictionaryLookup.extractSpanish(html));
+    }
     @Test public void readsWordClassesListedAfterATranslationSection() {
         String html="<h2 id='Español'>Español</h2><h3>Sustantivo</h3><dl><dt>1</dt><dd>Bebida.</dd></dl>"
             +"<h3>Traducciones</h3><dl><dt>1</dt><dd>Wine</dd></dl>"

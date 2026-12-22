@@ -32,6 +32,7 @@ public class DictionaryLiveServiceTest {
         assertTrue(DictionaryLookup.lookup("arracimados").definition.contains("racimo"));
         DictionaryLookup.Entry both = DictionaryLookup.lookup("vino");
         System.out.println("LIVE vino | " + both.definition.replace('\n', ' '));
+        assertTrue("Noun meaning missing", both.definition.contains("Bebida"));
         assertTrue("Conjugated verb missing", both.definition.contains("De venir:"));
     }
 }

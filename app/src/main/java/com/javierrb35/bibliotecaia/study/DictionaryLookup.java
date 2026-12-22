@@ -189,11 +189,11 @@ final class DictionaryLookup {
                 skipped=heading.startsWith("traducciones") || heading.startsWith("referencias");
                 continue;
             }
-            if(skipped || !element.text().trim().matches("[0-9]+")) continue;
+            if(skipped || !element.text().trim().matches("[0-9]+(?:\\s.*)?")) continue;
             Element dd=element.nextElementSibling();
             if(dd==null || !dd.tagName().equals("dd")) continue;
             Element clean=dd.clone();
-            clean.select("ul, ol, dl, table, sup, .mw-editsection").remove();
+            clean.select("ul, ol, dl, table, sup, sub, .mw-editsection").remove();
             String sense=clean.text().trim();
             if(sense.isEmpty()) continue;
             result.add(new Sense(sense));
