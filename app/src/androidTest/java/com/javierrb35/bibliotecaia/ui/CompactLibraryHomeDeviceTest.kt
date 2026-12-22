@@ -46,6 +46,19 @@ class CompactLibraryHomeDeviceTest {
                 assertEquals(R.id.navRead, dock.getChildAt(1).id)
                 assertEquals(R.id.btnImport, dock.getChildAt(2).id)
                 assertEquals(R.id.navKnowledge, dock.getChildAt(3).id)
+                // Revisión UX 1.0, tanda 2: no label is split or cut («Conocimient/o», «En mi disposi…»);
+                // they shrink on one line instead.
+                for (i in 0 until dock.childCount) {
+                    val label = (dock.getChildAt(i) as LinearLayout).getChildAt(1) as TextView
+                    assertEquals(1, label.maxLines)
+                    assertEquals(TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM, label.autoSizeTextType)
+                }
+                for (id in listOf(R.id.btnDeviceLibrary, R.id.btnCentralLibrary)) {
+                    val tab = activity.findViewById<TextView>(id)
+                    assertEquals(1, tab.maxLines)
+                    assertEquals(TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM,
+                        androidx.core.widget.TextViewCompat.getAutoSizeTextType(tab))
+                }
             }
         } finally {
             scenario.close()

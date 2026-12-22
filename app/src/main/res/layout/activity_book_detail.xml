@@ -25,61 +25,115 @@
         android:paddingTop="10dp"
         android:paddingBottom="2dp">
 
-        <TextView
-            android:id="@+id/txtDetailTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxLines="2"
-            android:ellipsize="end"
-            android:textSize="25sp"
-            android:fontFamily="serif"
-            android:textColor="@color/bia_text" />
-
-        <TextView
-            android:id="@+id/txtDetailAuthors"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:textSize="15sp"
-            android:textColor="@color/bia_text_secondary" />
-
+        <!-- Revisión UX 1.0: the cover and the basic data identify the book at a glance. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/txtDetailFormat"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:paddingTop="5dp"
-                android:paddingBottom="5dp"
-                android:background="@drawable/bg_book_detail_chip"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:textColor="@color/bia_accent" />
+            <FrameLayout
+                android:id="@+id/detailCover"
+                android:layout_width="56dp"
+                android:layout_height="84dp"
+                android:layout_marginEnd="14dp"
+                android:background="@drawable/bg_premium_cover">
 
-            <TextView
-                android:id="@+id/txtDetailSize"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:textSize="12sp"
-                android:textColor="@color/bia_text_secondary" />
+                <TextView
+                    android:id="@+id/txtDetailCoverFallback"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:fontFamily="serif"
+                    android:textColor="@color/bia_text"
+                    android:textSize="28sp"
+                    android:importantForAccessibility="no" />
 
-            <TextView
-                android:id="@+id/txtDetailAdded"
-                android:layout_width="wrap_content"
+                <ImageView
+                    android:id="@+id/imgDetailCover"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="@null" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:textSize="12sp"
-                android:textColor="@color/bia_text_secondary" />
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/txtDetailTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:textSize="20sp"
+                    android:fontFamily="serif"
+                    android:textColor="@color/bia_text"
+                    android:accessibilityHeading="true" />
+
+                <TextView
+                    android:id="@+id/txtDetailAuthors"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textSize="15sp"
+                    android:textColor="@color/bia_text_secondary" />
+
+                <TextView
+                    android:id="@+id/txtDetailSeries"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textSize="13sp"
+                    android:textColor="@color/bia_text_secondary"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/txtDetailFormat"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
+                        android:background="@drawable/bg_book_detail_chip"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/bia_accent" />
+
+                    <TextView
+                        android:id="@+id/txtDetailAdded"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:maxLines="1"
+                        android:textSize="12sp"
+                        android:textColor="@color/bia_text_secondary" />
+
+                    <TextView
+                        android:id="@+id/txtDetailSize"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:maxLines="1"
+                        android:textSize="12sp"
+                        android:textColor="@color/bia_text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -102,24 +156,32 @@
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/detail_status"
-                    android:textSize="12sp"
-                    android:textColor="@color/bia_text_secondary" />
-
-                <TextView
-                    android:id="@+id/txtDetailStatus"
+                <!-- Label above the value, like «Mi lectura»: side by side the value was cut
+                     («En l…») on narrow phones or with a large font. -->
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:textStyle="bold"
-                    android:textSize="13sp"
-                    android:textColor="@color/bia_text" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="@string/detail_status"
+                        android:textSize="11sp"
+                        android:textColor="@color/bia_text_secondary" />
+
+                    <TextView
+                        android:id="@+id/txtDetailStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:textStyle="bold"
+                        android:textSize="13sp"
+                        android:textColor="@color/bia_text" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -198,18 +260,6 @@
             android:minHeight="48dp"
             android:text="@string/detail_link"
             android:textColor="@color/bia_accent"
-            android:visibility="gone" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnRemoveLocalCopy"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:minHeight="48dp"
-            android:text="@string/detail_remove_local_button"
-            android:textAllCaps="false"
-            android:textColor="@color/bia_text_secondary"
             android:visibility="gone" />
 
         <LinearLayout
@@ -599,6 +649,11 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="@string/detail_download_short"
+            android:letterSpacing="0"
+            android:maxLines="1"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            app:iconPadding="6dp"
             android:contentDescription="@string/central_download"
             android:textColor="@color/bia_accent"
             android:textAllCaps="false"

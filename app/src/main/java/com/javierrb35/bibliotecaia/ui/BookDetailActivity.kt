@@ -67,6 +67,7 @@ class BookDetailActivity : AppCompatActivity() {
         if (uri != null) linkOriginal(uri)
     }
     private var book: BookEntity? = null
+    private var localCopyAvailable = false
     private var savedSynopsis: BookSynopsisEntity? = null
     private var synopsisExpanded = false
     private var classificationWork: java.util.UUID? = null
@@ -137,7 +138,10 @@ class BookDetailActivity : AppCompatActivity() {
             ReadingJournalActivity.start(this, bookId)
         }
         findViewById<View>(R.id.btnLink).setOnClickListener { linkLauncher.launch(arrayOf("*/*")) }
-        findViewById<View>(R.id.btnRemoveLocalCopy).setOnClickListener { confirmRemoveLocalCopy() }
+        // A long title is cut to two lines; a tap shows it whole.
+        findViewById<TextView>(R.id.txtDetailTitle).setOnClickListener { view ->
+            (view as TextView).maxLines = if (view.maxLines == 2) Int.MAX_VALUE else 2
+        }
         findViewById<View>(R.id.btnDeleteEverywhere).setOnClickListener { anchor ->
             androidx.appcompat.widget.PopupMenu(this, anchor).apply {
                 // «Enviar a Kindle» vive en este menú para que la ficha siga
@@ -145,10 +149,15 @@ class BookDetailActivity : AppCompatActivity() {
                 val current = book
                 val kindle = if (current?.format == com.javierrb35.bibliotecaia.data.BookFormat.EPUB)
                     menu.add(getString(R.string.detail_send_kindle)) else null
+                // Freeing space is an occasional action: here, not above the reading actions.
+                val removeLocal = if (localCopyAvailable)
+                    menu.add(getString(R.string.detail_remove_local_button)) else null
                 menu.add(BookRemovalText.ACTION)
                 setOnMenuItemClickListener { item ->
                     if (item == kindle && current != null) {
                         com.javierrb35.bibliotecaia.kindle.KindleSender.sendBook(this@BookDetailActivity, current)
+                    } else if (item == removeLocal) {
+                        confirmRemoveLocalCopy()
                     } else {
                         confirmDeleteEverywhere()
                     }
@@ -647,11 +656,25 @@ class BookDetailActivity : AppCompatActivity() {
                 book = loaded
                 savedSynopsis = db.synopsisDao().byBook(loaded.id)
                 show(loaded)
+                showCover(loaded)
                 renderSynopsisSection(loaded.id)
                 renderSynopsisStatus(loaded.id)
                 showAssignments(loaded.id)
                 renderReadingJournal(loaded)
             }
+        }
+    }
+
+    /** The cover never blocks the screen: it arrives after the data, or the initial stays. */
+    private fun showCover(b: BookEntity) {
+        lifecycleScope.launch {
+            val bitmap = try {
+                BookCoverLoader.load(applicationContext, b)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { null }
+            if (bitmap != null && book?.id == b.id)
+                findViewById<android.widget.ImageView>(R.id.imgDetailCover).setImageBitmap(bitmap)
         }
     }
 
@@ -681,11 +704,24 @@ class BookDetailActivity : AppCompatActivity() {
             text = size
             contentDescription = getString(R.string.detail_size_content, size)
         }
-        val added = DateFormat.getDateFormat(this).format(Date(b.addedAt))
+        // The year tells more about a book than the day it entered the library; without a
+        // known year, the date it was added (with a four-digit year) takes its place.
+        val year = LibrarySearch.year(b)
+        val added = DateFormat.getMediumDateFormat(this).format(Date(b.addedAt))
         findViewById<TextView>(R.id.txtDetailAdded).apply {
-            text = added
-            contentDescription = getString(R.string.detail_added_content, added)
+            text = year?.toString() ?: added
+            contentDescription = if (year != null) getString(R.string.detail_year_content, year)
+                else getString(R.string.detail_added_content, added)
         }
+        findViewById<TextView>(R.id.txtDetailSeries).apply {
+            val series = b.series?.takeIf { it.isNotBlank() }?.let { name ->
+                name + (b.seriesIndex?.let { n ->
+                    " nº " + (if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()) } ?: "")
+            }
+            text = series
+            visibility = if (series == null) View.GONE else View.VISIBLE
+        }
+        findViewById<TextView>(R.id.txtDetailCoverFallback).text = b.title.trim().take(1).uppercase()
         val status = statusLabel(b.readingStatus)
         findViewById<TextView>(R.id.txtDetailStatus).text = status
         findViewById<View>(R.id.btnCycleStatus).contentDescription =
@@ -707,8 +743,7 @@ class BookDetailActivity : AppCompatActivity() {
             if (b.format.name != "PDF" && !fileAvailable && (inCentral || centralUnknown)) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btnLink).visibility =
             if (b.format.name != "PDF" && !fileAvailable && !inCentral) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.btnRemoveLocalCopy).visibility =
-            if (fileAvailable) View.VISIBLE else View.GONE
+        localCopyAvailable = fileAvailable
         // Lectura bajo demanda: «Leer» abre también un original remoto
         // recuperándolo en la copia temporal; «Descargar» sigue siendo la vía
         // para conservarlo permanentemente y leerlo sin conexión.

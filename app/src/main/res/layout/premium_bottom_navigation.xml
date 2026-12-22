@@ -11,7 +11,7 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:gravity="center" android:layout_marginTop="5dp" android:text="@string/nav_library"
                 android:textAppearance="@style/TextAppearance.BibliotecaIA.NavLabel"
-                android:textStyle="bold" android:maxLines="2" android:ellipsize="end"
+                android:textStyle="bold" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="1px"
                 android:textColor="@color/bia_accent"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/navRead" style="@style/Widget.BibliotecaIA.NavItem"
@@ -21,7 +21,7 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:gravity="center" android:layout_marginTop="5dp" android:text="@string/nav_read"
                 android:textAppearance="@style/TextAppearance.BibliotecaIA.NavLabel"
-                android:maxLines="2" android:ellipsize="end"
+                android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="1px"
                 android:textColor="@color/bia_text_secondary"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/btnImport" style="@style/Widget.BibliotecaIA.NavItem"
@@ -35,7 +35,7 @@
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:gravity="center" android:layout_marginTop="1dp" android:text="@string/premium_import"
                 android:textAppearance="@style/TextAppearance.BibliotecaIA.NavLabel"
-                android:maxLines="2" android:ellipsize="end"
+                android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="1px"
                 android:textColor="@color/bia_text_secondary"
                 android:importantForAccessibility="no"/>
         </LinearLayout>
@@ -46,7 +46,7 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:gravity="center" android:layout_marginTop="5dp" android:text="@string/nav_knowledge"
                 android:textAppearance="@style/TextAppearance.BibliotecaIA.NavLabel"
-                android:maxLines="2" android:ellipsize="end"
+                android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="1px"
                 android:textColor="@color/bia_text_secondary"/>
         </LinearLayout>
     </LinearLayout>

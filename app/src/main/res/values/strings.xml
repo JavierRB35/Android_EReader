@@ -262,6 +262,7 @@
     <string name="detail_assignment_content">Editar %1$s. Seleccionadas: %2$s</string>
     <string name="detail_status_content">Estado: %1$s. Toca para cambiar.</string>
     <string name="detail_added_content">Añadido: %1$s</string>
+    <string name="detail_year_content">Año: %1$d</string>
     <string name="detail_size_content">Tamaño: %1$s</string>
     <string name="detail_new_item_hint">También puedes escribir un nuevo nombre para crearlo y asignarlo.</string>
     <string name="ai_fallback_section">Respaldo automático con Groq</string>
