@@ -69,7 +69,7 @@
                     android:layout_height="wrap_content"
                     android:maxLines="2"
                     android:ellipsize="end"
-                    android:textSize="22sp"
+                    android:textSize="20sp"
                     android:fontFamily="serif"
                     android:textColor="@color/bia_text"
                     android:accessibilityHeading="true" />

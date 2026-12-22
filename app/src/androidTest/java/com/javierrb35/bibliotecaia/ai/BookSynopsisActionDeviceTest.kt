@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.matches
@@ -88,19 +89,21 @@ class BookSynopsisActionDeviceTest {
             awaitBody(instrumentation, activity, "Argumento inicial")
             // Visible directamente: el propio texto del argumento aparece en la ficha.
             onView(withText("Argumento inicial")).check(matches(isDisplayed()))
-            onView(withId(R.id.btnSynopsisEdit)).perform(click())
+            // With the cover beside it, a title can take two lines on a narrow screen and push the
+            // argument's actions below the fold: reach them as a reader would, by scrolling.
+            onView(withId(R.id.btnSynopsisEdit)).perform(scrollTo(), click())
             onView(withHint(R.string.detail_synopsis_hint)).perform(
                 replaceText("Argumento revisado"), closeSoftKeyboard())
             onView(withText(R.string.detail_synopsis_save)).perform(click())
             awaitText(db, id, "Argumento revisado")
             awaitBody(instrumentation, activity, "Argumento revisado")
-            onView(withId(R.id.btnSynopsisDelete)).perform(click())
+            onView(withId(R.id.btnSynopsisDelete)).perform(scrollTo(), click())
             onView(withText(R.string.detail_synopsis_delete_message)).check(matches(isDisplayed()))
             onView(withText(R.string.dialog_cancel)).perform(click())
             assertNotNull(runBlocking { db.synopsisDao().byBook(id) })
             // La cancelación conserva el argumento visible.
             onView(withText("Argumento revisado")).check(matches(isDisplayed()))
-            onView(withId(R.id.btnSynopsisDelete)).perform(click())
+            onView(withId(R.id.btnSynopsisDelete)).perform(scrollTo(), click())
             onView(withText(R.string.detail_synopsis_delete_message)).check(matches(isDisplayed()))
             onView(withId(android.R.id.button1)).perform(click())
             // Vacío: la sección vuelve a su fila compacta con «Obtener argumento».
