@@ -1,0 +1,2 @@
+- Las carátulas que ya están en el dispositivo se siguen mostrando mientras se descarga de Drive el paquete de otras; antes una descarga las detenía todas.
+- En el lector EPUB, volver a un capítulo reciente, cambiar la letra o alternar entre «Texto adaptable» y «Diseño original» ya no vuelve a preparar el texto del capítulo.
