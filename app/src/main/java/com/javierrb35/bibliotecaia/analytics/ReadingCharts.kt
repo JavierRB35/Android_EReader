@@ -48,6 +48,9 @@ internal class ColumnChartView(context: Context, private val heightDp: Int = 180
     private val rect = RectF()
     private var plotLeft = 0f
     private var slot = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
     init { isClickable = true; isFocusable = true }
 
@@ -100,6 +103,9 @@ internal class ColumnChartView(context: Context, private val heightDp: Int = 180
                 path.reset()
                 path.addRoundRect(rect, floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f), Path.Direction.CW)
                 canvas.drawPath(path, if (index == selected) selectedPaint else barPaint)
+                // The selection is also marked by shape, not only by its lighter colour.
+                if (index == selected) canvas.drawCircle(centre, (plotBottom - barHeight - 6 * density).coerceAtLeast(3 * density),
+                    3 * density, selectedPaint)
             }
         }
 
@@ -126,10 +132,14 @@ internal class ColumnChartView(context: Context, private val heightDp: Int = 180
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (columns.isEmpty() || slot <= 0f) return super.onTouchEvent(event)
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> return true
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                select(((event.x - plotLeft) / slot).toInt().coerceIn(0, columns.size - 1))
-                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; return true }
+            MotionEvent.ACTION_MOVE -> return true
+            MotionEvent.ACTION_UP -> {
+                // Only a tap selects; a scroll gesture that starts on the chart must not.
+                if (Math.abs(event.x - downX) <= touchSlop && Math.abs(event.y - downY) <= touchSlop) {
+                    select(((event.x - plotLeft) / slot).toInt().coerceIn(0, columns.size - 1))
+                    performClick()
+                }
                 return true
             }
         }
@@ -191,22 +201,28 @@ internal object ReadingChartViews {
         }
 
     /** A labelled horizontal bar; [thousandths] is its length against the longest row. */
-    fun barRow(context: Context, text: String, thousandths: Int, color: Int, onClick: (() -> Unit)?): LinearLayout =
+    fun barRow(context: Context, name: String, value: String, thousandths: Int, color: Int, onClick: (() -> Unit)?): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(context, 6), 0, dp(context, 6))
-            val title = label(context, text, 14).apply {
-                maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-                minHeight = dp(context, if (onClick != null) 40 else 0); gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 8), 0, dp(context, 8))
+            val title = label(context, name, 14).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+            val header = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(context, if (onClick != null) 36 else 0)
+                addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+                // The figure never wraps: it keeps its own column beside the name.
+                addView(label(context, value, 14, secondary = true).apply { maxLines = 1 },
+                    LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(context, 12) })
             }
-            addView(title)
+            addView(header)
             val track = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; weightSum = 1000f
                 background = rounded(context.getColor(R.color.bia_surface_high), dp(context, 4).toFloat())
                 addView(View(context).apply { background = rounded(color, dp(context, 4).toFloat()) },
                     LinearLayout.LayoutParams(0, dp(context, 8), thousandths.coerceIn(0, 1000).toFloat()))
             }
-            addView(track, LinearLayout.LayoutParams(-1, dp(context, 8)))
+            addView(track, LinearLayout.LayoutParams(-1, dp(context, 8)).apply { topMargin = dp(context, 4) })
+            contentDescription = "$name: $value"
             if (onClick != null) {
                 title.setOnClickListener { onClick() }
                 setOnClickListener { onClick() }

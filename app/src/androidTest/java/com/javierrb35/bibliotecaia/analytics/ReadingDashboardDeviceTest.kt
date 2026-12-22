@@ -187,7 +187,9 @@ class ReadingDashboardDeviceTest {
             event("other", otherHash, day, 240))
         val label = "$dateLabel · 1 min 0 s"
         val chartDescription = secondDay.format(formatter) + ": 2 min 0 s"
-        val bookLabel = "Obra sin ficha · " + hash.take(12) + " · 1 min 0 s"
+        // «Por libro» shows the name and its time in separate columns of the same row.
+        val bookLabel = "Obra sin ficha · " + hash.take(12)
+        val bookTime = "1 min 0 s"
         val savedName = "C07-" + token.take(8)
         val tablet = androidx.test.platform.app.InstrumentationRegistry.getArguments()
             .getString("dashboardTablet") == "true"
@@ -330,14 +332,16 @@ class ReadingDashboardDeviceTest {
                 onView(org.hamcrest.Matchers.allOf(withText("Ver período"),
                     withParent(hasDescendant(withText(label)))))
                     .perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
-                awaitText(scenario, bookLabel)
+                awaitText(scenario, bookLabel); awaitText(scenario, bookTime)
                 org.junit.Assert.assertEquals("CUSTOM", prefs.getString("period", null))
                 org.junit.Assert.assertEquals(day.toString(), prefs.getString("from", null))
                 org.junit.Assert.assertEquals(day.plusDays(1).toString(), prefs.getString("until", null))
                 // Remove the book filter, then select the book via the real results row.
-                tapText("Obra sin ficha · " + hash.take(12))
+                // The filter button and the «Por libro» row share this text; address the button.
+                onView(withContentDescription("Libro")).perform(
+                    androidx.test.espresso.action.ViewActions.scrollTo(), click())
                 onView(withText("Todos los libros")).perform(click())
-                awaitText(scenario, bookLabel)
+                awaitText(scenario, bookLabel); awaitText(scenario, bookTime)
                 tapText(bookLabel)
                 org.junit.Assert.assertEquals(hash, prefs.getString("book", null))
                 awaitText(scenario, "Ver como gráfico")
@@ -354,7 +358,7 @@ class ReadingDashboardDeviceTest {
                 tapText("Vistas guardadas")
                 onView(withText(savedName)).perform(click())
                 onView(withText("Aplicar")).perform(click())
-                awaitText(scenario, bookLabel)
+                awaitText(scenario, bookLabel); awaitText(scenario, bookTime)
                 awaitText(scenario, "Ver como gráfico")
                 org.junit.Assert.assertEquals(hash, prefs.getString("book", null))
                 org.junit.Assert.assertEquals("MANUAL", prefs.getString("mode", null))

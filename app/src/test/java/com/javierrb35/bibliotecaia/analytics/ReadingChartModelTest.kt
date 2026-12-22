@@ -55,4 +55,14 @@ class ReadingChartModelTest {
         assertEquals(10, ReadingChartModel.fraction(1, 1_000_000))
         assertEquals(0, ReadingChartModel.fraction(5, 0))
     }
+
+    @Test fun captionsDropSecondsAndAgreeInNumber() {
+        assertEquals("45 s", ReadingChartModel.brief(45_000))
+        assertEquals("28 min", ReadingChartModel.brief(28 * 60_000L))
+        assertEquals("28 min", ReadingChartModel.brief(28 * 60_000L + 59_000))
+        assertEquals("2 h", ReadingChartModel.brief(2 * 3_600_000L + 30_000))
+        assertEquals("1 h 5 min", ReadingChartModel.brief(65 * 60_000L))
+        assertEquals("1 obra", ReadingChartModel.plural(1, "obra", "obras"))
+        assertEquals("0 obras", ReadingChartModel.plural(0, "obra", "obras"))
+    }
 }

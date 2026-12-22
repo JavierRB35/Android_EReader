@@ -438,13 +438,15 @@ class ReadingDashboardActivity : AppCompatActivity() {
                 else -> "$change respecto al período anterior equivalente (${duration(prior.totalMs)}). Comparación solo de registros disponibles."
             }, 14))
         }
+        val priorAverage = prior?.let { ReadingPatterns.calculate(it.dailyMs, w.previous()).averageActiveDayMs }
         fun count(current: Int, previous: Int?) =
             ReadingChartModel.changeLabel(ReadingChartModel.change(current.toLong(), previous?.toLong()))
         val tiles = listOf(
             ReadingChartViews.tile(this, "${f.activeDays} de ${patterns.daysInWindow}", "Días registrados",
                 count(f.activeDays, prior?.activeDays)),
-            ReadingChartViews.tile(this, patterns.averageActiveDayMs?.let(::duration) ?: "Sin registro",
-                "Media por día registrado", null),
+            ReadingChartViews.tile(this, patterns.averageActiveDayMs?.let(ReadingChartModel::brief) ?: "Sin registro",
+                "Media por día registrado", patterns.averageActiveDayMs?.let { now ->
+                    ReadingChartModel.changeLabel(ReadingChartModel.change(now, priorAverage)) }),
             ReadingChartViews.tile(this, f.books.toString(), "Libros", count(f.books, prior?.books)),
             ReadingChartViews.tile(this, f.sessions.toString(), "Sesiones", count(f.sessions, prior?.sessions)))
         results.addView(ReadingChartViews.tileGrid(this, tiles,
@@ -519,8 +521,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
             val chart = ColumnChartView(this, 140)
             fun describe(index: Int) {
                 val a = averages.getOrNull(index) ?: return
-                readout.text = names[index] + " · " + (a.averageMs?.let { duration(it) + " de media" } ?: "Sin registro") +
-                    " (${a.observedDays} días registrados)"
+                readout.text = names[index] + " · " + (a.averageMs?.let { ReadingChartModel.brief(it) + " de media" } ?: "Sin registro") +
+                    " (" + ReadingChartModel.plural(a.observedDays, "día registrado", "días registrados") + ")"
             }
             chart.contentDescription = "Gráfico de tiempo medio por día de la semana. " + averages.mapIndexedNotNull { i, a ->
                 a.averageMs?.let { names[i] + ": " + duration(it) } }.joinToString("; ")
@@ -541,7 +543,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
             val chart = ColumnChartView(this, 140)
             fun describe(index: Int) {
                 val column = columns.getOrNull(index) ?: return
-                readout.text = column.label + " · " + (column.value?.let(::duration) ?: "Sin registro")
+                readout.text = column.label + " · " + (column.value?.let(ReadingChartModel::brief) ?: "Sin registro")
             }
             val peak = ReadingChartModel.peak(columns.map { it.value })
             chart.contentDescription = "Gráfico de tiempo acumulado por hora local. Hora con más tiempo: " +
@@ -573,7 +575,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         fun bookName(hash: String) = books.firstOrNull { it.first == hash }?.second ?: hash.take(12)
         val shown = 10
         result.byBook.take(shown).forEach { (hash, time) ->
-            results.addView(ReadingChartViews.barRow(this, "${bookName(hash)} · ${duration(time)}",
+            results.addView(ReadingChartViews.barRow(this, bookName(hash), duration(time),
                 ReadingChartModel.fraction(time, longest), accent) { book = hash; reload() })
         }
         if (result.byBook.size > shown) results.addView(button("Ver los ${result.byBook.size} libros") {
@@ -590,7 +592,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
                 val top = observed.sortedByDescending { it.second }.take(5)
                 results.addView(text(title, 20, true))
                 top.forEach { (row, ms) ->
-                    results.addView(ReadingChartViews.barRow(this, "${row.label} · ${duration(ms)} · ${row.books} obras",
+                    results.addView(ReadingChartViews.barRow(this, row.label,
+                        ReadingChartModel.brief(ms) + " · " + ReadingChartModel.plural(row.books, "obra", "obras"),
                         ReadingChartModel.fraction(ms, top.first().second), accent, null))
                 }
                 results.addView(text("Los ${top.size} con más tiempo registrado. Pueden solaparse; no sumar sus tiempos. El resto, en «Cartografía intelectual».", 12))

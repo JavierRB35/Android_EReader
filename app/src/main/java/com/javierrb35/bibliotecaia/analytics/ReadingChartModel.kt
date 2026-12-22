@@ -45,6 +45,19 @@ internal object ReadingChartModel {
         else -> "= sin cambio"
     }
 
+    /** Reading-friendly duration for chart captions: seconds only matter below one minute. */
+    fun brief(ms: Long): String {
+        val seconds = ms / SECOND
+        return when {
+            seconds >= 3600 && seconds / 60 % 60 == 0L -> "${seconds / 3600} h"
+            seconds >= 3600 -> "${seconds / 3600} h ${seconds / 60 % 60} min"
+            seconds >= 60 -> "${seconds / 60} min"
+            else -> "$seconds s"
+        }
+    }
+
+    fun plural(count: Int, one: String, many: String) = "$count " + if (count == 1) one else many
+
     /** Mean of the recorded values only. */
     fun average(values: List<Long?>): Long? {
         val recorded = values.filterNotNull()
