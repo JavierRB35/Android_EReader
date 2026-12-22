@@ -34,8 +34,33 @@ internal object NativeEpubText {
         "li", "ul", "ol", "dl", "dt", "dd", "table", "tr"
     )
 
+    private val whitespace = Regex("[\\t\\r\\n ]+")
+    private val aroundBreak = Regex(" *\\n *")
+    private val manyBreaks = Regex("\\n{3,}")
+
+    // Los últimos capítulos preparados del libro abierto: volver atrás, cambiar
+    // de letra o alternar el diseño no repite la lectura ni el análisis.
+    private const val REMEMBERED_CHAPTERS = 3
+    private var rememberedFor = java.lang.ref.WeakReference<Publication>(null)
+    private val remembered = object : LinkedHashMap<String, Chapter>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Chapter>?) =
+            size > REMEMBERED_CHAPTERS
+    }
+
+    private fun recall(publication: Publication, href: String): Chapter? = synchronized(remembered) {
+        if (rememberedFor.get() !== publication) null else remembered[href]
+    }
+
+    private fun remember(publication: Publication, chapter: Chapter) = synchronized(remembered) {
+        if (rememberedFor.get() !== publication) {
+            remembered.clear()
+            rememberedFor = java.lang.ref.WeakReference(publication)
+        }
+        remembered[chapter.href] = chapter
+    }
+
     suspend fun load(publication: Publication, link: Link): Chapter =
-        withContext(Dispatchers.IO) {
+        recall(publication, link.url().toString()) ?: withContext(Dispatchers.IO) {
             val resource = publication.get(link.url())
                 ?: throw IOException("No se encontró este capítulo en el EPUB.")
             val bytes = try {
@@ -58,7 +83,7 @@ internal object NativeEpubText {
             require(text.isNotBlank()) {
                 "Este capítulo no tiene texto seleccionable. Usa «Diseño original»."
             }
-            Chapter(link.url().toString(), title, text)
+            Chapter(link.url().toString(), title, text).also { remember(publication, it) }
         }
 
     /** Deterministic normalization: offsets remain stable after reopening. */
@@ -69,7 +94,7 @@ internal object NativeEpubText {
                 if (result.length > MAX_TEXT_CHARS) return
                 when (node) {
                     is TextNode -> {
-                        val value = node.text().replace(Regex("[\\t\\r\\n ]+"), " ")
+                        val value = node.text().replace(whitespace, " ")
                         if (value.isNotEmpty()) {
                             if (result.isNotEmpty() && !result.last().isWhitespace() &&
                                 !value.first().isWhitespace()) result.append(' ')
@@ -92,8 +117,8 @@ internal object NativeEpubText {
         }, root)
         require(result.length <= MAX_TEXT_CHARS) { "El capítulo supera el límite de texto nativo." }
         return result.toString()
-            .replace(Regex(" *\\n *"), "\n")
-            .replace(Regex("\\n{3,}"), "\n\n")
+            .replace(aroundBreak, "\n")
+            .replace(manyBreaks, "\n\n")
             .trim()
     }
 }
