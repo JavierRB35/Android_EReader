@@ -53,6 +53,35 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
     private var possibleTap = false
     private var downMarks: List<AnnotationEntity> = emptyList()
 
+    /** Where the last short tap fell: -1 left edge, 1 right edge, 0 centre. Edges turn the page. */
+    internal fun tapZone(): Int = when {
+        width <= 0 -> 0
+        startX < width * EDGE_ZONE -> -1
+        startX > width * (1f - EDGE_ZONE) -> 1
+        else -> 0
+    }
+
+    /**
+     * Moves one screen forwards (1) or backwards (-1) inside the current text, on a line
+     * boundary. Returns false at the end or start, where the caller changes chapter.
+     */
+    fun pageBy(direction: Int): Boolean {
+        val text = textView ?: return false
+        val layout = text.layout ?: return false
+        val padTop = text.totalPaddingTop
+        val viewport = height - paddingTop - paddingBottom
+        val maxScroll = ((getChildAt(0)?.height ?: 0) - viewport).coerceAtLeast(0)
+        val target = if (direction > 0) com.javierrb35.bibliotecaia.reader.gestures.ReaderPaging.next(
+                scrollY, viewport, padTop, maxScroll, layout.lineCount,
+                layout::getLineTop, layout::getLineBottom, layout::getLineForVertical)
+            else com.javierrb35.bibliotecaia.reader.gestures.ReaderPaging.previous(
+                scrollY, viewport, padTop, layout.lineCount,
+                layout::getLineTop, layout::getLineForVertical)
+        target ?: return false
+        scrollTo(0, target)
+        return true
+    }
+
     fun attach(
         text: TextView,
         marksAt: (Int) -> List<AnnotationEntity>,
@@ -280,5 +309,10 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         val handled = super.dispatchTouchEvent(event)
         if (matched.isEmpty()) onUnmarkedTap?.invoke()
         return handled || onUnmarkedTap != null
+    }
+
+    private companion object {
+        /** Share of the width at each side that turns the page on a short tap. */
+        const val EDGE_ZONE = .22f
     }
 }

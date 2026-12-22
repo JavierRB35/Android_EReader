@@ -248,14 +248,14 @@ class MobiReaderActivity : AppCompatActivity(),
         }, onMarks = { overlapping ->
             SavedAnnotationSheet.show(this, repository, overlapping)
         }, onUnmarkedTap = {
-            toggleConcentration()
+            when (val zone = scroll.tapZone()) {
+                0 -> toggleConcentration()
+                else -> turnPage(zone)
+            }
         }, onMarkedLongPress = { saved ->
             SavedAnnotationSheet.show(this, repository, saved)
         }, onHorizontalSwipe = { direction ->
-            if (loaded) {
-                if (direction < 0 && offset > 0) showChunk((offset - CHUNK).coerceAtLeast(0))
-                if (direction > 0 && endOffset < text.length) showChunk(endOffset)
-            }
+            turnPage(direction)
         }, maySwipe = { !selectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (loaded && fontReflowAnchor == null) {
@@ -333,6 +333,13 @@ class MobiReaderActivity : AppCompatActivity(),
                 markStart != null && markStart < absoluteEnd &&
                 absoluteStart < markStart + saved.quote.length
         }
+    }
+
+    /** One screen at a time; the neighbouring block of text only at its end or start. */
+    private fun turnPage(direction: Int) {
+        if (!loaded || direction == 0 || scroll.pageBy(direction)) return
+        if (direction < 0 && offset > 0) showChunk((offset - CHUNK).coerceAtLeast(0))
+        if (direction > 0 && endOffset < text.length) showChunk(endOffset)
     }
 
     private fun toggleConcentration() {
