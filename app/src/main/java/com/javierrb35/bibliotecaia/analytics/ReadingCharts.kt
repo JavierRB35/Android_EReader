@@ -208,7 +208,6 @@ internal object ReadingChartViews {
             val title = label(context, name, 14).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
             val header = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(context, if (onClick != null) 36 else 0)
                 addView(title, LinearLayout.LayoutParams(0, -2, 1f))
                 // The figure never wraps: it keeps its own column beside the name.
                 addView(label(context, value, 14, secondary = true).apply { maxLines = 1 },

@@ -575,7 +575,7 @@ class ReadingDashboardActivity : AppCompatActivity() {
         fun bookName(hash: String) = books.firstOrNull { it.first == hash }?.second ?: hash.take(12)
         val shown = 10
         result.byBook.take(shown).forEach { (hash, time) ->
-            results.addView(ReadingChartViews.barRow(this, bookName(hash), duration(time),
+            results.addView(ReadingChartViews.barRow(this, bookName(hash), ReadingChartModel.brief(time),
                 ReadingChartModel.fraction(time, longest), accent) { book = hash; reload() })
         }
         if (result.byBook.size > shown) results.addView(button("Ver los ${result.byBook.size} libros") {

@@ -189,7 +189,7 @@ class ReadingDashboardDeviceTest {
         val chartDescription = secondDay.format(formatter) + ": 2 min 0 s"
         // «Por libro» shows the name and its time in separate columns of the same row.
         val bookLabel = "Obra sin ficha · " + hash.take(12)
-        val bookTime = "1 min 0 s"
+        val bookTime = "1 min"
         val savedName = "C07-" + token.take(8)
         val tablet = androidx.test.platform.app.InstrumentationRegistry.getArguments()
             .getString("dashboardTablet") == "true"
