@@ -7,6 +7,13 @@
   - Accesos: chip no seleccionable «Añadidos por semana» al final de los estantes de la biblioteca y botón en Ajustes → Biblioteca.
 - Límites: la fecha es la del día en que este dispositivo leyó el catálogo, no la del día en que el servicio subió el libro (el archivo de dispositivo v1 no lleva fecha por libro). El registro incluye cualquier otro dispositivo que añada libros; con más de un origen cada línea indica cuál. Es local: no se copia en el backup.
 - Pruebas permanentes: `LibraryArrivalsTest` (JVM) y dos casos nuevos en `PcCatalogueDeviceTest`.
+# Análisis de lectura en gráficos (22/12/2026)
+
+- Petición del propietario: que el análisis de actividad se pueda hacer de un vistazo con gráficos. Rama `claude/project-thread-9ylt2d`.
+- Implementado (sin compilar en local; verificación = CI; prueba visual en emulador o teléfono pendiente): `analytics/ReadingCharts.kt` (`ColumnChartView` dibujado con Canvas, sin dependencias nuevas, y `ReadingChartViews` para tarjetas, barras horizontales y barra apilada) y `analytics/ReadingChartModel.kt` (escala del eje, variación frente al período anterior, repartos). `ReadingDashboardActivity.show` muestra tarjetas de resumen, columnas por período (toque = dato y «Ver período»), día de la semana, hora del día, modalidad, y barras por libro, autor y categoría; las herramientas pasan al final.
+- Contrato conservado: un tramo sin registro no es un cero (círculo hueco, fuera de las medias); la tabla («Ver como tabla») y el desglose por período de un solo tramo no cambian. Sin cambios de datos, Room ni consultas.
+- Pruebas permanentes: `ReadingChartModelTest` (JVM); `ReadingDashboardDeviceTest.chartTableDrillDownAndSavedViewSurviveNewLaunch` adaptada al gráfico nuevo (startup smoke).
+- Pendiente: CI sobre HEAD, revisión visual del propietario y permiso para fusionar (fusionar publica una APK).
 
 # Rendimiento para la 1.0 — primera tanda (22/12/2026)
 
