@@ -1,3 +1,11 @@
+# Análisis de lectura en gráficos (22/12/2026)
+
+- Petición del propietario: que el análisis de actividad se pueda hacer de un vistazo con gráficos. Rama `claude/project-thread-9ylt2d`.
+- Implementado (sin compilar en local; verificación = CI; prueba visual en emulador o teléfono pendiente): `analytics/ReadingCharts.kt` (`ColumnChartView` dibujado con Canvas, sin dependencias nuevas, y `ReadingChartViews` para tarjetas, barras horizontales y barra apilada) y `analytics/ReadingChartModel.kt` (escala del eje, variación frente al período anterior, repartos). `ReadingDashboardActivity.show` muestra tarjetas de resumen, columnas por período (toque = dato y «Ver período»), día de la semana, hora del día, modalidad, y barras por libro, autor y categoría; las herramientas pasan al final.
+- Contrato conservado: un tramo sin registro no es un cero (círculo hueco, fuera de las medias); la tabla («Ver como tabla») y el desglose por período de un solo tramo no cambian. Sin cambios de datos, Room ni consultas.
+- Pruebas permanentes: `ReadingChartModelTest` (JVM); `ReadingDashboardDeviceTest.chartTableDrillDownAndSavedViewSurviveNewLaunch` adaptada al gráfico nuevo (startup smoke).
+- Pendiente: CI sobre HEAD, revisión visual del propietario y permiso para fusionar (fusionar publica una APK).
+
 # Rendimiento para la 1.0 — primera tanda (22/12/2026)
 
 - Petición del propietario: revisión crítica de rendimiento (en paralelo a la de experiencia de uso) antes de la versión 1.0. Rama `claude/project-thread-g7dah9`. Hallazgos ordenados y plan por tandas en el informe del hilo (4 bloqueantes: «Mi lectura» y «Notas» cargaban el catálogo entero, lectores con textos enormes en un único TextView, desplazamiento largo por «Toda la biblioteca»).
