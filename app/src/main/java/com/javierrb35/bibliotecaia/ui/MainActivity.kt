@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,7 +50,7 @@ import kotlinx.coroutines.launch
  * Library home: reading-first navigation without sacrificing search, import or organization.
  * Book detail, readers and storage remain owned by their respective agents.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainActivity : AppCompatActivity() {
     private val db by lazy { AppDatabase.get(this) }
     private lateinit var adapter: BookAdapter
@@ -139,8 +141,13 @@ class MainActivity : AppCompatActivity() {
         centralFlow.value = central to kept
         hashesLoad?.cancel()
         hashesLoad = if (!central) null else lifecycleScope.launch {
-            val hashes = withContext(Dispatchers.IO) { BackupRoutine.browseHashes(applicationContext) }
-            if (centralFlow.value.first) centralFlow.value = true to hashes
+            // Large-library mode lists by SQL windows and never reads the hash set:
+            // loading 152.604 hashes kept ~25 MB alive and reloaded the list twice.
+            val hashes = withContext(Dispatchers.IO) {
+                if (LibraryIndex.bookCount(db) > LibraryIndex.LARGE_LIBRARY) null
+                else BackupRoutine.browseHashes(applicationContext)
+            }
+            if (hashes != null && centralFlow.value.first) centralFlow.value = true to hashes
         }
         // The checked tab says where you are; the title no longer repeats it.
         findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.libraryScope)
@@ -592,6 +599,16 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun loadCatalog(req: SearchRequest, pending: Set<LibraryBatchQueue.PendingCopy>): CatalogResult =
         withContext(Dispatchers.IO) {
+            val started = com.javierrb35.bibliotecaia.analytics.PerfLog.now()
+            loadCatalogTimed(req, pending).also {
+                com.javierrb35.bibliotecaia.analytics.PerfLog.slow(
+                    (if (req.query.isEmpty()) "Lista" else "Búsqueda de ${req.query.length} letras") +
+                        " (${it.total} libros)", started)
+            }
+        }
+
+    private suspend fun loadCatalogTimed(req: SearchRequest, pending: Set<LibraryBatchQueue.PendingCopy>): CatalogResult =
+        withContext(Dispatchers.IO) {
             val total = LibraryIndex.bookCount(db)
             val large = total > LibraryIndex.LARGE_LIBRARY
             if (large && req.mode.first) {
@@ -653,7 +670,10 @@ class MainActivity : AppCompatActivity() {
         })
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val request = combine(queryFlow, statusFlow, favoriteOnlyFlow, collectionFlow, centralFlow) { q, st, f, c, m ->
+                // One query per pause in typing, not per key: a one-letter search over
+                // 152.604 books takes seconds and SQLite queries cannot be cancelled.
+                val typed = queryFlow.debounce { if (it.isEmpty()) 0L else SEARCH_DEBOUNCE_MS }
+                val request = combine(typed, statusFlow, favoriteOnlyFlow, collectionFlow, centralFlow) { q, st, f, c, m ->
                     SearchRequest(q, st, f, c, m, LibrarySearch.Filters())
                 }
                 combine(catalogChanges(), request, advancedFilters, pendingRemovalCopies) { _, req, filters, pending ->
@@ -1406,6 +1426,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_VIEW_MODE = "view_mode_v2"
         const val EXTRA_OPEN_IMPORT = "bibliotecaia.premium_open_import"
         const val STATE_QUERY = "ux_library_query"
+        const val SEARCH_DEBOUNCE_MS = 250L
         const val STATE_SHELF = "ux_library_shelf"
         const val EXTRA_COLLECTION_ID = "collection_id"
         const val EXTRA_COLLECTION_NAME = "collection_name"

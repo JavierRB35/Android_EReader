@@ -1,0 +1,5 @@
+- «Mi lectura» se abre mucho más rápido con bibliotecas grandes: trabaja solo con tus libros (descargados, abiertos, con estado, favoritos, en colecciones, con notas o con lecturas registradas), no con todo el catálogo de la biblioteca. La «Cartera bibliográfica» cuenta ahora esos libros.
+- «Notas» ya no relee todos los libros de la biblioteca cada vez que cambia algo.
+- El buscador espera a que termines de escribir antes de buscar, así no se queda atrás con bibliotecas grandes.
+- «Toda la biblioteca» usa menos memoria y carga la lista una sola vez al entrar.
+- Ajustes → «Ver tiempos medidos» anota ahora las listas, búsquedas y aperturas de «Mi lectura» que tardan más de medio segundo.

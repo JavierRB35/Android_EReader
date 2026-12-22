@@ -7,7 +7,6 @@ import com.javierrb35.bibliotecaia.data.AppDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.*
@@ -103,7 +102,7 @@ internal object ReadingPeriodicReports {
         val window = scope.window
         fun stamp(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
         val priorWindow = if (compare) window.previous() else null
-        val catalogue = db.bookDao().searchDocuments().first()
+        val catalogue = ReadingCatalogue.load(db)
         val hashes = scope.dimensions.hashes(catalogue, scope.book)
         val summary = ReadingSummary.load(context, db, catalogue, scope, zone, priorWindow)
         val current = summary.current

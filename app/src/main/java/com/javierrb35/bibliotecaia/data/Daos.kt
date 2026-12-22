@@ -36,6 +36,55 @@ interface BookDao {
     """)
     fun searchDocuments(): Flow<List<CatalogSearchDocument>>
 
+    /**
+     * «Mi lectura»: the document of [searchDocuments] without the synopsis, only for the
+     * reader's own books (downloaded, opened, with a state or progress, favourite, in a
+     * collection, annotated or with measured reading). searchDocuments() loaded the whole
+     * catalogue with its synopses (152.604 rows, ~160 MB of text) on every panel refresh.
+     */
+    @Query("""
+        SELECT b.*,
+          (SELECT group_concat(c.name, char(10)) FROM book_categories bc
+            JOIN categories c ON c.id=bc.categoryId WHERE bc.bookId=b.id) AS categories,
+          (SELECT group_concat(t.name, char(10)) FROM book_tags bt
+            JOIN tags t ON t.id=bt.tagId WHERE bt.bookId=b.id) AS tags,
+          (SELECT group_concat(c.name, char(10)) FROM collection_books cb
+            JOIN collections c ON c.id=cb.collectionId WHERE cb.bookId=b.id) AS collections,
+          (SELECT group_concat(cb.collectionId, char(10)) FROM collection_books cb
+            WHERE cb.bookId=b.id) AS collectionIds,
+          NULL AS synopsis,
+          (SELECT e.payload FROM reading_analytics_edits e WHERE e.id='book-profile:' || b.contentHash AND e.kind='BOOK_PROFILE') AS readingProfile
+        FROM books b
+        WHERE b.localPath != '' OR b.lastOpenedAt IS NOT NULL OR b.readingStatus != 'PENDING'
+          OR b.favorite = 1 OR b.progress > 0
+          OR b.id IN (SELECT bookId FROM collection_books)
+          OR b.id IN (SELECT bookId FROM annotations WHERE bookId IS NOT NULL)
+          OR b.contentHash IN (SELECT bookHash FROM reading_activity)
+    """)
+    suspend fun readingDocuments(): List<CatalogSearchDocument>
+
+    /** Same document for books named by reading records (histórico, valoraciones, relaciones). */
+    @Query("""
+        SELECT b.*,
+          (SELECT group_concat(c.name, char(10)) FROM book_categories bc
+            JOIN categories c ON c.id=bc.categoryId WHERE bc.bookId=b.id) AS categories,
+          (SELECT group_concat(t.name, char(10)) FROM book_tags bt
+            JOIN tags t ON t.id=bt.tagId WHERE bt.bookId=b.id) AS tags,
+          (SELECT group_concat(c.name, char(10)) FROM collection_books cb
+            JOIN collections c ON c.id=cb.collectionId WHERE cb.bookId=b.id) AS collections,
+          (SELECT group_concat(cb.collectionId, char(10)) FROM collection_books cb
+            WHERE cb.bookId=b.id) AS collectionIds,
+          NULL AS synopsis,
+          (SELECT e.payload FROM reading_analytics_edits e WHERE e.id='book-profile:' || b.contentHash AND e.kind='BOOK_PROFILE') AS readingProfile
+        FROM books b
+        WHERE b.contentHash IN (:hashes)
+    """)
+    suspend fun readingDocumentsByHash(hashes: List<String>): List<CatalogSearchDocument>
+
+    /** Payloads of the reading records that may name a book by its SHA-256. */
+    @Query("SELECT payload FROM reading_analytics_edits WHERE kind != 'BOOK_PROFILE'")
+    suspend fun readingEditPayloads(): List<String>
+
     /** #193 large-library window (LibraryIndex builds the bounded SQL). */
     @androidx.room.RawQuery(observedEntities = [BookEntity::class, BookSynopsisEntity::class,
         BookTagCrossRef::class, BookCategoryCrossRef::class, CollectionBookCrossRef::class,
@@ -62,6 +111,13 @@ interface BookDao {
         """
     )
     fun observeAll(): Flow<List<BookEntity>>
+
+    /**
+     * Only the books that have notes or marks («Notas»). observeAll() materialised
+     * the whole catalogue (152.604 books) on every change just to show a title.
+     */
+    @Query("SELECT * FROM books WHERE id IN (SELECT DISTINCT bookId FROM annotations WHERE bookId IS NOT NULL)")
+    fun observeAnnotated(): Flow<List<BookEntity>>
 
     /**
      * Búsqueda del catálogo (§7.5 parcial): título, autor, categoría, etiqueta y colección.

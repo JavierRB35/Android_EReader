@@ -342,7 +342,7 @@ class KnowledgeActivity : AppCompatActivity() {
                 }.combine(authorFilter) { state, author -> state + author }.flatMapLatest { state ->
                     combine(
                         db.readingDao().notebook("", state[1] == "1"),
-                        db.bookDao().observeAll()
+                        db.bookDao().observeAnnotated()
                     ) { notes, books ->
                         val titles = books.associate { it.id to it.title }
                         val authors = books.associate { it.id to it.authors.orEmpty() }

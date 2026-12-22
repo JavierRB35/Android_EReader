@@ -3,7 +3,6 @@ package com.javierrb35.bibliotecaia.analytics
 import androidx.room.withTransaction
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.ReadingActivityEntity
-import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Writer
@@ -17,7 +16,7 @@ internal object ReadingFilteredExport {
                       writer: Writer, json: Boolean, corrections: Boolean = false): Long = db.withTransaction {
         val from = scope.window.from.atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(0)
         val until = scope.window.until.atStartOfDay(zone).toInstant().toEpochMilli()
-        val hashes = scope.dimensions.hashes(db.bookDao().searchDocuments().first(), scope.book)
+        val hashes = scope.dimensions.hashes(ReadingCatalogue.load(db), scope.book)
         val selected: (ReadingActivityEntity) -> Boolean = {
             (hashes == null || it.bookHash in hashes) && it.modality in scope.mode.values &&
                 ReadingHourFilter.intersects(it, from, until, zone, scope.dimensions.hours)

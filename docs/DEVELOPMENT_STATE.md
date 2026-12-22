@@ -1,3 +1,12 @@
+# Rendimiento para la 1.0 — primera tanda (22/12/2026)
+
+- Petición del propietario: revisión crítica de rendimiento (en paralelo a la de experiencia de uso) antes de la versión 1.0. Rama `claude/project-thread-g7dah9`. Hallazgos ordenados y plan por tandas en el informe del hilo (4 bloqueantes: «Mi lectura» y «Notas» cargaban el catálogo entero, lectores con textos enormes en un único TextView, desplazamiento largo por «Toda la biblioteca»).
+- Evidencia: análisis de código y banco SQLite de escritorio con 152.604 libros sintéticos (`searchDocuments()` completo: 2,9 s y 160 MB de texto; ventanas de `LibraryIndex`: 6–35 ms; búsqueda de una letra: 0,7 s). **Sin medición en teléfono ni emulador.**
+- Primera tanda (Implementado; CI y medición física pendientes): `analytics/ReadingCatalogue` + `BookDao.readingDocuments()` (libros propios y los nombrados por registros de lectura, sin sinopsis) sustituyen a `searchDocuments()` en el panel, informes periódicos, exportación y diálogos; `BookDao.observeAnnotated()` en «Notas»; espera de 250 ms en el buscador; `PcCatalogue.count()` en vez de leer las 152.604 huellas para contarlas, y el modo de biblioteca grande ya no las pide; `PerfLog.slow` anota listas, búsquedas y «Mi lectura» de más de 0,5 s.
+- Cambio visible: la «Cartera bibliográfica» y los filtros de «Mi lectura» cuentan los libros propios del lector, no el catálogo completo de Drive.
+- Pruebas permanentes: `ReadingCatalogueTest` (JVM), `ReadingCatalogueDeviceTest` (startup smoke).
+- Pendiente: tanda 2 (desplazamiento y carátulas), tanda 3 (lectores EPUB/MOBI y validación del EPUB en cada apertura), pantalla de bienvenida de 2 s (coordinar con el hilo de experiencia de uso) y APK con R8/perfil de arranque.
+
 # Búsqueda alfabética de categorías y etiquetas (19/12/2026)
 
 - Rama `fix/busqueda-categorias-etiquetas`. Requisitos cerrados de implementación: (1) orden español A–Z en organizador, filtros y ficha; (2) búsqueda parcial sin mayúsculas ni tildes en listas largas; (3) conservar IDs marcados aunque la consulta oculte filas; (4) acceso inmediato a cada sección del organizador mediante pestañas y lista virtualizada. Se conserva `parentId`, `sortOrder` y todas las relaciones persistidas; se retira el control manual de subir/bajar por incompatibilidad con orden A–Z fijo. Colecciones reciben el mismo tratamiento.

@@ -7,7 +7,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.javierrb35.bibliotecaia.data.*
 import com.javierrb35.bibliotecaia.sync.DeviceIdentity
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.util.UUID
 
@@ -17,7 +16,7 @@ internal object HistoricalReadingDialog {
         activity.lifecycleScope.launch {
             try {
                 val (hashes, records) = withContext(Dispatchers.IO) {
-                    val hashes = scope.dimensions.hashes(db.bookDao().searchDocuments().first(), scope.book)
+                    val hashes = scope.dimensions.hashes(ReadingCatalogue.load(db), scope.book)
                     val records = db.readingAnalyticsEditDao().all().filter { it.kind == "HISTORICAL" }.map {
                         it to HistoricalReading.decode(it.payload)
                     }.filter { (_, row) -> row.visibleIn(hashes, scope.window.from, scope.window.until, allDates) }

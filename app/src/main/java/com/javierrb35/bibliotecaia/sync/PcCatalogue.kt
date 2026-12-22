@@ -259,6 +259,10 @@ internal object PcCatalogue {
         return set
     }
 
+    /** Number of books in the catalogue, without reading their hashes. */
+    fun count(context: Context): Int =
+        index(context).rawQuery("SELECT count(*) FROM entries", null).use { it.moveToFirst(); it.getInt(0) }
+
     /** One-book membership by primary key; never reads every hash (main-thread safe). */
     fun contains(context: Context, hash: String): Boolean {
         cachedHashes?.let { if (it.first == version) return hash in it.second }
@@ -464,7 +468,7 @@ internal object PcCatalogue {
             if (changed) {
                 version++
                 cachedHashes = null
-                prefs(app).edit().putString("status", "Biblioteca: ${hashes(app).size} libros.").apply()
+                prefs(app).edit().putString("status", "Biblioteca: ${count(app)} libros.").apply()
                 changes.value += 1
                 SharedLibrary.changes.value += 1
                 SharedLibrary.coverChanges.value += 1
@@ -474,7 +478,7 @@ internal object PcCatalogue {
                 String.format(Locale.ROOT, "%.1f s", tally.download / 1000.0) + ")")
             if (report.failures.isNotEmpty()) prefs(app).edit().putString("status",
                 "Catálogo leído con avisos: " + report.failures.joinToString(" · ").take(600)).apply()
-            Outcome(pointer(app), hashes(app).size, added, report)
+            Outcome(pointer(app), count(app), added, report)
         }
     }
 
@@ -846,7 +850,7 @@ internal object PcCatalogue {
      */
     internal fun listed(context: Context, book: BookEntity): Boolean {
         val tree = tree(context) ?: return false
-        if (book.contentHash !in hashes(context)) return false
+        if (!contains(context, book.contentHash)) return false
         return try { locate(context, tree, book, fresh = true); true }
         catch (e: InterruptedException) { throw e }
         catch (_: IOException) { false }
@@ -1244,7 +1248,7 @@ internal object PcCatalogue {
                     else selected.intersect(hashes(app))
                 // Leave the refresh's own status (and its warnings) alone when nothing was done here.
                 if (added || rewrite || errors.isNotEmpty())
-                    prefs(app).edit().putString("status", if (errors.isEmpty()) "Biblioteca: ${hashes(app).size} libros."
+                    prefs(app).edit().putString("status", if (errors.isEmpty()) "Biblioteca: ${count(app)} libros."
                         else "Subida pendiente; se reintentará: " + errors.joinToString(" · ").take(600)).apply()
                 SharedLibrary.Result(confirmed.size, errors)
             }
