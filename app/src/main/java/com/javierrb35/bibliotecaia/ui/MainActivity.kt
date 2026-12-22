@@ -646,16 +646,18 @@ class MainActivity : AppCompatActivity() {
         largeLoading = true
         lifecycleScope.launch {
             try {
-                val more = withContext(Dispatchers.IO) {
-                    LibraryIndex.window(db, indexRequest(req), largeDocs.size)
+                val loaded = largeDocs
+                // Query and regrouping off the main thread: both grow with what is already
+                // loaded and used to stutter at every 300-book boundary. The appended
+                // windows are not indexed for search: large mode searches in SQL.
+                val (docs, groups) = withContext(Dispatchers.IO) {
+                    val all = loaded + LibraryIndex.window(db, indexRequest(req), loaded.size)
+                    all to BibliographicEditions.group(all.map { it.book })
                 }
-                if (req != largeRequest || req != currentSearch()) return@launch
-                largeDocs = largeDocs + more
-                val books = largeDocs.map { it.book }
-                val groups = BibliographicEditions.group(books)
+                if (req != largeRequest || req != currentSearch() || loaded !== largeDocs) return@launch
+                largeDocs = docs
                 visibleBooks = groups.map { it.first() }
                 editions = groups.associateBy { it.first().id }
-                indexedBooks = indexedBooks + more.map { LibrarySearch.index(it, CentralCatalogue.local(it.book)) }
                 adapter.submit(visibleBooks, editions)
             } finally {
                 largeLoading = false

@@ -10,12 +10,15 @@ import java.util.Locale
  * Same-format variants and ambiguous metadata remain independently visible.
  */
 internal object BibliographicEditions {
-    private fun key(value: String) = value.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+    // Compiled once: key() runs twice per book on every list refresh.
+    private val spaces = Regex("\\s+")
+    private val anonymous = setOf("unknown", "desconocido", "desconocida", "anónimo", "anonimo", "varios", "varios autores", "aa. vv.")
+    private fun key(value: String) = value.trim().replace(spaces, " ").lowercase(Locale.ROOT)
     fun group(books: List<BookEntity>): List<List<BookEntity>> {
         val candidates = books.filter {
             it.format != BookFormat.PDF && it.title.isNotBlank() &&
                 !it.authors.isNullOrBlank() &&
-                key(it.authors.orEmpty()) !in setOf("unknown", "desconocido", "desconocida", "anónimo", "anonimo", "varios", "varios autores", "aa. vv.")
+                key(it.authors.orEmpty()) !in anonymous
         }.groupBy { key(it.title) to key(it.authors.orEmpty()) }
         val pairs = candidates.values.filter { group ->
             group.size == 2 && group.map { it.format }.toSet() == setOf(BookFormat.EPUB, BookFormat.MOBI)
