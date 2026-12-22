@@ -1,0 +1,2 @@
+- Bajar por «Toda la biblioteca» ya no da tirones cada 300 libros: la carga de cada tramo se hace en segundo plano.
+- Las carátulas aparecen antes y no se vuelven a cargar al subir: se leen varias a la vez y se recuerdan más en memoria.

@@ -109,6 +109,15 @@ class BookAdapter(
         if (items == books && editions == alternatives) return
         val old = items.toList()
         val oldEditions = editions
+        // Next window of a large library: the same rows plus new ones at the end.
+        // A full diff of thousands of rows on the main thread stuttered on every append.
+        if (old.isNotEmpty() && books.size > old.size &&
+            old.indices.all { old[it] === books[it] && oldEditions[old[it].id] == alternatives[old[it].id] }) {
+            editions = alternatives.toMap()
+            items.addAll(books.subList(old.size, books.size))
+            notifyItemRangeInserted(old.size, books.size - old.size)
+            return
+        }
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = old.size
             override fun getNewListSize() = books.size

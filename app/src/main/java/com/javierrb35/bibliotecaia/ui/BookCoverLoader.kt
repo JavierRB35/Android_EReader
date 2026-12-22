@@ -19,7 +19,11 @@ object BookCoverLoader {
     private fun isJpeg(bytes: ByteArray) = bytes.size in 4..MAX_COVER_BYTES &&
         bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&
         bytes[bytes.lastIndex - 1] == 0xff.toByte() && bytes.last() == 0xd9.toByte()
-    private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+    private val sha256 = Regex("[a-f0-9]{64}")
+    // An eighth of the app's memory (8–48 MB): 8 MB held about 20 extracted covers,
+    // so scrolling back decoded them from disk again.
+    private val cache = object : LruCache<String, Bitmap>(
+        (Runtime.getRuntime().maxMemory() / 8).coerceIn(8L * 1024 * 1024, 48L * 1024 * 1024).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private val missingLocal = LruCache<String, Boolean>(256)
@@ -28,18 +32,18 @@ object BookCoverLoader {
 
     suspend fun load(context: Context, book: BookEntity): Bitmap? = withContext(Dispatchers.IO) {
         val hash = book.contentHash
-        if (!hash.matches(Regex("[a-f0-9]{64}"))) return@withContext null
+        if (!sha256.matches(hash)) return@withContext null
         cache.get(hash)?.let { return@withContext it }
         val app = context.applicationContext
         val dir = File(app.cacheDir, "book-covers-v1")
         val target = File(dir, "$hash.jpg")
-        val saved = synchronized(diskLock) {
-            runCatching {
-                if (target.isFile && target.length() in 1L..MAX_COVER_BYTES.toLong())
-                    decode(target.readBytes())?.also { target.setLastModified(System.currentTimeMillis()) }
-                else null
-            }.getOrNull()
-        }
+        // No lock for reading: files are written atomically, and one global lock
+        // decoded the covers of a whole screen one at a time.
+        val saved = runCatching {
+            if (target.isFile && target.length() in 1L..MAX_COVER_BYTES.toLong())
+                decode(target.readBytes())?.also { target.setLastModified(System.currentTimeMillis()) }
+            else null
+        }.getOrNull()
         if (saved != null) {
             cache.put(hash, saved)
             return@withContext saved
