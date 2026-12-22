@@ -32,6 +32,9 @@ jobs:
         env:
           BIBLIOTECA_LIVE_DICTIONARY: '1'
         run: sh ./gradlew :app:testDebugUnitTest --tests 'com.javierrb35.bibliotecaia.study.DictionaryLiveServiceTest' --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false
+      - name: Show real query evidence in the log
+        if: always()
+        run: grep -hE 'LIVE|AssertionError|ComparisonFailure' app/build/test-results/testDebugUnitTest/*DictionaryLive*.xml || true
       - name: Archive real query evidence
         if: always()
         uses: actions/upload-artifact@v4

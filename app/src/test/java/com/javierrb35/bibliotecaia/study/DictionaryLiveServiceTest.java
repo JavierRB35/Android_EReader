@@ -20,4 +20,19 @@ public class DictionaryLiveServiceTest {
             }
         }
     }
+    @Test public void inflectedFormsReachTheMeaningOfTheirBaseWord() throws Exception {
+        Assume.assumeTrue("Live service check is opt-in", "1".equals(System.getenv("BIBLIOTECA_LIVE_DICTIONARY")));
+        String[][] cases = {{"arracimados", "arracimar"}, {"arracimado", "arracimar"}, {"anduvieron", "andar"}};
+        for (String[] item : cases) {
+            DictionaryLookup.Entry entry = DictionaryLookup.lookup(item[0]);
+            assertNotNull("No definition returned for " + item[0], entry);
+            System.out.println("LIVE " + item[0] + " | " + entry.origin + " | " + entry.definition.replace('\n', ' '));
+            assertEquals("Base word of " + item[0], item[1], entry.origin);
+        }
+        assertTrue(DictionaryLookup.lookup("arracimados").definition.contains("racimo"));
+        DictionaryLookup.Entry both = DictionaryLookup.lookup("vino");
+        System.out.println("LIVE vino | " + both.definition.replace('\n', ' '));
+        assertTrue("Noun meaning missing", both.definition.contains("Bebida"));
+        assertTrue("Conjugated verb missing", both.definition.contains("De venir:"));
+    }
 }

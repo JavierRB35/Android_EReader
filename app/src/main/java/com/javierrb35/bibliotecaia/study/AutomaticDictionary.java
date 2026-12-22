@@ -101,7 +101,8 @@ public final class AutomaticDictionary {
                         return;
                     }
                     result.setText(found.definition);
-                    source.setText(DictionaryLookup.LICENSE+" · Ver entrada");
+                    source.setText((found.origin==null?"":"Viene de: "+found.origin+"\n")
+                        +DictionaryLookup.LICENSE+" · Ver entrada");
                     source.setVisibility(View.VISIBLE);
                     source.setOnClickListener(v->{
                         try { activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(found.url))); }
