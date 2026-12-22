@@ -60,6 +60,20 @@ class ReaderPagingTest {
         assertNull(previous(0))
     }
 
+    @Test fun aChapterOpenedBelowItsTopPaddingIsAlreadyAtTheStart() {
+        // Chapters open with the first line at the top (scroll = padding): one gesture back
+        // must leave the chapter, not spend itself uncovering the empty padding.
+        assertNull(previous(pad))
+        assertNull(previous(pad - 1))
+    }
+
+    @Test fun theEndIsReachedOnceTheLastLineIsCompletelyVisible() {
+        // The last line ends at 3000; from 2030 the text is visible down to 3006, and only
+        // the bottom padding is left: nothing more to read in this chapter.
+        assertTrue(2030 < maxScroll)
+        assertNull(next(2030))
+    }
+
     @Test fun nothingToTurnWithoutLayout() {
         assertNull(ReaderPaging.next(0, 0, pad, maxScroll, lines, ::top, ::bottom, ::at))
         assertNull(ReaderPaging.previous(10, viewport, pad, 0, ::top, ::at))

@@ -78,6 +78,9 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
                 scrollY, viewport, padTop, layout.lineCount,
                 layout::getLineTop, layout::getLineForVertical)
         target ?: return false
+        // An edge tap leaves TextView's cursor on the tapped line, and its next pre-draw
+        // scrolls that line back into view, undoing most of the turn. No range is selected here.
+        (text.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
         scrollTo(0, target)
         return true
     }
