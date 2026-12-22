@@ -511,7 +511,8 @@ class ReadingDashboardActivity : AppCompatActivity() {
             }
         }
 
-        if (patterns.daysInWindow >= 7 && f.dailyMs.isNotEmpty()) {
+        // Within one week each weekday occurs once, so this would only repeat the period chart.
+        if (patterns.daysInWindow >= 14 && f.dailyMs.isNotEmpty()) {
             results.addView(text("Por día de la semana", 20, true))
             val names = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
             val initials = listOf("L", "M", "X", "J", "V", "S", "D")
