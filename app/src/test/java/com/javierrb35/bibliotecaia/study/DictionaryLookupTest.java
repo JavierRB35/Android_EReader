@@ -20,6 +20,12 @@ public class DictionaryLookupTest {
         assertEquals("1. Que tiende a reñir.\n2. Segunda acepción.",DictionaryLookup.extractSpanish(html));
         assertNull(DictionaryLookup.extractSpanish("<h2>Inglés</h2><dl><dt>1</dt><dd>Other</dd></dl>"));
     }
+    @Test public void readsWordClassesListedAfterATranslationSection() {
+        String html="<h2 id='Español'>Español</h2><h3>Sustantivo</h3><dl><dt>1</dt><dd>Bebida.</dd></dl>"
+            +"<h3>Traducciones</h3><dl><dt>1</dt><dd>Wine</dd></dl>"
+            +"<h3>Forma verbal</h3><dl><dt>1</dt><dd>Tercera persona de venir.</dd></dl>";
+        assertEquals("1. Bebida.\n2. Tercera persona de venir.",DictionaryLookup.extractSpanish(html));
+    }
     @Test public void noDefinitionWhenOnlyEtymologyExists() {
         assertNull(DictionaryLookup.extractSpanish("<h2 id='Español'>Español</h2><h3>Etimología</h3><p>Origen</p>"));
     }

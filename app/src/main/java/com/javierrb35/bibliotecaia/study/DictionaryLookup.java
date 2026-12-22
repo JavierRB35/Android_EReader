@@ -172,7 +172,7 @@ final class DictionaryLookup {
         return senses.isEmpty() ? null : numbered(senses);
     }
     static List<Sense> senses(String html) {
-        boolean spanish=false;
+        boolean spanish=false, skipped=false;
         List<Sense> result=new ArrayList<>();
         for(Element element:Jsoup.parse(html).select("h2, dt, h3, h4")) {
             String tag=element.tagName();
@@ -185,10 +185,11 @@ final class DictionaryLookup {
             if(!spanish) continue;
             if(tag.equals("h3") || tag.equals("h4")) {
                 String heading=element.text().toLowerCase(Locale.ROOT);
-                if(heading.startsWith("traducciones") || heading.startsWith("referencias")) break;
+                // Other word classes ("Forma verbal") may follow a translation section.
+                skipped=heading.startsWith("traducciones") || heading.startsWith("referencias");
                 continue;
             }
-            if(!element.text().trim().matches("[0-9]+")) continue;
+            if(skipped || !element.text().trim().matches("[0-9]+")) continue;
             Element dd=element.nextElementSibling();
             if(dd==null || !dd.tagName().equals("dd")) continue;
             Element clean=dd.clone();
