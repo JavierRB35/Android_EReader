@@ -1,3 +1,13 @@
+# Registro semanal de libros añadidos por el servicio (22/12/2026)
+
+- Petición del propietario: ver en la biblioteca un registro de los libros que añade cada semana el servicio activo. Se entiende por servicio el agente actualizador que publica su catálogo en `_Catalogo/_Dispositivos` como dispositivo `78f72` (ver `docs/qa/DIAGNOSTICO_0.1.370_CATALOGOS.md`). Rama `claude/project-thread-ew3mko`.
+- Implementado (CI y prueba en teléfono pendientes; sin compilación local, la nube no tiene el SDK de Android):
+  - `sync/PcCatalogue`: tabla `arrivals(hash, device, at)` en el índice local (esquema 5). `apply` anota las fichas nuevas que llegan de un catálogo de otro dispositivo, con el dispositivo de origen y el momento de la primera lectura; nunca las de Windows ni las propias. Al actualizar el índice se incorporan los libros de otros dispositivos ya leídos (`at` = 0: se usa `addedAt` de la ficha). Room no cambia de versión.
+  - `ui/LibraryArrivals` (agrupación por semana de lunes a domingo y textos) y `ui/LibraryArrivalsActivity` («Libros añadidos por semana», solo lectura, con «Copiar registro»; cada libro abre su ficha).
+  - Accesos: chip no seleccionable «Añadidos por semana» al final de los estantes de la biblioteca y botón en Ajustes → Biblioteca.
+- Límites: la fecha es la del día en que este dispositivo leyó el catálogo, no la del día en que el servicio subió el libro (el archivo de dispositivo v1 no lleva fecha por libro). El registro incluye cualquier otro dispositivo que añada libros; con más de un origen cada línea indica cuál. Es local: no se copia en el backup.
+- Pruebas permanentes: `LibraryArrivalsTest` (JVM) y dos casos nuevos en `PcCatalogueDeviceTest`.
+
 # Rendimiento para la 1.0 — primera tanda (22/12/2026)
 
 - Petición del propietario: revisión crítica de rendimiento (en paralelo a la de experiencia de uso) antes de la versión 1.0. Rama `claude/project-thread-g7dah9`. Hallazgos ordenados y plan por tandas en el informe del hilo (4 bloqueantes: «Mi lectura» y «Notas» cargaban el catálogo entero, lectores con textos enormes en un único TextView, desplazamiento largo por «Toda la biblioteca»).

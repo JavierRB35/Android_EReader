@@ -400,6 +400,10 @@ class MainActivity : AppCompatActivity() {
             updateShelfFilter(group.checkedChipId)
         }
 
+        findViewById<View>(R.id.chipArrivals).setOnClickListener {
+            startActivity(Intent(this, LibraryArrivalsActivity::class.java))
+        }
+
         findViewById<View>(R.id.btnClearFilters).setOnClickListener {
             search.text?.clear()
             advancedFilters.value = LibrarySearch.Filters()
