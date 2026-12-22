@@ -186,7 +186,7 @@ class ReadingDashboardDeviceTest {
         val rows = listOf(event("one", hash, day, 60), event("two", hash, secondDay, 120),
             event("other", otherHash, day, 240))
         val label = "$dateLabel · 1 min 0 s"
-        val chartDescription = "$dateLabel: 1 min 0 s"
+        val chartDescription = secondDay.format(formatter) + ": 2 min 0 s"
         val bookLabel = "Obra sin ficha · " + hash.take(12) + " · 1 min 0 s"
         val savedName = "C07-" + token.take(8)
         val tablet = androidx.test.platform.app.InstrumentationRegistry.getArguments()
@@ -308,17 +308,20 @@ class ReadingDashboardDeviceTest {
                 .putExtra("book_hash", hash)
             ActivityScenario.launch<ReadingDashboardActivity>(intent).use { scenario ->
                 awaitText(scenario, "3 min 0 s")
-                awaitText(scenario, label)
+                // The chart opens on its highest column: the second day, with two minutes.
+                awaitText(scenario, secondDay.format(formatter) + " · 2 min 0 s")
                 verifyTabletControls(scenario)
                 captureTablet("filters", scenario)
-                onView(withContentDescription(chartDescription)).check(matches(
-                    isAssignableFrom(com.google.android.material.progressindicator.LinearProgressIndicator::class.java)))
+                // Weekday and hour charts share the class; the description names the period chart.
+                val chart = org.hamcrest.Matchers.allOf(isAssignableFrom(ColumnChartView::class.java),
+                    withContentDescription(org.hamcrest.Matchers.containsString("actividad por período")))
+                onView(chart).check(matches(withContentDescription(
+                    org.hamcrest.Matchers.containsString(chartDescription))))
                 if (tablet) {
-                    captureTablet("chart", scenario, withContentDescription(chartDescription))
+                    captureTablet("chart", scenario, chart)
                 }
                 tapText("Ver como tabla")
-                onView(withContentDescription(chartDescription)).check(
-                    androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+                onView(chart).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
                 awaitText(scenario, label)
                 if (tablet) {
                     captureTablet("table", scenario, withText(label))

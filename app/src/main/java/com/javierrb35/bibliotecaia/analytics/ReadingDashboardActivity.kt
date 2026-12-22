@@ -427,45 +427,176 @@ class ReadingDashboardActivity : AppCompatActivity() {
             addTools()
             return
         }
+        val prior = result.previous?.takeIf { it.observed }
+        val patterns = ReadingPatterns.calculate(f.dailyMs, w, f.hourlyMs)
         results.addView(text(duration(f.totalMs), 30, true))
-        results.addView(text("${f.activeDays} días registrados · ${f.books} libros · ${f.sessions} sesiones", 15))
+        if (result.previous != null) {
+            val change = ReadingChartModel.changeLabel(ReadingChartModel.change(f.totalMs, prior?.totalMs))
+            results.addView(text(when {
+                prior == null -> "Período anterior equivalente: sin datos registrados."
+                change == null -> "Período anterior equivalente: ${duration(prior.totalMs)}. Comparación solo de registros disponibles."
+                else -> "$change respecto al período anterior equivalente (${duration(prior.totalMs)}). Comparación solo de registros disponibles."
+            }, 14))
+        }
+        fun count(current: Int, previous: Int?) =
+            ReadingChartModel.changeLabel(ReadingChartModel.change(current.toLong(), previous?.toLong()))
+        val tiles = listOf(
+            ReadingChartViews.tile(this, "${f.activeDays} de ${patterns.daysInWindow}", "Días registrados",
+                count(f.activeDays, prior?.activeDays)),
+            ReadingChartViews.tile(this, patterns.averageActiveDayMs?.let(::duration) ?: "Sin registro",
+                "Media por día registrado", null),
+            ReadingChartViews.tile(this, f.books.toString(), "Libros", count(f.books, prior?.books)),
+            ReadingChartViews.tile(this, f.sessions.toString(), "Sesiones", count(f.sessions, prior?.sessions)))
+        results.addView(ReadingChartViews.tileGrid(this, tiles,
+            if (resources.configuration.screenWidthDp >= 600) 4 else 2))
         results.addView(text(f.advanceUnits?.let { "Avance observado: $it unidades de texto; repetición observada: ${f.repeatedUnits ?: 0}." }
             ?: "Avance y relectura: sin evidencia registrada.", 14))
         results.addView(text("Rangos estimados UTF-16 por motor y sección; no son palabras, páginas ni comprensión. Solo repeticiones no simultáneas acreditadas en el filtro.", 12))
-        result.previous?.let { prior ->
-            results.addView(text(if (!prior.observed) "Período anterior equivalente: sin datos registrados."
-                else "Período anterior equivalente: ${duration(prior.totalMs)}. Comparación solo de registros disponibles.", 14))
-        }
-        addTools()
+
         results.addView(text("Actividad por período", 20, true))
         results.addView(button(if (chartMode) "Ver como tabla" else "Ver como gráfico") {
             chartMode = !chartMode; prefs.edit().putString("chart", chartMode.toString()).apply(); show(result)
         })
-        val max = result.buckets.mapNotNull { it.observedMs }.maxOrNull()?.coerceAtLeast(1) ?: 1L
-        for (bucket in result.buckets) {
-            val label = if (bucket.from.plusDays(1) == bucket.until) date(bucket.from)
-                else "${date(bucket.from)} – ${date(bucket.until.minusDays(1))}"
-            val value = bucket.observedMs
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
-            row.addView(text(label + " · " + (value?.let(::duration) ?: "Sin registro"), 14))
-            if (value != null) {
-                if (chartMode) row.addView(LinearProgressIndicator(this).apply {
-                    this.max = 1000; progress = (value.toDouble() / max * 1000).toInt().coerceIn(1, 1000)
-                    setIndicatorColor(getColor(R.color.bia_accent)); trackColor = getColor(R.color.bia_outline)
-                    contentDescription = "$label: ${duration(value)}"
-                })
-                row.addView(button("Ver período") {
-                    custom = ReadingDashboardFacts.Window(bucket.from, bucket.until); period = ReadingDashboardView.Period.CUSTOM; reload()
-                })
+        fun bucketLabel(bucket: ReadingDashboardView.Bucket) =
+            if (bucket.from.plusDays(1) == bucket.until) date(bucket.from)
+            else "${date(bucket.from)} – ${date(bucket.until.minusDays(1))}"
+        fun openBucket(bucket: ReadingDashboardView.Bucket) {
+            custom = ReadingDashboardFacts.Window(bucket.from, bucket.until); period = ReadingDashboardView.Period.CUSTOM; reload()
+        }
+        if (chartMode && result.buckets.size > 1) {
+            val shortDate = DateTimeFormatter.ofPattern("dd/MM")
+            val columns = result.buckets.map { ReadingChartModel.Column(bucketLabel(it), it.from.format(shortDate), it.observedMs) }
+            val values = columns.map { it.value }
+            val average = ReadingChartModel.average(values)
+            val chart = ColumnChartView(this)
+            val readout = text("", 15).apply { setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+            val openButton = button("Ver período") {
+                result.buckets.getOrNull(chart.selected)?.takeIf { it.observedMs != null }?.let(::openBucket)
             }
-            results.addView(row)
+            fun describe(index: Int) {
+                val column = columns.getOrNull(index) ?: return
+                readout.text = column.label + " · " + (column.value?.let(::duration) ?: "Sin registro")
+                openButton.visibility = if (column.value != null) View.VISIBLE else View.GONE
+            }
+            chart.contentDescription = "Gráfico de actividad por período. " + columns.size + " tramos; el mayor, " +
+                (columns.getOrNull(ReadingChartModel.peak(values))?.let { it.label + ": " + duration(it.value ?: 0L) } ?: "sin registro") +
+                ". La tabla ofrece los mismos datos."
+            chart.onSelect = { describe(it) }
+            chart.submit(columns, average, ReadingChartModel.peak(values))
+            describe(chart.selected)
+            results.addView(chart)
+            results.addView(text("Toca una barra para ver su dato. " +
+                (average?.let { "Línea discontinua: media de los tramos con registro (${duration(it)}). " } ?: "") +
+                "Un círculo hueco indica un tramo sin registro, que no equivale a no haber leído.", 12))
+            results.addView(readout)
+            results.addView(openButton)
+        } else {
+            val max = result.buckets.mapNotNull { it.observedMs }.maxOrNull()?.coerceAtLeast(1) ?: 1L
+            for (bucket in result.buckets) {
+                val label = bucketLabel(bucket)
+                val value = bucket.observedMs
+                val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
+                row.addView(text(label + " · " + (value?.let(::duration) ?: "Sin registro"), 14))
+                if (value != null) {
+                    if (chartMode) row.addView(LinearProgressIndicator(this).apply {
+                        this.max = 1000; progress = (value.toDouble() / max * 1000).toInt().coerceIn(1, 1000)
+                        setIndicatorColor(getColor(R.color.bia_accent)); trackColor = getColor(R.color.bia_outline)
+                        contentDescription = "$label: ${duration(value)}"
+                    })
+                    row.addView(button("Ver período") { openBucket(bucket) })
+                }
+                results.addView(row)
+            }
         }
+
+        if (patterns.daysInWindow >= 7 && f.dailyMs.isNotEmpty()) {
+            results.addView(text("Por día de la semana", 20, true))
+            val names = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+            val initials = listOf("L", "M", "X", "J", "V", "S", "D")
+            val averages = (1..7).map { patterns.weekdays.getValue(it) }
+            val columns = averages.mapIndexed { i, a -> ReadingChartModel.Column(names[i], initials[i], a.averageMs) }
+            val readout = text("", 15).apply { setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+            val chart = ColumnChartView(this, 140)
+            fun describe(index: Int) {
+                val a = averages.getOrNull(index) ?: return
+                readout.text = names[index] + " · " + (a.averageMs?.let { duration(it) + " de media" } ?: "Sin registro") +
+                    " (${a.observedDays} días registrados)"
+            }
+            chart.contentDescription = "Gráfico de tiempo medio por día de la semana. " + averages.mapIndexedNotNull { i, a ->
+                a.averageMs?.let { names[i] + ": " + duration(it) } }.joinToString("; ")
+            chart.onSelect = { describe(it) }
+            chart.submit(columns, null, ReadingChartModel.peak(columns.map { it.value }))
+            describe(chart.selected)
+            results.addView(chart)
+            results.addView(text("Tiempo medio de los días con registro; los días sin registro no cuentan como cero.", 12))
+            results.addView(readout)
+        }
+
+        if (f.hourlyMs.isNotEmpty()) {
+            results.addView(text("Por hora del día", 20, true))
+            val columns = (0..23).map { hour ->
+                ReadingChartModel.Column("%02d:00–%02d:00".format(hour, hour + 1), if (hour % 6 == 0) "$hour h" else "", f.hourlyMs[hour]?.takeIf { it > 0L })
+            }
+            val readout = text("", 15).apply { setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+            val chart = ColumnChartView(this, 140)
+            fun describe(index: Int) {
+                val column = columns.getOrNull(index) ?: return
+                readout.text = column.label + " · " + (column.value?.let(::duration) ?: "Sin registro")
+            }
+            val peak = ReadingChartModel.peak(columns.map { it.value })
+            chart.contentDescription = "Gráfico de tiempo acumulado por hora local. Hora con más tiempo: " +
+                (columns.getOrNull(peak)?.let { it.label + ", " + duration(it.value ?: 0L) } ?: "sin registro") + "."
+            chart.onSelect = { describe(it) }
+            chart.submit(columns, null, peak)
+            describe(chart.selected)
+            results.addView(chart)
+            results.addView(text("Tiempo acumulado en cada hora local (${zone.id}) dentro del filtro.", 12))
+            results.addView(readout)
+        }
+
+        val modalityNames = listOf("VISUAL_ESTIMATED" to "Lectura estimada", "LISTENING" to "Escucha", "MANUAL" to "Registro manual")
+        val shares = ReadingChartModel.shares(f.modalityMs, modalityNames.map { it.first })
+        if (shares.size > 1) {
+            results.addView(text("Por modalidad", 20, true))
+            results.addView(ReadingChartViews.stackedBar(this, shares.map { share ->
+                val index = modalityNames.indexOfFirst { it.first == share.key }
+                Triple("${modalityNames[index].second} · ${duration(share.ms)} · ${share.percent} %", share.percent,
+                    ReadingChartViews.categorical[index])
+            }))
+            results.addView(text("Las modalidades pueden coincidir en el tiempo; el porcentaje reparte la suma de las tres, no el total neto.", 12))
+        }
+
         results.addView(text("Por libro", 20, true))
-        results.addView(text("Los tiempos de libros distintos pueden solaparse; no deben sumarse para obtener el total.", 13))
-        result.byBook.forEach { (hash, time) ->
-            val name = books.firstOrNull { it.first == hash }?.second ?: hash.take(12)
-            results.addView(button("$name · ${duration(time)}") { book = hash; reload() })
+        results.addView(text("Los tiempos de libros distintos pueden solaparse; no deben sumarse para obtener el total. Toca un libro para filtrar.", 13))
+        val accent = getColor(R.color.bia_accent)
+        val longest = result.byBook.maxOfOrNull { it.second } ?: 0L
+        fun bookName(hash: String) = books.firstOrNull { it.first == hash }?.second ?: hash.take(12)
+        val shown = 10
+        result.byBook.take(shown).forEach { (hash, time) ->
+            results.addView(ReadingChartViews.barRow(this, "${bookName(hash)} · ${duration(time)}",
+                ReadingChartModel.fraction(time, longest), accent) { book = hash; reload() })
         }
+        if (result.byBook.size > shown) results.addView(button("Ver los ${result.byBook.size} libros") {
+            MaterialAlertDialogBuilder(this).setTitle("Por libro")
+                .setItems(result.byBook.map { (hash, time) -> "${bookName(hash)} · ${duration(time)}" }.toTypedArray()) { _, index ->
+                    book = result.byBook[index].first; reload()
+                }.setNegativeButton("Cerrar", null).show()
+        })
+
+        if (book == null) {
+            for ((title, rows) in listOf("Por autor" to result.insights.authors, "Por categoría" to result.insights.categories)) {
+                val observed = rows.mapNotNull { row -> row.observedMs?.takeIf { it > 0L }?.let { row to it } }
+                if (observed.size < 2) continue
+                val top = observed.sortedByDescending { it.second }.take(5)
+                results.addView(text(title, 20, true))
+                top.forEach { (row, ms) ->
+                    results.addView(ReadingChartViews.barRow(this, "${row.label} · ${duration(ms)} · ${row.books} obras",
+                        ReadingChartModel.fraction(ms, top.first().second), accent, null))
+                }
+                results.addView(text("Los ${top.size} con más tiempo registrado. Pueden solaparse; no sumar sus tiempos. El resto, en «Cartografía intelectual».", 12))
+            }
+        }
+        addTools()
     }
 
     private fun showPatterns(result: Result) {
