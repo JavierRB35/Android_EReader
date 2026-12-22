@@ -264,6 +264,9 @@ class SettingsActivity : AppCompatActivity() {
                 refreshUnifiedStatus()
             }
         }
+        action(setupCard, LibraryArrivalsActivity.TITLE) {
+            startActivity(Intent(this, LibraryArrivalsActivity::class.java))
+        }
         action(setupCard, "Diagnóstico del catálogo") { askCatalogueDiagnosis() }
         // Moved from the library screen (pantalla principal limpia); runs and reports there.
         action(setupCard, getString(R.string.central_missing_title)) {

@@ -193,7 +193,7 @@ internal object PcCatalogue {
      * 2 and 3 re-read the Windows packs once to complete the books already in
      * Room (year; then series and genres).
      */
-    private class Index(private val app: Context) : SQLiteOpenHelper(app.applicationContext, "pc_catalogue_v2.db", null, 4) {
+    private class Index(private val app: Context) : SQLiteOpenHelper(app.applicationContext, "pc_catalogue_v2.db", null, 5) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE entries(hash TEXT PRIMARY KEY, dir TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, shard INTEGER, pack TEXT NOT NULL)")
             db.execSQL("CREATE TABLE shards(n INTEGER PRIMARY KEY, name TEXT NOT NULL, sha TEXT NOT NULL, bytes INTEGER NOT NULL)")
@@ -203,6 +203,9 @@ internal object PcCatalogue {
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             createAdded(db)
+            // Schema 5: the books other devices had already added join the register; their date is the one in Room (at = 0).
+            if (oldVersion < 5) db.execSQL("INSERT OR IGNORE INTO arrivals(hash, device, at) " +
+                "SELECT e.hash, f.device, 0 FROM entries e JOIN device_files f ON f.pack = e.pack")
             if (oldVersion < 3) {
                 // Books already in Room lack year/series/genres: apply the Windows packs again (Room rows are only completed).
                 db.execSQL("DELETE FROM applied WHERE pack NOT LIKE 'd:%' AND pack <> 'own'")
@@ -218,6 +221,10 @@ internal object PcCatalogue {
             // Which device and sequence each applied device file (`d:<sha>`) belongs to (schema 4):
             // a device's older file is forgotten only when its newer one has been read.
             db.execSQL("CREATE TABLE IF NOT EXISTS device_files(pack TEXT PRIMARY KEY, device TEXT NOT NULL, seq INTEGER NOT NULL)")
+            // Register of the books another device (the updater service, another Android) added to the
+            // library, with the moment this device first saw them (schema 5). Kept even if the book later
+            // moves to another catalogue file; `at` = 0 means "use the date of the Room row".
+            db.execSQL("CREATE TABLE IF NOT EXISTS arrivals(hash TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL)")
         }
     }
 
@@ -245,7 +252,8 @@ internal object PcCatalogue {
     internal fun resetForTest(context: Context) {
         index(context).apply { delete("entries", null, null); delete("shards", null, null)
             delete("docs", null, null); delete("applied", null, null)
-            delete("own", null, null); delete("covers", null, null); delete("device_files", null, null) }
+            delete("own", null, null); delete("covers", null, null); delete("device_files", null, null)
+            delete("arrivals", null, null) }
         prefs(context).edit().clear().apply()
         cachedHashes = null
     }
@@ -258,6 +266,22 @@ internal object PcCatalogue {
         index(context).rawQuery("SELECT hash FROM entries", null).use { c -> while (c.moveToNext()) set += c.getString(0) }
         cachedHashes = key to set
         return set
+    }
+
+    /** A book another device added to the library; [at] is when this device first saw it (0 = unknown, use Room's date). */
+    data class Arrival(val hash: String, val device: String, val at: Long)
+
+    /**
+     * Register of the books added by other devices' catalogue files (the updater
+     * service and any other device that adds books). Windows' bulk catalogue and
+     * this device's own additions are not included. Read-only.
+     */
+    fun arrivals(context: Context): List<Arrival> {
+        val out = ArrayList<Arrival>()
+        index(context).rawQuery("SELECT hash, device, at FROM arrivals", null).use { c ->
+            while (c.moveToNext()) out += Arrival(c.getString(0), c.getString(1), c.getLong(2))
+        }
+        return out
     }
 
     /** Number of books in the catalogue, without reading their hashes. */
@@ -537,7 +561,7 @@ internal object PcCatalogue {
                     }
                 }
                 phase = "aplicar"
-                added += apply(app, db, local, key, file, deleted, names, tally)
+                added += apply(app, db, local, key, file, deleted, names, tally, device)
                 remember(local, key, device, entry.seq)
                 read++
             } catch (e: CancellationException) { throw e }
@@ -701,7 +725,8 @@ internal object PcCatalogue {
     private class Tally { var packs = 0; var books = 0; var completed = 0; var download = 0L }
 
     private suspend fun apply(context: Context, db: AppDatabase, local: SQLiteDatabase, packSha: String,
-                              file: File, deleted: Set<String>, names: Names, tally: Tally? = null): Int {
+                              file: File, deleted: Set<String>, names: Names, tally: Tally? = null,
+                              device: String? = null): Int {
         val started = PerfLog.now()
         var completedHere = 0
         val books = ArrayList<PackBook>()
@@ -711,6 +736,7 @@ internal object PcCatalogue {
                 book.format in setOf("EPUB", "MOBI")) books += book
         }
         var added = 0
+        val arrived = ArrayList<String>()
         val now = System.currentTimeMillis()
         for (chunk in books.chunked(500)) {
             currentCoroutineContext().ensureActive()
@@ -763,6 +789,7 @@ internal object PcCatalogue {
                             .distinctBy { it.lowercase(Locale.ROOT) })
                         db.refsDao().addBookCategory(BookCategoryCrossRef(id, names.category(category)))
                     added++
+                    arrived += book.hash
                 }
             }
         }
@@ -781,6 +808,10 @@ internal object PcCatalogue {
             }
             local.insertWithOnConflict("applied", null, ContentValues().apply { put("pack", packSha) },
                 SQLiteDatabase.CONFLICT_REPLACE)
+            // Register of what another device added: only records new on this device, first sighting kept.
+            if (device != null) for (hash in arrived) local.insertWithOnConflict("arrivals", null,
+                ContentValues().apply { put("hash", hash); put("device", device); put("at", now) },
+                SQLiteDatabase.CONFLICT_IGNORE)
             local.setTransactionSuccessful()
         } finally { local.endTransaction() }
         tally?.let { it.packs++; it.books += books.size; it.completed += completedHere }

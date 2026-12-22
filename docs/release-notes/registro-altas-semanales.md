@@ -1,0 +1,3 @@
+- Nuevo registro «Libros añadidos por semana»: muestra, semana a semana (de lunes a domingo), los libros que el servicio de actualización ha ido añadiendo a la biblioteca. Se abre desde el chip «Añadidos por semana» de la biblioteca o desde Ajustes, y al tocar un libro se abre su ficha.
+- El registro incluye los libros que el servicio ya había añadido antes de esta versión y se puede copiar como texto con «Copiar registro».
+- La fecha de cada libro es la del día en que esta app lo vio por primera vez al leer el catálogo, que puede ser posterior al día en que el servicio lo subió.

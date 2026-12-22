@@ -224,6 +224,10 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/shelf_finished"/>
                 <com.google.android.material.chip.Chip android:id="@+id/chipAbandoned" style="@style/Widget.BibliotecaIA.Filter"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/shelf_abandoned"/>
+                <!-- Not a shelf: opens the weekly register of books added by the updater service. -->
+                <com.google.android.material.chip.Chip android:id="@+id/chipArrivals" style="@style/Widget.BibliotecaIA.Filter"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:checkable="false" android:text="@string/library_arrivals"/>
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
         </LinearLayout>
