@@ -7,6 +7,15 @@
 - Pruebas realmente ejecutadas (emulador UX_Review_P6, Pixel 6, API 34, variante QA): cuelgue del lector antes 16/24 intentos atascados; después 0/24 (vertical), 0/20 («páginas»), 0/20 (dos deslizamientos seguidos) y 0/10 (giro durante la carga; en 9 de esos 10 el lector estaba en el último capítulo, así que esa tanda prueba poco). Nueva `EpubReaderLaunchTest.sameHeightChapterIsRevealedEvenWhenTheHiddenTextCannotScheduleAFrame`: falla sin el arreglo y pasa con él. En verde: `EpubReaderLaunchTest` 7/7 (con el tema de lectura por defecto; con el tema Sepia que tenía el emulador fallan 2 casos previos que comprueban el color de selección del tema oscuro), `EpubOpeningTest` 1/1, `EpubAnnotationMarksDeviceTest` 11/11, `EpubReadingJourneyDeviceTest` 2/2, `ReadiumMarkedTapDeviceTest` 2/2, `ReadiumNativeNoteBridgeDeviceTest` 3/3, `ReadiumReadingViewportDeviceTest` 1/1, `LibraryHomeUxDeviceTest` 13/13, `CompactLibraryHomeDeviceTest` 1/1, `BookDetailLaunchTest` 2/2, `BookDetailOrganizationDeviceTest` 4/4 (900×1900).
 - **Pendiente:** CI sobre el HEAD de la PR, suite JVM (no ejecutada en esta sesión), prueba física en el teléfono, fusión y publicación. Siguen abiertos el resto de hallazgos de la revisión (entre ellos «Cambiar a páginas» sin efecto perceptible).
 
+# Registro semanal de libros añadidos por el servicio (22/12/2026)
+
+- Petición del propietario: ver en la biblioteca un registro de los libros que añade cada semana el servicio activo. Se entiende por servicio el agente actualizador que publica su catálogo en `_Catalogo/_Dispositivos` como dispositivo `78f72` (ver `docs/qa/DIAGNOSTICO_0.1.370_CATALOGOS.md`). Rama `claude/project-thread-ew3mko`.
+- Implementado (CI y prueba en teléfono pendientes; sin compilación local, la nube no tiene el SDK de Android):
+  - `sync/PcCatalogue`: tabla `arrivals(hash, device, at)` en el índice local (esquema 5). `apply` anota las fichas nuevas que llegan de un catálogo de otro dispositivo, con el dispositivo de origen y el momento de la primera lectura; nunca las de Windows ni las propias. Al actualizar el índice se incorporan los libros de otros dispositivos ya leídos (`at` = 0: se usa `addedAt` de la ficha). Room no cambia de versión.
+  - `ui/LibraryArrivals` (agrupación por semana de lunes a domingo y textos) y `ui/LibraryArrivalsActivity` («Libros añadidos por semana», solo lectura, con «Copiar registro»; cada libro abre su ficha).
+  - Accesos: chip no seleccionable «Añadidos por semana» al final de los estantes de la biblioteca y botón en Ajustes → Biblioteca.
+- Límites: la fecha es la del día en que este dispositivo leyó el catálogo, no la del día en que el servicio subió el libro (el archivo de dispositivo v1 no lleva fecha por libro). El registro incluye cualquier otro dispositivo que añada libros; con más de un origen cada línea indica cuál. Es local: no se copia en el backup.
+- Pruebas permanentes: `LibraryArrivalsTest` (JVM) y dos casos nuevos en `PcCatalogueDeviceTest`.
 # Análisis de lectura en gráficos (22/12/2026)
 
 - Petición del propietario: que el análisis de actividad se pueda hacer de un vistazo con gráficos. Rama `claude/project-thread-9ylt2d`.

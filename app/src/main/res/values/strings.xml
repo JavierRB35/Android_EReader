@@ -10,6 +10,7 @@
     <string name="search_hint">Buscar por título, autor, categoría, etiqueta o colección</string>
 
     <string name="shelf_all">Todos</string>
+    <string name="library_arrivals">Añadidos por semana</string>
     <string name="shelf_favorites">Favoritos</string>
     <string name="shelf_pending">Sin empezar</string>
     <string name="shelf_want_to_read">Quiero leer</string>
