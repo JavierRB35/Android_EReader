@@ -376,6 +376,216 @@ class EpubReaderLaunchTest {
         }
     }
 
+    /**
+     * Revisión de UX 1.0 (bloqueante A1): el lector se quedaba para siempre en
+     * «Preparando el texto adaptable…». Un texto con la misma altura que el
+     * anterior no pide layout, y un TextView invalidado bajo la superficie
+     * oculta no puede programar un fotograma: nadie avisaba al lector.
+     */
+    @Test fun sameHeightChapterIsRevealedEvenWhenTheHiddenTextCannotScheduleAFrame() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
+        val previousMode = prefs.all["native_selection"] as? Boolean
+        prefs.edit().putBoolean("native_selection", true).commit()
+        val epub = File.createTempFile("book-same-height-", ".epub", context.filesDir)
+        Epub2RegressionFixture.write(epub)
+        val id = UUID.randomUUID().toString()
+        var activity: EpubReaderActivity? = null
+        try {
+            runBlocking {
+                AppDatabase.get(context).bookDao().insert(BookEntity(id = id, title = "Misma altura",
+                    authors = null, format = BookFormat.EPUB, fileName = epub.name,
+                    localPath = epub.absolutePath, contentHash = id.replace("-", ""),
+                    sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
+            }
+            val opened = instrumentation.startActivitySync(Intent(context, EpubReaderActivity::class.java)
+                .putExtra("book_id", id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as EpubReaderActivity
+            activity = opened
+            fun awaitShown(): Boolean {
+                var shown = false
+                for (step in 0 until 100) {
+                    instrumentation.runOnMainSync {
+                        val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
+                        shown = text != null && text.isShown && text.text.isNotBlank()
+                    }
+                    if (shown) return true
+                    Thread.sleep(100)
+                }
+                return false
+            }
+            assertTrue("El capítulo inicial debe mostrarse", awaitShown())
+            instrumentation.waitForIdleSync()
+            Thread.sleep(500)
+            val show = EpubReaderActivity::class.java.getDeclaredMethod(
+                "showNativeChapter", Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType, String::class.java,
+                Double::class.javaObjectType, Boolean::class.javaPrimitiveType)
+            show.isAccessible = true
+            val index = EpubReaderActivity::class.java.getDeclaredField("nativeIndex")
+            index.isAccessible = true
+            instrumentation.runOnMainSync {
+                // Como tras un toque: el texto queda invalidado y, al ocultarse la
+                // superficie en el mismo instante, ya no se vuelve a dibujar.
+                opened.findViewById<android.widget.TextView>(R.id.epub_native_text).invalidate()
+                // El mismo capítulo: mismo texto, misma altura, ningún layout nuevo.
+                show.invoke(opened, index.getInt(opened), 0, null, null, false)
+            }
+            assertTrue("El capítulo debe volver a mostrarse sin esperar a otro gesto", awaitShown())
+        } finally {
+            instrumentation.runOnMainSync { activity?.finish() }
+            instrumentation.waitForIdleSync()
+            if (previousMode == null) prefs.edit().remove("native_selection").commit()
+            else prefs.edit().putBoolean("native_selection", previousMode).commit()
+            epub.delete()
+        }
+    }
+
+    /**
+     * Paso de página por pantallas (decisión del propietario, 22/12/2026): un gesto avanza
+     * una pantalla sobre un límite de línea, sin saltarse ninguna; el capítulo adyacente
+     * solo se abre al final o al principio, y el anterior por su última pantalla.
+     */
+    @Test fun pageTurnsMoveOneScreenOnLineBoundariesAndChangeChapterOnlyAtTheEdges() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
+        val previousMode = prefs.all["native_selection"] as? Boolean
+        prefs.edit().putBoolean("native_selection", true).commit()
+        val epub = File.createTempFile("book-paging-", ".epub", context.filesDir)
+        Epub2RegressionFixture.write(epub)
+        val id = UUID.randomUUID().toString()
+        val longChapter = 22
+        var activity: EpubReaderActivity? = null
+        try {
+            runBlocking {
+                AppDatabase.get(context).bookDao().insert(BookEntity(id = id, title = "Paso de página",
+                    authors = null, format = BookFormat.EPUB, fileName = epub.name,
+                    localPath = epub.absolutePath, contentHash = id.replace("-", ""),
+                    sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
+            }
+            val opened = instrumentation.startActivitySync(Intent(context, EpubReaderActivity::class.java)
+                .putExtra("book_id", id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as EpubReaderActivity
+            activity = opened
+            val indexField = EpubReaderActivity::class.java.getDeclaredField("nativeIndex").apply { isAccessible = true }
+            val restoringField = EpubReaderActivity::class.java.getDeclaredField("nativeRestoring").apply { isAccessible = true }
+            val show = EpubReaderActivity::class.java.getDeclaredMethod(
+                "showNativeChapter", Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType, String::class.java,
+                Double::class.javaObjectType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+            val turn = EpubReaderActivity::class.java.getDeclaredMethod(
+                "turnNativePage", Int::class.javaPrimitiveType).apply { isAccessible = true }
+            fun text() = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
+            fun scroll() = text().parent as com.javierrb35.bibliotecaia.reader.annotations.SavedMarkScrollView
+            fun awaitChapter(index: Int): Boolean {
+                var ready = false
+                for (step in 0 until 150) {
+                    instrumentation.runOnMainSync {
+                        ready = indexField.getInt(opened) == index && !restoringField.getBoolean(opened) &&
+                            text().isShown && text().layout != null
+                    }
+                    if (ready) return true
+                    Thread.sleep(100)
+                }
+                return false
+            }
+            assertTrue("El lector debe abrir", awaitChapter(0))
+            instrumentation.runOnMainSync { show.invoke(opened, longChapter, 0, null, null, false) }
+            assertTrue("El capítulo largo debe mostrarse", awaitChapter(longChapter))
+            instrumentation.waitForIdleSync()
+
+            var before = 0; var viewport = 0; var lastSeen = 0
+            val tapAt = IntArray(2)
+            instrumentation.runOnMainSync {
+                val layout = text().layout
+                val pad = text().totalPaddingTop
+                before = scroll().scrollY
+                viewport = scroll().height
+                lastSeen = layout.getLineForVertical(before + viewport - pad - 1)
+                scroll().getLocationOnScreen(tapAt)
+                // Borde derecho, en el cuarto superior: el cursor que TextView deja en la línea
+                // tocada no debe hacer retroceder la pantalla recién pasada.
+                tapAt[0] += (scroll().width * .93f).toInt()
+                tapAt[1] += viewport / 4
+            }
+            val down = android.os.SystemClock.uptimeMillis()
+            for (action in intArrayOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action,
+                    tapAt[0].toFloat(), tapAt[1].toFloat(), 0)
+                instrumentation.sendPointerSync(event)
+                event.recycle()
+            }
+            instrumentation.waitForIdleSync()
+            Thread.sleep(600) // los fotogramas en los que TextView recolocaría su cursor
+            var after = 0
+            instrumentation.runOnMainSync {
+                val layout = text().layout
+                val pad = text().totalPaddingTop
+                after = scroll().scrollY
+                val firstNew = layout.getLineForVertical(after - pad)
+                org.junit.Assert.assertEquals("La pantalla debe empezar en un límite de línea",
+                    layout.getLineTop(firstNew) + pad, after)
+                assertTrue("No se puede saltar ninguna línea ($lastSeen → $firstNew)", firstNew <= lastSeen + 1)
+            }
+            assertTrue("Debe avanzar casi una pantalla, no menos de media (${after - before} de $viewport)",
+                after - before > viewport / 2 && after - before <= viewport)
+
+            instrumentation.runOnMainSync { assertTrue(scroll().pageBy(-1)) }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                val back = scroll().scrollY
+                assertTrue("Retroceder vuelve hacia la pantalla anterior ($back, $before, $after)",
+                    back < after && back <= before && after - back <= viewport + text().totalPaddingTop)
+            }
+
+            // Guardar un subrayado repinta el capítulo: la lectura no puede volver al principio.
+            val paint = EpubReaderActivity::class.java.getDeclaredMethod("paintNativeMarks")
+                .apply { isAccessible = true }
+            var reading = 0
+            instrumentation.runOnMainSync {
+                assertTrue(scroll().pageBy(1))
+                reading = scroll().scrollY
+                paint.invoke(opened)
+            }
+            instrumentation.waitForIdleSync()
+            Thread.sleep(600)
+            instrumentation.runOnMainSync {
+                org.junit.Assert.assertEquals("Repintar las marcas no debe mover la lectura",
+                    reading, scroll().scrollY)
+            }
+
+            // Al final del capítulo, y solo allí, el gesto abre el siguiente por el principio.
+            instrumentation.runOnMainSync {
+                scroll().scrollTo(0, text().height)
+                turn.invoke(opened, 1)
+            }
+            assertTrue("Al final debe abrir el capítulo siguiente", awaitChapter(longChapter + 1))
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                assertTrue("El capítulo siguiente se abre por su primera línea",
+                    scroll().scrollY <= text().totalPaddingTop)
+                // Un solo gesto hacia atrás desde el principio vuelve al capítulo anterior.
+                turn.invoke(opened, -1)
+            }
+            assertTrue("Al principio debe abrir el capítulo anterior", awaitChapter(longChapter))
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                val max = text().height - scroll().height
+                assertTrue("El capítulo largo debe ocupar varias pantallas", max > scroll().height)
+                org.junit.Assert.assertEquals("El capítulo anterior se abre por su última pantalla",
+                    max, scroll().scrollY)
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity?.finish() }
+            instrumentation.waitForIdleSync()
+            if (previousMode == null) prefs.edit().remove("native_selection").commit()
+            else prefs.edit().putBoolean("native_selection", previousMode).commit()
+            epub.delete()
+        }
+    }
+
     private fun assertReaderLaunches(epub: File) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

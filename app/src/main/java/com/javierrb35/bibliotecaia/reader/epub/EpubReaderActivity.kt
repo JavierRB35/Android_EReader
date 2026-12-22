@@ -618,11 +618,16 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }, onMarks = { overlapping ->
             SavedAnnotationSheet.show(this, repository, overlapping)
         }, onUnmarkedTap = {
-            if (nativeMode) toggleReadingControls()
+            // Decisión del propietario (22/12/2026): los bordes pasan de pantalla, el centro
+            // muestra u oculta los controles.
+            if (nativeMode) when (val zone = nativeScroll.tapZone()) {
+                0 -> toggleReadingControls()
+                else -> turnNativePage(zone)
+            }
         }, onMarkedLongPress = { marked ->
             SavedAnnotationSheet.show(this, repository, marked)
         }, onHorizontalSwipe = { direction ->
-            if (nativeMode && nativeChapter != null) showNativeChapter(nativeIndex + direction)
+            if (nativeMode) turnNativePage(direction)
         }, maySwipe = { !nativeSelectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         nativeScroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (nativeMode && nativeChapter != null && !nativeRestoring) {
@@ -736,6 +741,17 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }
     }
 
+    /**
+     * One screen forwards or backwards. Only at the end (or start) of the chapter does it
+     * move to the adjacent one, opening the previous chapter at its last screen.
+     */
+    private fun turnNativePage(direction: Int) {
+        if (nativeChapter == null || nativeRestoring || direction == 0) return
+        if (nativeScroll.pageBy(direction)) return
+        if (direction < 0) showNativeChapter(nativeIndex - 1, restoreFraction = 1.0)
+        else showNativeChapter(nativeIndex + 1)
+    }
+
     private fun showReadingSurface() {
         webFrame.visibility = if (nativeMode) View.GONE else View.VISIBLE
         nativeScroll.visibility = if (nativeMode) View.VISIBLE else View.GONE
@@ -783,9 +799,13 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                             nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
                             return true
                         }
-                        val layout = nativeText.layout ?: return true
-                        if (nativeText.isLayoutRequested || nativeScroll.isLayoutRequested ||
-                            nativeScroll.height == 0) return true
+                        val layout = nativeText.layout
+                        if (layout == null || nativeText.isLayoutRequested ||
+                            nativeScroll.isLayoutRequested || nativeScroll.height == 0) {
+                            // Still waiting: the visible loading surface keeps frames coming.
+                            loading.postInvalidateOnAnimation()
+                            return true
+                        }
                         nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
                         nativeScroll.scrollTo(0,
                             (layout.getLineTop(layout.getLineForOffset(offset)) +
@@ -809,7 +829,12 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                         return true
                     }
                 })
-                nativeScroll.invalidate()
+                // A chapter as tall as the previous one needs no new layout, and a
+                // TextView invalidated under the INVISIBLE scroll cannot schedule a
+                // frame (nor can the scroll itself): without this the listener was
+                // never called and the loading surface stayed forever.
+                nativeText.requestLayout()
+                loading.invalidate()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -922,6 +947,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         nativeText.setText(text, TextView.BufferType.SPANNABLE)
+        // setText leaves the cursor at offset 0 and TextView's next pre-draw scrolls it into
+        // view: saving an underline sent the reader back to the start of the chapter.
+        (nativeText.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
     }
 
     private fun showSavedTextMark(note: AnnotationEntity) {
@@ -1140,12 +1168,13 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val anchor = if (nativeMode && !nativeRestoring) visibleNativeOffset() else null
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.reader_font_percent, kotlin.math.round(fontScale * 100).toInt()))
-            .setItems(arrayOf(
+            .setItems(listOfNotNull(
                 "Tema: ${arrayOf("OLED", "Oscuro", "Sepia", "Claro")[themeIndex]}",
                 getString(R.string.reader_font_increase), getString(R.string.reader_font_decrease),
                 if (serif) "Tipografía sin remates" else "Tipografía con remates",
-                if (scroll) "Cambiar a páginas" else "Desplazamiento vertical"
-            ), null)
+                // Only «Diseño original» has two layouts; the adaptable text always turns by screens.
+                (if (scroll) "Cambiar a páginas" else "Desplazamiento vertical").takeIf { !nativeMode }
+            ).toTypedArray(), null)
             .setNegativeButton(R.string.reader_settings_done, null).show()
         // A normal setItems listener dismisses the dialog after every tap.
         // Only the size actions stay open; the remaining menu retains its existing behavior.

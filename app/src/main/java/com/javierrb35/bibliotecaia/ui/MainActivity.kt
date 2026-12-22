@@ -363,6 +363,10 @@ class MainActivity : AppCompatActivity() {
                 batchJob?.cancel()
             }
         }
+        // Registered before the selection callback, so an active selection is closed first.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = leaveSearch(clearQuery = true)
+        }.also { searchBack = it })
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
                 selection.clear()
@@ -381,6 +385,7 @@ class MainActivity : AppCompatActivity() {
         }
         search.setText(savedInstanceState?.getString(STATE_QUERY).orEmpty())
         queryFlow.value = search.text?.toString()?.trim().orEmpty()
+        setSearchCompact(!search.text.isNullOrBlank())
         search.doOnTextChanged { text, _, _, _ ->
             selection.clear()
             renderSelection()
@@ -388,6 +393,18 @@ class MainActivity : AppCompatActivity() {
             setSearchCompact(search.hasFocus() || !text.isNullOrBlank())
             suggestions = emptyList()
             renderSearchSuggestions()
+        }
+        // Closing the keyboard on an empty search means the search is over: the tabs,
+        // «Continuar leyendo» and the reading states come back. While the keyboard is
+        // open the bottom bar steps aside instead of covering the results.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
+            val visible = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+            if (visible != keyboardVisible) {
+                keyboardVisible = visible
+                if (!visible && search.hasFocus() && search.text.isNullOrBlank()) leaveSearch(clearQuery = false)
+                renderNavigationForKeyboard()
+            }
+            androidx.core.view.ViewCompat.onApplyWindowInsets(view, insets)
         }
 
         val shelves = findViewById<ChipGroup>(R.id.chipShelves)
@@ -405,7 +422,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.btnClearFilters).setOnClickListener {
-            search.text?.clear()
+            leaveSearch(clearQuery = true)
             advancedFilters.value = LibrarySearch.Filters()
             selection.clear()
             renderSelection()
@@ -908,7 +925,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.libraryQuickActions).visibility =
             if (controlsCollapsed || searchCompact) View.GONE else normal
         findViewById<View>(R.id.btnLibraryControls).visibility = normal
-        findViewById<View>(R.id.mainNavigation).visibility = normal
+        findViewById<View>(R.id.mainNavigation).visibility =
+            if (!active && keyboardVisible) View.GONE else normal
         findViewById<View>(R.id.bookSelectionBar).visibility = contextual
         findViewById<View>(R.id.bookBatchActions).visibility = contextual
         findViewById<TextView>(R.id.txtSelectedBooks).text =
@@ -1275,6 +1293,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var searchBack: androidx.activity.OnBackPressedCallback? = null
+    private var keyboardVisible = false
+
+    /** Ends the search mode; the focus moves to the screen so the field does not reopen the keyboard. */
+    private fun leaveSearch(clearQuery: Boolean) {
+        val search = findViewById<EditText>(R.id.txtSearch)
+        if (clearQuery) search.text?.clear()
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(search.windowToken, 0)
+        search.clearFocus()
+        findViewById<View>(R.id.libraryRoot).requestFocus()
+        setSearchCompact(search.hasFocus() || !search.text.isNullOrBlank())
+    }
+
+    private fun renderNavigationForKeyboard() {
+        if (selection.active) return
+        findViewById<View>(R.id.mainNavigation).visibility = if (keyboardVisible) View.GONE else View.VISIBLE
+    }
+
     private var controlsCollapsed = false
 
     /**
@@ -1283,6 +1320,7 @@ class MainActivity : AppCompatActivity() {
      */
     private var searchCompact = false
     private fun setSearchCompact(compact: Boolean) {
+        searchBack?.isEnabled = compact
         if (searchCompact == compact) return
         searchCompact = compact
         if (compact) controlsCollapsed = false

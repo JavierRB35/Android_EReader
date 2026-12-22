@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The normal phone layout fits in one viewport. Scrolling is retained only
-     for unusually short screens / large accessibility font sizes. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- «Leer» and «Descargar» stay pinned under the scrolling details, so the main
+     action is on screen on short phones and with large accessibility fonts. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/bookDetailScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bia_background"
+    android:orientation="vertical">
+<ScrollView
+    android:id="@+id/bookDetailScroll"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
     android:fillViewport="true"
     android:clipToPadding="false"
     android:scrollbars="none">
@@ -18,7 +23,7 @@
         android:paddingStart="20dp"
         android:paddingEnd="20dp"
         android:paddingTop="10dp"
-        android:paddingBottom="10dp">
+        android:paddingBottom="2dp">
 
         <TextView
             android:id="@+id/txtDetailTitle"
@@ -507,48 +512,6 @@
             android:layout_height="0dp"
             android:layout_weight="1" />
 
-        <!-- UX mejora 7: «Leer» and «Descargar» side by side, the two things a book is for. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="9dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnReadBook"
-                app:cornerRadius="18dp"
-                app:backgroundTint="@color/bia_accent"
-                android:textColor="@color/bia_background"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="48dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="@string/action_read_book"
-                android:textAllCaps="false"
-                android:textSize="16sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDownloadCentral"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                app:cornerRadius="18dp"
-                app:strokeColor="@color/bia_accent"
-                app:icon="@drawable/ic_ux_download"
-                app:iconTint="@color/bia_accent"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="@string/detail_download_short"
-                android:contentDescription="@string/central_download"
-                android:textColor="@color/bia_accent"
-                android:textAllCaps="false"
-                android:textSize="15sp"
-                android:visibility="gone" />
-        </LinearLayout>
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -597,3 +560,49 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+    <!-- UX mejora 7: «Leer» and «Descargar» side by side, the two things a book is for. -->
+    <LinearLayout
+        android:id="@+id/bookDetailPrimaryActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="10dp"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnReadBook"
+            app:cornerRadius="18dp"
+            app:backgroundTint="@color/bia_accent"
+            android:textColor="@color/bia_background"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="48dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="@string/action_read_book"
+            android:textAllCaps="false"
+            android:textSize="16sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDownloadCentral"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            app:cornerRadius="18dp"
+            app:strokeColor="@color/bia_accent"
+            app:icon="@drawable/ic_ux_download"
+            app:iconTint="@color/bia_accent"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="@string/detail_download_short"
+            android:contentDescription="@string/central_download"
+            android:textColor="@color/bia_accent"
+            android:textAllCaps="false"
+            android:textSize="15sp"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>
