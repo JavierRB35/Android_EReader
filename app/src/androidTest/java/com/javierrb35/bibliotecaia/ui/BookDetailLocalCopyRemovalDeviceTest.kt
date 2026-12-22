@@ -59,7 +59,10 @@ class BookDetailLocalCopyRemovalDeviceTest {
         ) as BookDetailActivity
         try {
             instrumentation.waitForIdleSync()
-            onView(withId(R.id.btnRemoveLocalCopy)).check(matches(isDisplayed())).perform(click())
+            // «Eliminar del dispositivo» lives in the book's ⋮ menu (revisión UX 1.0).
+            onView(withId(R.id.btnDeleteEverywhere)).check(matches(isDisplayed())).perform(click())
+            onView(withText(R.string.detail_remove_local_button))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isPlatformPopup()).perform(click())
             onView(withText(R.string.detail_remove_local_button))
                 .inRoot(isDialog()).perform(click())
             instrumentation.waitForIdleSync()
@@ -70,7 +73,7 @@ class BookDetailLocalCopyRemovalDeviceTest {
             assertEquals(original.absolutePath, retained!!.localPath)
             assertTrue(retained.favorite)
             assertEquals(0.45f, retained.progress, 0.001f)
-            onView(withId(R.id.btnRemoveLocalCopy)).check(matches(isDisplayed()))
+            onView(withId(R.id.btnDeleteEverywhere)).check(matches(isDisplayed()))
             assertFalse(activity.isFinishing)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }

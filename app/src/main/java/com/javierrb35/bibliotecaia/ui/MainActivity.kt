@@ -544,7 +544,8 @@ class MainActivity : AppCompatActivity() {
                 card.setOnClickListener(null)
             } else {
                 findViewById<TextView>(R.id.txtRecentBook).text = latest.title
-                val percent = (latest.progress.coerceIn(0f, 1f) * 100).toInt()
+                // Rounded like the book cards, so the same book never shows two percentages.
+                val percent = Math.round(latest.progress.coerceIn(0f, 1f) * 100)
                 val progressText = getString(R.string.bia_progress, percent)
                 findViewById<TextView>(R.id.txtRecentProgress).text =
                     if (recent.downloaded) progressText

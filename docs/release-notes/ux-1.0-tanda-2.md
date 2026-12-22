@@ -1,0 +1,4 @@
+- Ficha del libro: ahora muestra la portada, el año y la serie junto al título. Un título largo se ve entero al tocarlo.
+- Ficha del libro: «Eliminar del dispositivo» pasa al menú ⋮, junto a «Enviar a Kindle» y «Quitar de mi biblioteca», y deja de ocupar el centro de la pantalla.
+- Biblioteca: el porcentaje de «Continuar leyendo» coincide con el de la tarjeta del libro, y los libros sin empezar dicen «Sin empezar», igual que el filtro.
+- Biblioteca: con letra grande o en móviles estrechos, las pestañas «En mi dispositivo / Toda la biblioteca» ya no se cortan.
