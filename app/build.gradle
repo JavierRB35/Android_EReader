@@ -22,6 +22,9 @@ if (configuredVersionCode < 1 || configuredVersionCode > 2100000000) {
 }
 
 def qaRequested = project.findProperty('BIBLIOTECA_QA')?.toString() == 'true'
+// CI only: shrink the debug/QA build with the release rules so the emulator
+// suites exercise the same R8 processing as the published APK.
+def r8Requested = project.findProperty('BIBLIOTECA_R8')?.toString() == 'true'
 
 android {
     namespace 'com.javierrb35.bibliotecaia'
@@ -55,9 +58,16 @@ android {
                 manifestPlaceholders = [appLabel: 'BibliotecaAI QA']
                 buildConfigField 'boolean', 'QA_BUILD', 'true'
             }
+            if (r8Requested) {
+                minifyEnabled true
+                proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro',
+                    'proguard-instrumentation.pro'
+                testProguardFiles 'proguard-instrumentation.pro'
+            }
         }
         release {
-            minifyEnabled false
+            // Validado en emulador por .github/workflows/android-optimized-build.yml.
+            minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
