@@ -540,6 +540,22 @@ class EpubReaderLaunchTest {
                     back < after && back <= before && after - back <= viewport + text().totalPaddingTop)
             }
 
+            // Guardar un subrayado repinta el capítulo: la lectura no puede volver al principio.
+            val paint = EpubReaderActivity::class.java.getDeclaredMethod("paintNativeMarks")
+                .apply { isAccessible = true }
+            var reading = 0
+            instrumentation.runOnMainSync {
+                assertTrue(scroll().pageBy(1))
+                reading = scroll().scrollY
+                paint.invoke(opened)
+            }
+            instrumentation.waitForIdleSync()
+            Thread.sleep(600)
+            instrumentation.runOnMainSync {
+                org.junit.Assert.assertEquals("Repintar las marcas no debe mover la lectura",
+                    reading, scroll().scrollY)
+            }
+
             // Al final del capítulo, y solo allí, el gesto abre el siguiente por el principio.
             instrumentation.runOnMainSync {
                 scroll().scrollTo(0, text().height)

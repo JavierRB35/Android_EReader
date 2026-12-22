@@ -947,6 +947,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         nativeText.setText(text, TextView.BufferType.SPANNABLE)
+        // setText leaves the cursor at offset 0 and TextView's next pre-draw scrolls it into
+        // view: saving an underline sent the reader back to the start of the chapter.
+        (nativeText.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
     }
 
     private fun showSavedTextMark(note: AnnotationEntity) {

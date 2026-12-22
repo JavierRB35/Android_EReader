@@ -4,3 +4,4 @@
 - Lector EPUB: ya no se queda parado en «Preparando el texto adaptable…» al cambiar de capítulo después de tocar la página.
 - Lector: deslizar de lado o tocar el borde derecho o izquierdo avanza o retrocede una pantalla, sin cortar líneas. Solo al llegar al final del capítulo se pasa al siguiente (antes, deslizar saltaba un capítulo entero). Tocar el centro sigue mostrando u ocultando los controles. Igual en EPUB y en MOBI.
 - Lector: la opción «Cambiar a páginas», que no hacía nada en «Texto adaptable», solo aparece en «Diseño original», donde sí funciona.
+- Lector EPUB: subrayar un fragmento ya no devuelve la lectura al principio del capítulo.
