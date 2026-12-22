@@ -67,6 +67,7 @@
         </activity>
         <activity
             android:name=".ui.MainActivity"
+            android:windowSoftInputMode="stateHidden|adjustResize"
             android:exported="false" />
 
         <activity

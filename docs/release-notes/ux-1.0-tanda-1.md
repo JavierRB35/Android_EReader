@@ -1,0 +1,3 @@
+- Biblioteca: al terminar de buscar vuelven las pestañas «En mi dispositivo / Toda la biblioteca», «Continuar leyendo» y los estados de lectura. El botón Atrás sale de la búsqueda en lugar de cerrar la app, y «Limpiar filtros» también la cierra.
+- Biblioteca: el teclado ya no se abre solo al volver a la pantalla, y la barra inferior deja de tapar los resultados mientras escribes.
+- Ficha del libro: «Leer» y «Descargar» quedan siempre a la vista al pie de la pantalla, también en móviles pequeños o con letra grande.

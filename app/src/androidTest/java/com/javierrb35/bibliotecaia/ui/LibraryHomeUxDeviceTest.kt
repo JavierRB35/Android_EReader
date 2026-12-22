@@ -65,6 +65,38 @@ class LibraryHomeUxDeviceTest {
         }
     }
 
+    /** Revisión UX 1.0: leaving the search restores tabs and shelves, and Back does not close the app. */
+    @Test
+    fun backLeavesSearchAndRestoresTabsInsteadOfClosingTheApp() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                fun view(id: Int) = activity.findViewById<android.view.View>(id)
+                val search = activity.findViewById<EditText>(R.id.txtSearch)
+                org.junit.Assert.assertFalse("The search field must not take focus on launch", search.hasFocus())
+                org.junit.Assert.assertTrue(view(R.id.libraryQuickActions).isShown)
+                search.requestFocus()
+                search.setText("tolkien")
+                assertEquals(android.view.View.GONE, view(R.id.libraryQuickActions).visibility)
+                assertEquals(android.view.View.GONE, view(R.id.scrollShelves).visibility)
+                activity.onBackPressedDispatcher.onBackPressed()
+                org.junit.Assert.assertFalse(activity.isFinishing)
+                assertEquals("", search.text.toString())
+                org.junit.Assert.assertFalse(search.hasFocus())
+                assertEquals(android.view.View.VISIBLE, view(R.id.libraryQuickActions).visibility)
+                assertEquals(android.view.View.VISIBLE, view(R.id.scrollShelves).visibility)
+                // An empty focused field is also left with Back, without closing the app.
+                search.requestFocus()
+                assertEquals(android.view.View.GONE, view(R.id.libraryQuickActions).visibility)
+                activity.onBackPressedDispatcher.onBackPressed()
+                org.junit.Assert.assertFalse(activity.isFinishing)
+                assertEquals(android.view.View.VISIBLE, view(R.id.libraryQuickActions).visibility)
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test
     fun newReadingShelfLabelsAndSelectionSurviveRecreation() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
