@@ -65,7 +65,10 @@ jobs:
           emulator-boot-timeout: 600
           # Same shrinker rules as the published APK, applied to the isolated QA
           # variant so the launch and reading journeys run against R8 output.
-          script: sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true -PBIBLIOTECA_R8=true -Pandroid.testInstrumentationRunnerArguments.class=com.javierrb35.bibliotecaia.SplashActivityLaunchTest,com.javierrb35.bibliotecaia.MainActivityLaunchTest,com.javierrb35.bibliotecaia.BookDetailLaunchTest,com.javierrb35.bibliotecaia.EpubReaderLaunchTest,com.javierrb35.bibliotecaia.reader.mobi.MobiReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.EpubReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.sync.PcCatalogueDeviceTest,com.javierrb35.bibliotecaia.backup.BackupRestoreInstrumentedTest --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false
+          script: |
+            sh ./gradlew :app:connectedDebugAndroidTest -PBIBLIOTECA_QA=true -PBIBLIOTECA_R8=true -Pandroid.testInstrumentationRunnerArguments.class=com.javierrb35.bibliotecaia.SplashActivityLaunchTest,com.javierrb35.bibliotecaia.MainActivityLaunchTest,com.javierrb35.bibliotecaia.BookDetailLaunchTest,com.javierrb35.bibliotecaia.EpubReaderLaunchTest,com.javierrb35.bibliotecaia.reader.mobi.MobiReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.reader.epub.EpubReadingJourneyDeviceTest,com.javierrb35.bibliotecaia.sync.PcCatalogueDeviceTest,com.javierrb35.bibliotecaia.backup.BackupRestoreInstrumentedTest --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false
+            sh ./gradlew :app:assembleDebug -PBIBLIOTECA_QA=true -PBIBLIOTECA_R8=release --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false
+            sh scripts/android-optimized-launch.sh
 
       - name: Archive instrumented test report
         if: always()
