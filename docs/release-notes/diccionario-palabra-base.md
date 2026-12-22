@@ -1,0 +1,1 @@
+- Diccionario al seleccionar una palabra: los plurales, participios y verbos conjugados muestran ahora el significado de su palabra base («arracimados» muestra el de «arracimar») e indican de cuál viene. Si la palabra tiene además significado propio, como «vino», aparecen los dos.

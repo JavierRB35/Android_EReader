@@ -618,3 +618,9 @@ Estado: Implementado; verificado en emulador; pendiente comprobar en la tablet t
   - `publishedEntriesGainMetadataAddedLaterAndOtherDevicesFillOnlyEmptyFields`
   - `CatalogueRefreshTextTest`
 - Estado: Implementado; verificado en el emulador (Pixel 7a API 34, CI sintético). La causa en el teléfono queda pendiente del diagnóstico físico; véase `docs/qa/DIAGNOSTICO_0.1.370_CATALOGOS.md`.
+
+## 22/12/2026 · Diccionario automático: formas sin significado
+- Causa: `DictionaryLookup` mostraba solo la ficha literal del Wikcionario; en «arracimados» esta remite a «arracimado» y después a «arracimar». Además, el límite de tres acepciones ocultaba la forma verbal de palabras como «vino».
+- Corrección: `DictionaryLookup.resolve` sigue la remisión (máximo tres saltos y dos palabras base) hasta una ficha con significado. Si no puede leer la palabra base, conserva el texto literal. El panel indica «Viene de: …» y enlaza a la ficha mostrada.
+- Pruebas permanentes: `DictionaryLookupTest` (JVM) y `DictionaryLiveServiceTest.inflectedFormsReachTheMeaningOfTheirBaseWord` (Wikcionario real, solo en su flujo de CI).
+- Límite conocido: las palabras sin ficha propia en el Wikcionario siguen sin definición. Comprobación en el teléfono pendiente.
