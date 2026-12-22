@@ -1,0 +1,1 @@
+- Los EPUB grandes se abren antes a partir de la segunda vez: la comprobación de seguridad del archivo ya no se repite si el libro no ha cambiado.

@@ -50,7 +50,7 @@ internal object UpdateRuntime : Application.ActivityLifecycleCallbacks {
     }
 
     override fun onActivityResumed(activity: Activity) {
-        // Splash lasts only two seconds. Do not start a request there which
+        // Splash lasts under a second. Do not start a request there which
         // would be cancelled during navigation and consume the polling interval.
         if (activity is SplashActivity) return
         UpdateInstaller.resumeAfterPermission(activity)
