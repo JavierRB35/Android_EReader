@@ -1,0 +1,1 @@
+- La APK publicada se genera ahora optimizada: ocupa menos y carga menos código al arrancar.
