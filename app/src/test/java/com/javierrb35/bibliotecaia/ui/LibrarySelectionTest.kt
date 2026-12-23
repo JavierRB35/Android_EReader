@@ -42,12 +42,12 @@ class LibrarySelectionTest {
         val progress = mutableListOf<Int>()
         val result = LibraryBatch.run(listOf(1,2,3,4), { called.size == 3 }, { done, _ -> progress.add(done) }) {
             called.add(it)
-            if (it == 2) error("Fallo")
+            if (it == 2) error("El original no está en la carpeta.")
         }
         assertEquals(listOf(1,2,3), called)
         assertEquals(listOf(1,2,3), progress)
         assertEquals(2, result.completed)
-        assertEquals(listOf("Fallo"), result.failures)
+        assertEquals(listOf("El original no está en la carpeta."), result.failures)
         assertEquals(1, result.pending)
     }
 }

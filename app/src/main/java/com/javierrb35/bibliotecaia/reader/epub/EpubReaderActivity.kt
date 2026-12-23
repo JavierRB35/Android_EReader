@@ -1359,7 +1359,17 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             }
         }
         add(pub.tableOfContents.ifEmpty { pub.readingOrder })
-        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle(R.string.epub_contents).setItems(links.map { it.second }.toTypedArray()) {
+        // The index says where the reader is, and opens on that entry.
+        val here = EpubChapterNavigation.currentTocIndex(
+            links.map { it.first.url().toString() }, pub.readingOrder.map { it.url().toString() },
+            if (nativeMode) nativeChapter?.href else latest?.href?.toString())
+        val labels = links.mapIndexed { index, entry ->
+            if (index != here) entry.second as CharSequence
+            else SpannableString(entry.second + "  ·  estás aquí").apply {
+                setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        val contents = com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle(R.string.epub_contents).setItems(labels.toTypedArray()) {
             _, index ->
             val selected = links[index].first
             val selectedHref = selected.url().toString().substringBefore('#')
@@ -1374,18 +1384,14 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 navigator?.go(selected)
             }
         }.setNegativeButton("Cerrar", null).show()
+        if (here != null) contents.listView?.setSelection((here - 2).coerceAtLeast(0))
     }
 
     private fun showAnnotations() {
         if (annotations.isEmpty()) { toast("Aún no tienes notas ni marcadores en este libro."); return }
         com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle("Mis subrayados y anotaciones")
             .setItems(annotations.map { note ->
-                val kind = when (note.kind) {
-                    "HIGHLIGHT" -> "Subrayado"
-                    "BOOKMARK" -> "Marcador"
-                    else -> "Nota"
-                }
-                kind + " · " + (note.quote.ifBlank { note.body.ifBlank { "Punto de lectura" } }).take(100)
+                com.javierrb35.bibliotecaia.reader.ReaderDialogs.annotationLabel(note.kind, note.quote, note.body)
             }.toTypedArray()) { _, index ->
                 val note = annotations[index]
                 val hasTextMark = note.kind in setOf("NOTE", "HIGHLIGHT")

@@ -38,7 +38,7 @@ internal object LibraryBatch {
             catch (e: Exception) {
                 val name = describe(item)
                 failures.add((if (name.isBlank()) "" else "$name: ") +
-                    (e.message ?: "No se pudo completar el libro."))
+                    UserMessage.of(e, "No se pudo completar el libro."))
             }
             done++
             progress(done, items.size)

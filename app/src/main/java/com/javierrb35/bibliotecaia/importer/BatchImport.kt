@@ -20,7 +20,7 @@ internal object BatchImport {
         unique.forEachIndexed { index, item ->
             try { imported.add(importOne(item)) }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { failures.add(e.message ?: "Archivo no válido o inaccesible") }
+            catch (e: Exception) { failures.add(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "Archivo no válido o inaccesible")) }
             progress(index + 1, unique.size)
         }
         var centralError: String? = null
@@ -29,7 +29,7 @@ internal object BatchImport {
                 publishVerified(imported)
                 removeStaging(imported)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { centralError = e.message ?: "No se ha podido verificar la carpeta de la biblioteca." }
+            catch (e: Exception) { centralError = com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se ha podido verificar la carpeta de la biblioteca.") }
         }
         return Result(imported, failures, centralError)
     }

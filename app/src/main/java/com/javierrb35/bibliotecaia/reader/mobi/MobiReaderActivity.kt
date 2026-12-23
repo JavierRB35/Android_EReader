@@ -170,6 +170,7 @@ class MobiReaderActivity : AppCompatActivity(),
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         toolbar.addView(button("Buscar") { search() })
         toolbar.addView(button("Aa") { settings() })
+        toolbar.addView(button("Notas") { showAnnotations() })
         speechButton = button("Escuchar") { toggleSpeech() }
         toolbar.addView(speechButton)
         top.addView(HorizontalScrollView(this).apply {
@@ -532,6 +533,51 @@ class MobiReaderActivity : AppCompatActivity(),
                 else Toast.makeText(this, "No se encontró el texto.", Toast.LENGTH_SHORT).show()
             }.setNegativeButton("Cancelar", null).show()
     }
+    /** The book's own list of marks, as in the EPUB reader: read, go to, edit or delete each one. */
+    private fun showAnnotations() {
+        val saved = annotations.filter { it.deletedAt == null }
+        if (saved.isEmpty()) {
+            Toast.makeText(this, "Aún no tienes notas ni marcadores en este libro.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val dialogs = com.javierrb35.bibliotecaia.reader.ReaderDialogs
+        dialogs.builder(this).setTitle("Mis subrayados y anotaciones")
+            .setItems(saved.map { dialogs.annotationLabel(it.kind, it.quote, it.body) }.toTypedArray()) { _, index ->
+                val note = saved[index]
+                val hasTextMark = note.kind in setOf("NOTE", "HIGHLIGHT")
+                val choices = when (note.kind) {
+                    "HIGHLIGHT" -> arrayOf("Leer anotación", "Ir al texto", "Quitar subrayado")
+                    "NOTE" -> arrayOf("Leer anotación", "Ir al texto", "Editar nota", "Eliminar anotación")
+                    else -> arrayOf("Ir al texto", "Editar nota", "Eliminar anotación")
+                }
+                dialogs.builder(this).setTitle(note.quote.ifBlank { "Anotación" }.take(120))
+                    .setItems(choices) { _, selected ->
+                        if (hasTextMark && selected == 0) {
+                            SavedAnnotationSheet.show(this, repository, listOf(note))
+                        } else when (if (hasTextMark) selected - 1 else selected) {
+                            // A visit: it shows the passage without rewriting the reading position.
+                            0 -> if (loaded) showChunk(parseOffset(note.locator), recordPosition = false)
+                            1 -> if (note.kind == "HIGHLIGHT") removeAnnotation(note, "No se pudo quitar el subrayado.")
+                                else AnnotationEditor.edit(this, note)
+                            2 -> dialogs.builder(this).setTitle("Eliminar anotación")
+                                .setMessage("¿Quieres eliminar esta anotación? El libro original no cambiará.")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Eliminar") { _, _ ->
+                                    removeAnnotation(note, "No se pudo eliminar la anotación.")
+                                }.show()
+                        }
+                    }.setNegativeButton("Cerrar", null).show()
+            }.setNegativeButton("Cerrar", null).show()
+    }
+
+    private fun removeAnnotation(note: AnnotationEntity, failure: String) {
+        lifecycleScope.launch {
+            try { repository.setDeleted(note.id, true) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { Toast.makeText(this@MobiReaderActivity, failure, Toast.LENGTH_LONG).show() }
+        }
+    }
+
     private fun settings() {
         val at = visibleOffset()
         val options = arrayOf(getString(R.string.reader_font_increase), getString(R.string.reader_font_decrease),
@@ -595,7 +641,7 @@ class MobiReaderActivity : AppCompatActivity(),
                 throw cancelled
             } catch (_: Exception) { false }
             android.widget.Toast.makeText(this@MobiReaderActivity,
-                if (saved) "Marcador guardado. Está en «Conocimiento»." else "No se pudo guardar el marcador.",
+                if (saved) "Marcador guardado. Está en «Notas»." else "No se pudo guardar el marcador.",
                 android.widget.Toast.LENGTH_SHORT).show()
         }
     }

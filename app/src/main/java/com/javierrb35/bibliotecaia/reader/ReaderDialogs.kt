@@ -54,6 +54,30 @@ object ReaderDialogs {
             .coerceIn(0, 3)
     }
 
+    /**
+     * One row of a reader's «Notas» list: what it is and the marked passage and, underneath,
+     * what the reader wrote. Before, a note with a passage never showed its own text.
+     */
+    internal fun annotationLines(kind: String, quote: String, body: String): Pair<String, String?> {
+        fun clean(value: String) = value.trim().replace(Regex("\\s+"), " ")
+        val name = when (kind) { "HIGHLIGHT" -> "Subrayado"; "BOOKMARK" -> "Marcador"; else -> "Nota" }
+        val passage = clean(quote); val written = clean(body)
+        return when {
+            passage.isNotEmpty() -> "$name · «${passage.take(100)}»" to written.take(160).ifEmpty { null }
+            written.isNotEmpty() -> "$name · ${written.take(160)}" to null
+            else -> "$name · Punto de lectura" to null
+        }
+    }
+
+    internal fun annotationLabel(kind: String, quote: String, body: String): CharSequence {
+        val (first, second) = annotationLines(kind, quote, body)
+        if (second == null) return first
+        return android.text.SpannableString("$first\n$second").apply {
+            setSpan(android.text.style.RelativeSizeSpan(0.88f), first.length + 1, length, 0)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), first.length + 1, length, 0)
+        }
+    }
+
     private fun tint(dialog: AlertDialog, palette: ReaderPalette) {
         val decor = dialog.window?.decorView ?: return
         val shape = (decor.background as? InsetDrawable)?.drawable as? MaterialShapeDrawable

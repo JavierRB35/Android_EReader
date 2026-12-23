@@ -107,7 +107,7 @@ object SharedLibrary {
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) {
         recordFailure(context, e)
-        Result(0, listOf(e.message ?: "No se pudo leer el catálogo de la biblioteca."))
+        Result(0, listOf(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo leer el catálogo de la biblioteca.")))
     }
 
     suspend fun refreshCatalogue(context: Context, db: AppDatabase, expectedUri: Uri? = null): Result =
