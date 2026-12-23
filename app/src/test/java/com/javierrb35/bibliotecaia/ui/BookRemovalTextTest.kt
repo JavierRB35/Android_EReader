@@ -31,7 +31,7 @@ class BookRemovalTextTest {
         for (text in listOf(BookRemovalText.singleMessage("Dune"), BookRemovalText.batchMessage("• Dune (EPUB)"))) {
             assertTrue(text, text.contains("este dispositivo"))
             assertTrue(text, text.contains("seguirá") || text.contains("seguirán"))
-            assertTrue(text, text.contains("biblioteca compartida"))
+            assertTrue(text, text.contains("carpeta de la biblioteca"))
             assertTrue(text, text.contains("otros dispositivos"))
         }
         assertTrue(BookRemovalText.singleMessage("Dune").contains("«Dune»"))
