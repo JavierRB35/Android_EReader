@@ -47,9 +47,10 @@ object AnnotationEditor {
             filters = arrayOf(android.text.InputFilter.LengthFilter(100000))
         }
         container.addView(input)
-        val dialog = MaterialAlertDialogBuilder(activity).setTitle(title).setView(container)
+        val dialog = com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(activity).setTitle(title).setView(container)
             .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", null).create()
         dialog.setOnShowListener {
+            com.javierrb35.bibliotecaia.reader.ReaderDialogs.applyTo(dialog, activity)
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val button = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
                 button.isEnabled = false

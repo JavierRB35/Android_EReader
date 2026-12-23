@@ -156,7 +156,15 @@ class MobiReaderActivity : AppCompatActivity(),
         bookId = intent.getStringExtra("book_id") ?: run { finish(); return }
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         toolbar = LinearLayout(this)
-        toolbar.addView(button("Volver") { finish() })
+        // Revisión UX 1.0: same back arrow as the EPUB reader, not a text button.
+        toolbar.addView(button("") { finish() }.apply {
+            setIconResource(R.drawable.ic_editorial_back)
+            iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START
+            iconSize = dp(24)
+            iconPadding = 0
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Volver a la biblioteca"
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         toolbar.addView(button("Buscar") { search() })
         toolbar.addView(button("Aa") { settings() })
         speechButton = button("Escuchar") { toggleSpeech() }
@@ -269,6 +277,15 @@ class MobiReaderActivity : AppCompatActivity(),
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         noteRow = LinearLayout(this).apply {
+            // One tap saves the bookmark, as in EPUB; a long press adds a note to it.
+            addView(button("Marcador") { if (loaded) saveBookmark(locator(visibleOffset())) }.apply {
+                contentDescription = "Guardar marcador en esta posición. Mantén pulsado para añadirle una nota"
+                setOnLongClickListener {
+                    if (loaded) AnnotationEditor.show(this@MobiReaderActivity,
+                        bookId, locator(visibleOffset()), "", "BOOKMARK")
+                    true
+                }
+            })
             addView(button("Nota") {
                 if (loaded) AnnotationEditor.show(this@MobiReaderActivity,
                     bookId, locator(visibleOffset()), "", "NOTE")
@@ -372,7 +389,7 @@ class MobiReaderActivity : AppCompatActivity(),
         content.text = text.substring(offset, endOffset)
         scroll.scrollTo(0, 0)
         paintMarks()
-        status.text = "${title} · MOBI texto · ${(offset * 100L / text.length)} %"
+        status.text = "${title} · ${(offset * 100L / text.length)} %"
         if (recordPosition) savePosition(offset)
         content.post { activityCapture.stateChanged() }
     }
@@ -483,7 +500,7 @@ class MobiReaderActivity : AppCompatActivity(),
     private fun search() {
         if (!loaded) return
         val query = EditText(this).apply { hint = "Texto del libro"; setSingleLine() }
-        MaterialAlertDialogBuilder(this).setTitle("Buscar en el libro").setView(query)
+        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle("Buscar en el libro").setView(query)
             .setPositiveButton("Buscar") { _, _ ->
                 val term = query.text.toString().trim()
                 if (term.isEmpty()) return@setPositiveButton
@@ -497,8 +514,10 @@ class MobiReaderActivity : AppCompatActivity(),
         val at = visibleOffset()
         val options = arrayOf(getString(R.string.reader_font_increase), getString(R.string.reader_font_decrease),
             "OLED", "Oscuro", "Sepia", "Claro")
-        fun sizeTitle() = getString(R.string.reader_font_sp, preferences.getFloat("size", 20f).toInt())
-        val dialog = MaterialAlertDialogBuilder(this).setTitle(sizeTitle())
+        // Shown as a percentage like the EPUB reader (20 sp is 100 %).
+        fun sizeTitle() = getString(R.string.reader_font_percent,
+            kotlin.math.round(preferences.getFloat("size", 20f) * 5f).toInt())
+        val dialog = com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle(sizeTitle())
             .setItems(options, null).setNegativeButton(R.string.reader_settings_done, null).show()
         dialog.listView?.setOnItemClickListener { _, _, which, _ ->
             if (which < 2) {
@@ -512,6 +531,8 @@ class MobiReaderActivity : AppCompatActivity(),
             } else {
                 dialog.dismiss()
                 preferences.edit().putInt("theme", which - 2).apply()
+                // One reading theme for every book, whatever its format.
+                getSharedPreferences("epub_reader", MODE_PRIVATE).edit().putInt("theme", which - 2).apply()
                 applySettings()
             }
         }
@@ -543,8 +564,23 @@ class MobiReaderActivity : AppCompatActivity(),
         }
         applySettings()
     }
+    private fun saveBookmark(locator: String) {
+        lifecycleScope.launch {
+            val saved = try {
+                repository.addAnnotation(bookId, locator, "", "", "BOOKMARK")
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { false }
+            android.widget.Toast.makeText(this@MobiReaderActivity,
+                if (saved) "Marcador guardado. Está en «Conocimiento»." else "No se pudo guardar el marcador.",
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    /** The theme chosen in the EPUB reader is inherited; before, MOBI kept its own. */
+    private fun readingTheme() = com.javierrb35.bibliotecaia.reader.ReaderDialogs.themeIndex(this)
     private fun applySettings() {
-        val theme = preferences.getInt("theme", 0).coerceIn(0, 3)
+        val theme = readingTheme()
         val palette = ReaderPalette.at(theme)
         root.setBackgroundColor(palette.background)
         content.setTextColor(palette.foreground)
