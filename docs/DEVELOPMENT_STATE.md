@@ -1,3 +1,14 @@
+# Revisión de UX para la 1.0: tanda 4b (23/12/2026)
+
+- Rama `claude/project-thread-86jxff`. **Verificado localmente** en emulador (AVD Pixel 6, variante QA): 416 pruebas JVM y 62 pruebas de dispositivo en 16 clases, sin fallos; las de ficha a 900×1900/440. **Pendiente:** prueba física en el teléfono y con Drive real.
+- **Comprobación de las tandas 3 y 4a** (escritas en la nube sin emulador): la bienvenida no cabía en 720×1280 con letra ×1,3 y, tras conectar, se quedaba en «En mi dispositivo» vacío. Corregido en `MainActivity` (`welcomeShown`, `justConnected`), `activity_main.xml` y `StorageSetupWizard` (botones apilados). Resultados de búsqueda del EPUB separados y con el capítulo como pie.
+- **IA:** `AiSetupActivity` muestra solo Gemini con tres pasos; Groq, respaldo, OpenRouter, Cloudflare y el modelo quedan bajo «Más proveedores» (abierto si ya hay clave de alguno).
+- **Errores:** `ui/UserMessage.of(error, frase)` deja pasar los mensajes propios de la app en español y sustituye los del sistema por una frase; el detalle va a Logcat. Aplicado en biblioteca, ficha, Ajustes, asistente de carpeta, lectores, Kindle y actualizaciones. Los resúmenes de `PcCatalogue` y `AutoCatalogWorker` siguen incluyendo `e.message`.
+- **Biblioteca:** `BookAdapter` pinta «Empezado» si el libro ya se abrió; `refreshRecentCard()` también al terminar una importación o descarga; orden «Por defecto» en lugar de «Relevancia» cuando no se busca.
+- **Ajustes:** avisos de actualización como interruptor con estado (refleja el permiso de Android y abre sus ajustes para cambiarlo); «Diagnóstico del catálogo» pasa a «Opciones avanzadas»; aviso bajo «Recuperar archivos ausentes» y «Catalogar toda la biblioteca».
+- **Lector:** `MobiReaderActivity` con flecha de volver, letra en %, marcador de un toque y tema compartido con EPUB (`ReaderDialogs.themeIndex`, preferencia `epub_reader/theme`). `ReaderDialogs.builder` pinta los diálogos del lector con la paleta Sepia/Claro. El panel de definición (`DefinitionUi`) no se ha tocado.
+- **Sin prueba automática:** bienvenida y aterrizaje tras conectar (necesitan instalación vacía y el selector del sistema), y el refresco de «Continuar leyendo» tras una descarga; vistos a mano en el emulador salvo este último.
+
 # Revisión de UX para la 1.0: tanda 4a, lector (23/12/2026)
 
 - Rama `claude/project-thread-86jxff`. **Escrita en la nube sin compilación local ni emulador**: la verificación es el CI de la PR; el aspecto de la barra de selección depende del dispositivo y queda pendiente de verlo en emulador y teléfono.
