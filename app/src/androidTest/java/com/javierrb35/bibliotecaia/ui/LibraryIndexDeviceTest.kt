@@ -150,8 +150,51 @@ class LibraryIndexDeviceTest {
             assertEquals(690, LibraryIndex.count(db, request))
             // A damaged index is detected and rebuilt.
             db.openHelper.writableDatabase.execSQL("DELETE FROM library_search_v1 WHERE id='b1'")
+            assertFalse("a small library has no index to compare", LibraryIndex.verify(db))
+            dao.insertBooksIgnore((1000..LibraryIndex.LARGE_LIBRARY + 1000).map { book(it, "Relleno $it", "Otra") })
             LibraryIndex.forget(db)
+            // Opening the list trusts the triggers; the comparison runs later and repairs it.
+            assertTrue(ids(db, "soledad").isEmpty())
+            assertTrue(LibraryIndex.verify(db))
             assertEquals(setOf("b1"), ids(db, "soledad"))
+            assertFalse(LibraryIndex.verify(db))
+        } finally { db.close() }
+    }
+
+    /** Device view and «Continuar leyendo»: found without scanning 152.604 rows, and always current. */
+    @Test fun shelfFollowsDownloadsOpeningsRemovalsAndReplacements() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        fun local() = LibraryIndex.localDocuments(db).map { it.book.id }.toSet()
+        fun opened() = LibraryIndex.recentlyOpened(db, 10).map { it.id }
+        try {
+            val dao = db.backupDao()
+            // Books that were there before the shelf existed.
+            dao.insertBooksIgnore(listOf(book(1, "Uno", "A", local = "/x/1"), book(2, "Dos", "B"),
+                book(3, "Tres", "C").copy(lastOpenedAt = 30)))
+            assertEquals(setOf("b1"), local())
+            assertEquals(listOf("b3"), opened())
+            // Later changes, through Room and plain SQL.
+            dao.insertBooksIgnore(listOf(book(4, "Cuatro", "D", local = "/x/4").copy(lastOpenedAt = 40)))
+            db.bookDao().update(requireNotNull(db.bookDao().findById("b2")).copy(localPath = "/x/2", lastOpenedAt = 50))
+            assertEquals(setOf("b1", "b2", "b4"), local())
+            assertEquals(listOf("b2", "b4", "b3"), opened())
+            val sql = db.openHelper.writableDatabase
+            sql.execSQL("UPDATE books SET localPath='' WHERE id='b1'")
+            sql.execSQL("DELETE FROM books WHERE id='b4'")
+            sql.execSQL("INSERT OR REPLACE INTO books SELECT * FROM books WHERE id='b2'")
+            assertEquals(setOf("b2"), local())
+            assertEquals(listOf("b2", "b3"), opened())
+            // The lookup goes through the shelf, never over every book.
+            val plan = sql.query("EXPLAIN QUERY PLAN SELECT b.* FROM books b WHERE b.id IN (SELECT id FROM library_shelf_v1) AND b.localPath != ''")
+                .use { c -> buildList { while (c.moveToNext()) add(c.getString(3)) } }
+            assertTrue(plan.toString(), plan.any { it.contains("USING INDEX sqlite_autoindex_books_1") })
+            // A damaged shelf is found and repaired by the background check.
+            dao.insertBooksIgnore((1000..LibraryIndex.LARGE_LIBRARY + 1000).map { book(it, "Relleno $it", "Otra") })
+            sql.execSQL("DELETE FROM library_shelf_v1")
+            assertTrue(local().isEmpty())
+            assertTrue(LibraryIndex.verify(db))
+            assertEquals(setOf("b2"), local())
         } finally { db.close() }
     }
 
