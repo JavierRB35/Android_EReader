@@ -708,6 +708,17 @@ class EpubReaderLaunchTest {
             } finally {
                 fontPrefs.edit().putFloat("font", originalScale).commit()
             }
+            // The index says which chapter the reader is in.
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(
+                activity.getString(R.string.epub_contents))).perform(androidx.test.espresso.action.ViewActions.click())
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(
+                org.hamcrest.Matchers.containsString("estás aquí")))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                .check(androidx.test.espresso.assertion.ViewAssertions.matches(
+                    androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Cerrar"))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                .perform(androidx.test.espresso.action.ViewActions.click())
             // A second tap hides them again; no redundant «Concentración» action remains and
             // page turns never depend on an on-screen chapter arrow.
             val scrollShown = nativeScroll.scrollY

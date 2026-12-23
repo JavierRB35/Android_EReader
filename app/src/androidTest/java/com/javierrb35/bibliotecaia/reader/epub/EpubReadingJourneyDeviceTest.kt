@@ -122,7 +122,12 @@ class EpubReadingJourneyDeviceTest {
         val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
         val oldMode = prefs.all["native_selection"] as? Boolean
         prefs.edit().putBoolean("native_selection", true).commit()
+        // The sample has a fixed hash: what an earlier run on this installation left behind
+        // (the book and its activity, which no DAO deletes) must not block or feed this one.
+        database.openHelper.writableDatabase.execSQL(
+            "DELETE FROM reading_activity WHERE bookHash = ?", arrayOf(hash))
         runBlocking {
+            database.bookDao().findByHash(hash)?.let { database.backupDao().deleteBookRow(it.id) }
             database.bookDao().insert(BookEntity(id = id, title = "Historial EPUB", authors = null,
                 format = BookFormat.EPUB, fileName = epub.name, localPath = epub.absolutePath,
                 contentHash = hash, sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
@@ -285,7 +290,10 @@ class EpubReadingJourneyDeviceTest {
                     isAccessible = true
                 }.invoke(reopened)
             }
-            onView(withText("Nota · $quote")).perform(click())
+            // Tanda 5: the row shows the marked passage and, under it, what the reader wrote.
+            onView(withText(org.hamcrest.Matchers.allOf(
+                org.hamcrest.Matchers.containsString("Nota · «$quote»"),
+                org.hamcrest.Matchers.containsString("Nota EPUB real")))).perform(click())
             onView(withText("Leer anotación")).perform(click())
             onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
             onView(withText("Cerrar")).perform(click())

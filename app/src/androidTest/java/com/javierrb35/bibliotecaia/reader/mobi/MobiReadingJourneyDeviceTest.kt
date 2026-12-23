@@ -362,6 +362,11 @@ class MobiReadingJourneyDeviceTest {
             waitUntil("One tap must save a bookmark without opening an editor") {
                 runBlocking { database.readingDao().observeAnnotations(id).first() }.any { it.kind == "BOOKMARK" }
             }
+            // Tanda 5: MOBI has its own «Notas» list, as EPUB does.
+            showControls(opened)
+            onView(withText("Notas")).perform(click())
+            onView(withText("Marcador · Punto de lectura")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
         } finally {
             activity?.let { if (!it.isFinishing) finish(it) }
             prefs.edit().apply {
