@@ -59,17 +59,41 @@ class AiSetupActivity : AppCompatActivity() {
             addView(layout)
         })
 
-        header(layout, "Configurar inteligencia artificial")
-        hint(layout, "Gemini → Groq → OpenRouter → Cloudflare. Cada proveedor es opcional; los respaldos nuevos requieren autorización explícita.")
+        header(layout, "Configurar la IA")
+        // Revisión UX 1.0: one provider is enough; the screen opens with it alone.
+        hint(layout, "Para preguntar a la IA sobre tus libros solo hace falta una clave gratuita de Google (Gemini):\n\n" +
+            "1. Pulsa «Obtener clave de Gemini» y entra con tu cuenta de Google.\n" +
+            "2. Copia la clave y pégala aquí.\n" +
+            "3. Pulsa «Guardar clave Gemini».\n\n" +
+            "La clave se guarda cifrada en este dispositivo.")
 
-        addProvider(layout, AiClients.GEMINI, "Gemini", "Proveedor principal", AiClients.GEMINI_KEYS_URL)
-        modelButton = action(layout, getString(R.string.ai_gemini_model_label, AiModelSettings.current(this))) {
+        addProvider(layout, AiClients.GEMINI, "Gemini", "la IA de Google", AiClients.GEMINI_KEYS_URL)
+
+        // Everything else is optional and stays folded unless it is already in use.
+        val more = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val othersInUse = listOf(AiClients.GROQ, AiClients.OPENROUTER, AiClients.CLOUDFLARE)
+            .any { !AiKeyStore.getKey(this, it).isNullOrBlank() }
+        more.visibility = if (othersInUse) View.VISIBLE else View.GONE
+        lateinit var moreToggle: MaterialButton
+        fun renderToggle() {
+            moreToggle.text = if (more.visibility == View.VISIBLE) "Ocultar más proveedores" else "Más proveedores"
+        }
+        section(layout, "Opcional")
+        hint(layout, "Otros servicios gratuitos que responden cuando Gemini no puede, y el modelo de Gemini que se usa.")
+        moreToggle = action(layout, "") {
+            more.visibility = if (more.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            renderToggle()
+        }
+        renderToggle()
+        layout.addView(more)
+
+        modelButton = action(more, getString(R.string.ai_gemini_model_label, AiModelSettings.current(this))) {
             chooseGeminiModel()
         }
-        addProvider(layout, AiClients.GROQ, "Groq", "Proveedor de respaldo", AiClients.GROQ_KEYS_URL)
+        addProvider(more, AiClients.GROQ, "Groq", "responde si Gemini no puede", AiClients.GROQ_KEYS_URL)
 
-        section(layout, "Respaldo automático")
-        hint(layout, "Si Gemini agota su cuota, falla temporalmente o supera el tiempo de espera, Groq puede recibir la misma consulta y sus fragmentos. Se activa por defecto al guardar una clave Groq; puedes desactivarlo aquí.")
+        section(more, "Usar Groq cuando Gemini falle")
+        hint(more, "Si Gemini ha agotado su límite gratuito, falla o tarda demasiado, la misma pregunta y los mismos pasajes del libro se envían a Groq. Se activa al guardar una clave de Groq; puedes desactivarlo aquí.")
         fallback = SwitchMaterial(this).apply {
             text = "Usar Groq automáticamente"
             contentDescription = "Respaldo automático con Groq"
@@ -77,21 +101,21 @@ class AiSetupActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.bia_text))
             minHeight = dp(48)
         }
-        layout.addView(fallback)
-        fallbackStatus = statusView(layout)
+        more.addView(fallback)
+        fallbackStatus = statusView(more)
         fallback.setOnCheckedChangeListener { _, checked ->
             AiFallbackConsent.setEnabled(this, checked)
             refreshFallback()
         }
         refreshFallback()
-        addProvider(layout, AiClients.OPENROUTER, "OpenRouter", "Respaldo gratuito", AiClients.OPENROUTER_KEYS_URL)
-        addExtraConsent(layout, AiClients.OPENROUTER, "Autorizar OpenRouter (solo modelos gratuitos sin entrenamiento ni retención)")
-        hint(layout, "Se solicita el enrutador gratuito, sin modelos de pago. Desactiva también el registro y uso de datos en tu cuenta de OpenRouter.")
-        addProvider(layout, AiClients.CLOUDFLARE, "Cloudflare", "Respaldo Workers AI", AiClients.CLOUDFLARE_KEYS_URL)
-        addExtraConsent(layout, AiClients.CLOUDFLARE, "Autorizar Cloudflare; confirmo que mi cuenta usa Workers Free")
-        hint(layout, "Usa exclusivamente el plan Workers Free. Si activas Workers Paid fuera de la aplicación, Cloudflare puede cobrar por superar su cuota. La aplicación no verifica el plan ni lo cambia.")
-        hint(layout, "Las claves se guardan cifradas en este dispositivo. La prueba usa una consulta de ejemplo, nunca tus libros. Los fragmentos reales solo se envían cuando consultas la IA.")
-        layout.requestFocus()
+        addProvider(more, AiClients.OPENROUTER, "OpenRouter", "otro servicio gratuito", AiClients.OPENROUTER_KEYS_URL)
+        addExtraConsent(more, AiClients.OPENROUTER, "Permitir que OpenRouter responda (solo modelos gratuitos)")
+        hint(more, "Solo se usan modelos gratuitos. En tu cuenta de OpenRouter, desactiva también que guarden o usen tus consultas.")
+        addProvider(more, AiClients.CLOUDFLARE, "Cloudflare", "otro servicio gratuito", AiClients.CLOUDFLARE_KEYS_URL)
+        addExtraConsent(more, AiClients.CLOUDFLARE, "Permitir que Cloudflare responda; mi cuenta es la gratuita")
+        hint(more, "Usa solo el plan gratuito de Cloudflare (Workers Free). Si contratas el de pago, Cloudflare puede cobrarte al superar el límite; la app no lo comprueba ni lo cambia.")
+        hint(more, "Al probar una clave se envía una pregunta de ejemplo, nunca tus libros. Los pasajes de un libro solo se envían cuando preguntas a la IA.")
+        (more.parent as View).requestFocus()
     }
 
     private fun addProvider(parent: LinearLayout, provider: String, name: String, role: String, url: String) {
@@ -109,7 +133,15 @@ class AiSetupActivity : AppCompatActivity() {
             }
             accountLayout.addView(cloudflareAccount)
             parent.addView(accountLayout)
-            hint(parent, "Copia el Account ID de 32 caracteres y crea un token con permiso Account → Workers AI → Read, limitado a esa cuenta. No contrates un plan de pago.")
+            hint(parent, "En tu panel de Cloudflare, copia el identificador de cuenta (32 caracteres) y crea una clave con permiso de lectura para Workers AI solo en esa cuenta. No contrates un plan de pago.")
+        }
+        // First step first: where the key comes from, then where it goes.
+        action(parent, "Obtener clave de $name") {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(this, "No hay un navegador disponible.", Toast.LENGTH_SHORT).show()
+            }
         }
         val keyLayout = TextInputLayout(this).apply {
             hint = "Clave API de $name"
@@ -126,18 +158,11 @@ class AiSetupActivity : AppCompatActivity() {
         keyLayout.addView(input)
         parent.addView(keyLayout)
         if (provider == AiClients.GROQ) {
-            hint(parent, "Al guardar esta clave autorizas el respaldo automático descrito abajo, salvo que lo hayas desactivado.")
+            hint(parent, "Al guardar esta clave, Groq responderá cuando Gemini no pueda, salvo que lo desactives abajo.")
         }
         val save = action(parent, "Guardar clave $name", primary = true) { saveKey(cards.getValue(provider)) }
         val test = action(parent, "Probar $name") { testKey(cards.getValue(provider)) }
         val delete = action(parent, "Eliminar clave $name") { confirmDelete(cards.getValue(provider)) }
-        action(parent, "Obtener clave de $name") {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(this, "No hay un navegador disponible.", Toast.LENGTH_SHORT).show()
-            }
-        }
         val card = ProviderCard(provider, name, input, status, save, test, delete)
         cards[provider] = card
         refreshCard(card)
@@ -175,9 +200,9 @@ class AiSetupActivity : AppCompatActivity() {
         val isExtra = card.provider == AiClients.OPENROUTER || card.provider == AiClients.CLOUDFLARE
         val authorized = !isExtra || AiFallbackConsent.extraEnabled(this, card.provider)
         card.status.text = "${card.name}: " + (message ?: when {
-            !saved -> "sin clave configurada."
-            !authorized -> "clave guardada (cifrada). Autoriza este proveedor para probarlo."
-            else -> "clave guardada (cifrada). Puedes probarla."
+            !saved -> "aún sin clave."
+            !authorized -> "clave guardada. Activa el permiso de abajo para probarla."
+            else -> "clave guardada. Puedes probarla."
         })
         card.test.isEnabled = saved && authorized && !card.busy
         extraSwitches[card.provider]?.isEnabled = saved && !card.busy
@@ -191,9 +216,9 @@ class AiSetupActivity : AppCompatActivity() {
     private fun refreshFallback() {
         val hasGroq = !AiKeyStore.getKey(this, AiClients.GROQ).isNullOrBlank()
         fallbackStatus.text = when {
-            !fallback.isChecked -> "Respaldo desactivado."
-            !hasGroq -> "Preparado: falta guardar la clave Groq."
-            else -> "Respaldo activo: Gemini → Groq."
+            !fallback.isChecked -> "Desactivado."
+            !hasGroq -> "Falta guardar la clave de Groq."
+            else -> "Activo: si Gemini falla, responde Groq."
         }
     }
 
@@ -206,7 +231,7 @@ class AiSetupActivity : AppCompatActivity() {
         if (card.provider == AiClients.CLOUDFLARE) {
             val account = cloudflareAccount.text?.toString()?.trim().orEmpty()
             if (!AiClients.validCloudflareAccount(account) || key.contains(':')) {
-                cloudflareAccount.error = "Introduce un Account ID de 32 caracteres y un token válido."
+                cloudflareAccount.error = "Introduce el identificador de cuenta (32 caracteres) y una clave válida."
                 return
             }
             key = AiClients.cloudflareCredential(account, key)
@@ -255,7 +280,7 @@ class AiSetupActivity : AppCompatActivity() {
                 when (e.kind) {
                     AiClients.AiErrorKind.INVALID_KEY -> "clave inválida."
                     AiClients.AiErrorKind.PERMISSION -> "clave sin permiso."
-                    AiClients.AiErrorKind.QUOTA -> "cuota agotada."
+                    AiClients.AiErrorKind.QUOTA -> "límite gratuito agotado por ahora."
                     AiClients.AiErrorKind.MODEL -> "modelo no disponible."
                     AiClients.AiErrorKind.TIMEOUT -> "tiempo de espera agotado."
                     AiClients.AiErrorKind.NETWORK -> "sin conexión."

@@ -36,6 +36,9 @@ class AiSetupJourneyDeviceTest {
         try {
             onView(withText("Configurar inteligencia artificial")).perform(scrollTo(), click())
             onView(withContentDescription("Clave API de Gemini")).perform(scrollTo(), replaceText("synthetic-gemini"), closeSoftKeyboard())
+            // Revisión UX 1.0: Gemini alone; the other providers are folded until asked for.
+            onView(withContentDescription("Clave API de Groq")).check(matches(org.hamcrest.Matchers.not(isDisplayed())))
+            onView(withText("Más proveedores")).perform(scrollTo(), click())
             onView(withContentDescription("Clave API de Groq")).perform(scrollTo()).check(matches(withText("")))
             onView(withContentDescription("Clave API de Groq")).perform(replaceText("synthetic-groq"), closeSoftKeyboard())
             onView(withText("Guardar clave Gemini")).perform(scrollTo(), click())
@@ -75,6 +78,7 @@ class AiSetupJourneyDeviceTest {
         val account = "0123456789abcdef0123456789abcdef"
         val scenario = ActivityScenario.launch<AiSetupActivity>(Intent(app, AiSetupActivity::class.java))
         try {
+            onView(withText("Más proveedores")).perform(scrollTo(), click())
             onView(withContentDescription("Clave API de OpenRouter"))
                 .perform(scrollTo(), replaceText("synthetic-router"), closeSoftKeyboard())
             onView(withText("Guardar clave OpenRouter")).perform(scrollTo(), click())
