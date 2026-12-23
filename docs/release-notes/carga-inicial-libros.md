@@ -1,0 +1,3 @@
+- Los libros aparecen antes al abrir la app: «En mi dispositivo» encuentra directamente los descargados, sin recorrer toda la biblioteca, y la lista ya no se carga dos veces.
+- «Toda la biblioteca» se abre sin volver a comprobar entero el índice de búsqueda en cada arranque; esa comprobación se hace después, en segundo plano y como mucho una vez al día.
+- La pantalla de bienvenida dura la mitad.

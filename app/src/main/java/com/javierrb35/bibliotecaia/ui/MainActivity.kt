@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.Dispatchers
@@ -127,6 +128,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setCentralMode(central: Boolean) {
         if (central != centralFlow.value.first) {
+            viewAskedAt = com.javierrb35.bibliotecaia.analytics.PerfLog.now()
             selection.clear()
             visibleBooks = emptyList()
             editions = emptyMap()
@@ -144,7 +146,7 @@ class MainActivity : AppCompatActivity() {
             // Large-library mode lists by SQL windows and never reads the hash set:
             // loading 152.604 hashes kept ~25 MB alive and reloaded the list twice.
             val hashes = withContext(Dispatchers.IO) {
-                if (LibraryIndex.bookCount(db) > LibraryIndex.LARGE_LIBRARY) null
+                if (LibraryIndex.isLarge(db)) null
                 else BackupRoutine.browseHashes(applicationContext)
             }
             if (hashes != null && centralFlow.value.first) centralFlow.value = true to hashes
@@ -158,6 +160,8 @@ class MainActivity : AppCompatActivity() {
             } ?: getString(R.string.library_title)
     }
 
+    // When the current view was asked for, for the measured times in Ajustes.
+    private var viewAskedAt = com.javierrb35.bibliotecaia.analytics.PerfLog.now()
     private var hashesLoad: kotlinx.coroutines.Job? = null
 
     /**
@@ -635,8 +639,7 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun loadCatalogTimed(req: SearchRequest, pending: Set<LibraryBatchQueue.PendingCopy>): CatalogResult =
         withContext(Dispatchers.IO) {
-            val total = LibraryIndex.bookCount(db)
-            val large = total > LibraryIndex.LARGE_LIBRARY
+            val large = LibraryIndex.isLarge(db)
             if (large && req.mode.first) {
                 // Keep already loaded windows on refresh so the scroll position survives.
                 val keep = if (largeRequest == req) largeDocs.size.coerceAtLeast(LibraryIndex.WINDOW) else LibraryIndex.WINDOW
@@ -646,7 +649,10 @@ class MainActivity : AppCompatActivity() {
                         LibraryIndex.window(db, request, it, minOf(1000, keep - it)) }
                 }
                 val count = LibraryIndex.count(db, request)
-                val entries = docs.map { LibrarySearch.index(it, CentralCatalogue.local(it.book)) }
+                // Browsing needs no in-memory search index: SQL filters and orders, and
+                // normalising 300 synopses held back the first list.
+                val entries = if (req.query.isBlank()) emptyList()
+                    else docs.map { LibrarySearch.index(it, CentralCatalogue.local(it.book)) }
                 // Suggestions from the loaded window only; ordering is the SQL order.
                 val suggestions = LibrarySearch.search(entries, req.query, "ALL", false, "", false, null,
                     LibrarySearch.Filters()).suggestions
@@ -692,6 +698,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val indexRepairs = MutableStateFlow(0)
+    private var indexCheck: kotlinx.coroutines.Job? = null
+
+    /** Once a day, well after the list is on screen: compare the search index with the books. */
+    private fun verifyIndexLater() {
+        if (indexCheck != null) return
+        indexCheck = lifecycleScope.launch {
+            kotlinx.coroutines.delay(INDEX_CHECK_DELAY_MS)
+            val prefs = getSharedPreferences("library_index", MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            if (now - prefs.getLong("verified_at", 0L) in 0 until INDEX_CHECK_INTERVAL_MS) return@launch
+            try {
+                val repaired = withContext(Dispatchers.IO) { LibraryIndex.verify(db) }
+                prefs.edit().putLong("verified_at", now).apply()
+                if (repaired) indexRepairs.value += 1
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { android.util.Log.w("LibraryIndex", "Index check postponed", e) }
+        }
+    }
+
     private fun observeCatalog() {
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) { loadMoreIfNeeded() }
@@ -704,13 +730,18 @@ class MainActivity : AppCompatActivity() {
                 val request = combine(typed, statusFlow, favoriteOnlyFlow, collectionFlow, centralFlow) { q, st, f, c, m ->
                     SearchRequest(q, st, f, c, m, LibrarySearch.Filters())
                 }
-                combine(catalogChanges(), request, advancedFilters, pendingRemovalCopies) { _, req, filters, pending ->
+                // Start reading before WorkManager says which copies are being removed (almost
+                // always none): waiting for it, or reading again after it, doubled the first load.
+                val removing = pendingRemovalCopies.map { it.orEmpty() }.distinctUntilChanged()
+                combine(catalogChanges(), request, advancedFilters, removing, indexRepairs) { _, req, filters, pending, _ ->
                     req.copy(filters = filters) to pending
                 }.mapLatest { (req, pending) ->
-                    loadCatalog(req, pending.orEmpty()) to pending
+                    loadCatalog(req, pending) to pending
                 }.collect { (result, pending) ->
                     val (docs, req, found, total, large) = result
-                    if (pending == null || pending != pendingRemovalCopies.value || req != currentSearch()) return@collect
+                    // Never show a copy that is being removed: the list waits here, already read.
+                    pendingRemovalCopies.first { it != null }
+                    if (pending != pendingRemovalCopies.value || req != currentSearch()) return@collect
                     largeMode = large
                     largeDocs = result.raw
                     largeTotal = total
@@ -762,7 +793,8 @@ class MainActivity : AppCompatActivity() {
                     findViewById<TextView>(R.id.btnSearchFilters).text =
                         if (req.filters.count == 0) "Filtros" else "Filtros (${req.filters.count})"
                     com.javierrb35.bibliotecaia.analytics.PerfLog.firstList(
-                        if (req.mode.first) "biblioteca completa" else "dispositivo", shown)
+                        if (req.mode.first) "biblioteca completa" else "dispositivo", shown, viewAskedAt)
+                    if (large) verifyIndexLater()
                 }
             }
         }
@@ -1486,6 +1518,8 @@ class MainActivity : AppCompatActivity() {
         const val STATE_QUERY = "ux_library_query"
         const val SEARCH_DEBOUNCE_MS = 250L
         const val STATE_SHELF = "ux_library_shelf"
+        private const val INDEX_CHECK_DELAY_MS = 30_000L
+        private const val INDEX_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
         const val EXTRA_COLLECTION_ID = "collection_id"
         const val EXTRA_COLLECTION_NAME = "collection_name"
         val IMPORT_MIME_TYPES = arrayOf(

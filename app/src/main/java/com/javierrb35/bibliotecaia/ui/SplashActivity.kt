@@ -46,7 +46,11 @@ class SplashActivity : AppCompatActivity() {
         // first query does not pay for it.
         val app = applicationContext
         Thread {
-            runCatching { com.javierrb35.bibliotecaia.data.AppDatabase.get(app).openHelper.readableDatabase }
+            runCatching {
+                val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(app)
+                // Read what the first screen shows, so it is already in memory there.
+                if (LibraryIndex.isLarge(db)) LibraryIndex.localDocuments(db)
+            }
         }.start()
         handler.postDelayed(openLibrary, SPLASH_DURATION_MS)
     }
@@ -59,6 +63,6 @@ class SplashActivity : AppCompatActivity() {
     private companion object {
         // A brand moment, not a wait: 2 s on top of the cold start made every
         // opening feel slow and swallowed the first tap.
-        const val SPLASH_DURATION_MS = 700L
+        const val SPLASH_DURATION_MS = 350L
     }
 }

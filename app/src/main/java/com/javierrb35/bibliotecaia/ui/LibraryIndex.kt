@@ -30,6 +30,11 @@ internal object LibraryIndex {
     // Sort keys with real indices, so the first window needs no full sort.
     // v1 table kept (its LOCALIZED title/author indexes take minutes to rebuild); v2 adds columns.
     private const val RANK = "library_rank_v1"
+    // Books with a device copy or ever opened: a handful out of 152.604. Finding them
+    // by scanning every book row delayed the device view on each start. Always joined
+    // back to books with the real condition, so an extra row here is harmless.
+    private const val SHELF = "library_shelf_v1"
+    private const val ON_SHELF = "(localPath != '' OR lastOpenedAt IS NOT NULL)"
     private const val YEAR = "coalesce(originalPublicationYear, publicationYear)"
     // ya/yd: year with unknown years last in either direction; sk/ser/si: books in a series first, in order.
     private const val RANK_ROW = "SELECT rowid, lastOpenedAt IS NULL, coalesce(lastOpenedAt,0), addedAt, id, title, coalesce(authors,''), " +
@@ -39,6 +44,8 @@ internal object LibraryIndex {
     private const val RANK_KEYS = "ya INTEGER NOT NULL DEFAULT 99999, yd INTEGER NOT NULL DEFAULT -99999, " +
         "sk INTEGER NOT NULL DEFAULT 1, ser TEXT NOT NULL DEFAULT '', si REAL NOT NULL DEFAULT 1e9"
     private const val SERIES_ROW = "SELECT rowid, series FROM books WHERE coalesce(series,'') != ''"
+
+    private const val SYNOPSIS = "(SELECT s.text FROM book_synopses s WHERE s.bookId=b.id)"
 
     // Same projection as BookDao.searchDocuments, one window at a time.
     private const val PROJECTION = """
@@ -51,7 +58,7 @@ internal object LibraryIndex {
             JOIN collections c ON c.id=cb.collectionId WHERE cb.bookId=b.id) AS collections,
           (SELECT group_concat(cb.collectionId, char(10)) FROM collection_books cb
             WHERE cb.bookId=b.id) AS collectionIds,
-          (SELECT s.text FROM book_synopses s WHERE s.bookId=b.id) AS synopsis,
+          $SYNOPSIS AS synopsis,
           (SELECT e.payload FROM reading_analytics_edits e WHERE e.id='book-profile:' || b.contentHash AND e.kind='BOOK_PROFILE') AS readingProfile
         FROM books b"""
 
@@ -62,6 +69,16 @@ internal object LibraryIndex {
           coalesce((SELECT group_concat(c.name, ' ') FROM collection_books cb JOIN collections c ON c.id=cb.collectionId WHERE cb.bookId=b.id),''),
           coalesce((SELECT s.text FROM book_synopses s WHERE s.bookId=b.id),'')
         FROM books b"""
+
+    private val shelfTriggers = listOf(
+        // Outer statements' conflict clauses override a trigger's own: delete first.
+        "CREATE TRIGGER IF NOT EXISTS ${SHELF}_bi AFTER INSERT ON books WHEN new.localPath != '' OR new.lastOpenedAt IS NOT NULL BEGIN " +
+            "DELETE FROM $SHELF WHERE id=new.id; INSERT INTO $SHELF(id) VALUES (new.id); END",
+        "CREATE TRIGGER IF NOT EXISTS ${SHELF}_bu AFTER UPDATE OF id, localPath, lastOpenedAt ON books BEGIN " +
+            "DELETE FROM $SHELF WHERE id IN (old.id, new.id); " +
+            "INSERT INTO $SHELF(id) SELECT new.id WHERE new.localPath != '' OR new.lastOpenedAt IS NOT NULL; END",
+        "CREATE TRIGGER IF NOT EXISTS ${SHELF}_bd AFTER DELETE ON books BEGIN DELETE FROM $SHELF WHERE id=old.id; END",
+    )
 
     private fun refresh(bookId: String) =
         "DELETE FROM $TABLE WHERE docid IN (SELECT rowid FROM books WHERE id=$bookId); " +
@@ -102,9 +119,24 @@ internal object LibraryIndex {
     )
 
     private val ready = java.util.WeakHashMap<AppDatabase, Boolean>()
+    private val shelfReady = java.util.WeakHashMap<AppDatabase, Boolean>()
 
-    /** Tests: forget the per-process verification so ensure() re-checks. */
-    @Synchronized internal fun forget(db: AppDatabase) { ready.remove(db) }
+    /** Tests: forget the per-process check so ensure() and the shelf look again. */
+    internal fun forget(db: AppDatabase) {
+        synchronized(this) { ready.remove(db) }
+        synchronized(shelfReady) { shelfReady.remove(db) }
+    }
+
+    /** Names in `CREATE … IF NOT EXISTS <name>` statements. */
+    private fun created(statements: List<String>) =
+        statements.map { it.substringAfter("IF NOT EXISTS ").substringBefore(' ') }
+    private val rankIndexes = listOf("recent", "title", "author", "added", "ya", "yd", "series").map { "${RANK}_$it" }
+    private val expected by lazy { listOf(TABLE, SERIES, RANK) + rankIndexes + created(triggers) }
+    private val shelfExpected by lazy { listOf(SHELF) + created(shelfTriggers) }
+
+    private fun objects(sql: SupportSQLiteDatabase): Set<String> =
+        sql.query("SELECT name FROM sqlite_master WHERE name LIKE 'library~_%' ESCAPE '~'").use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) } }
 
     /** Diagnostics: whether a book has its row in the search index; null when the index does not exist. */
     internal fun indexed(db: AppDatabase, bookId: String): Boolean? = try {
@@ -115,9 +147,41 @@ internal object LibraryIndex {
     fun bookCount(db: AppDatabase): Int = db.openHelper.readableDatabase
         .query("SELECT count(*) FROM books").use { it.moveToFirst(); it.getInt(0) }
 
-    /** Create, verify (row-for-row identity with books) and rebuild if needed. Idempotent. */
+    /** Whether the library needs large mode, without counting every book. */
+    fun isLarge(db: AppDatabase): Boolean = db.openHelper.readableDatabase
+        .query("SELECT 1 FROM books LIMIT 1 OFFSET $LARGE_LIBRARY").use { it.moveToFirst() }
+
+    /**
+     * Make the index usable. SQLite triggers keep it current inside each write, so
+     * when every table, index and trigger is in place it is used at once. Comparing
+     * its rows with books read hundreds of MB before the first list of every process;
+     * that comparison is now [verify], run after the list is on screen.
+     */
     @Synchronized fun ensure(db: AppDatabase) {
         if (ready[db] == true) return
+        val present = objects(db.openHelper.readableDatabase)
+        if (present.containsAll(expected) && LEGACY_TRIGGERS.none { it in present }) ready[db] = true
+        else build(db)
+    }
+
+    /** Compare the derived tables with books and repair what disagrees; true when something was repaired. */
+    fun verify(db: AppDatabase): Boolean {
+        if (!isLarge(db)) return false
+        val started = PerfLog.now()
+        val sql = db.openHelper.readableDatabase
+        ensure(db)
+        ensureShelf(db)
+        // Plain reads: a book written in between can only cause a needless second look,
+        // because both repairs compare again inside their own transaction.
+        val index = !(textConsistent(sql) && rankConsistent(sql) && seriesConsistent(sql)) && build(db)
+        val shelf = !shelfConsistent(sql) && buildShelf(db)
+        PerfLog.record("Índice de búsqueda comprobado en segundo plano en ${PerfLog.seconds(started)}" +
+            if (index || shelf) "; reparado" else "")
+        return index || shelf
+    }
+
+    /** Create what is missing and rebuild the parts that disagree with books; true if any was rebuilt. */
+    @Synchronized private fun build(db: AppDatabase): Boolean {
         val started = PerfLog.now()
         var rebuilt = -1L
         var rebuiltParts = ""
@@ -181,18 +245,49 @@ internal object LibraryIndex {
         PerfLog.record(if (rebuilt >= 0) "Índice de búsqueda v$VERSION reconstruido ($rebuiltParts): $books libros; reconstrucción " +
             String.format(java.util.Locale.ROOT, "%.1f s", rebuilt / 1000.0) + ", total ${PerfLog.seconds(started)}"
             else "Índice de búsqueda v$VERSION comprobado sin reconstruir: $books libros en ${PerfLog.seconds(started)}")
+        return rebuilt >= 0
     }
+
+    private fun ensureShelf(db: AppDatabase) = synchronized(shelfReady) {
+        if (shelfReady[db] != true) {
+            if (!objects(db.openHelper.readableDatabase).containsAll(shelfExpected)) buildShelf(db)
+            shelfReady[db] = true
+        }
+    }
+
+    private fun buildShelf(db: AppDatabase): Boolean {
+        val sql = db.openHelper.writableDatabase
+        sql.beginTransaction()
+        try {
+            sql.execSQL("CREATE TABLE IF NOT EXISTS $SHELF(id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID")
+            shelfTriggers.forEach(sql::execSQL)
+            val repair = !shelfConsistent(sql)
+            if (repair) {
+                sql.execSQL("DELETE FROM $SHELF")
+                sql.execSQL("INSERT INTO $SHELF(id) SELECT id FROM books WHERE $ON_SHELF")
+            }
+            sql.setTransactionSuccessful()
+            return repair
+        } finally { sql.endTransaction() }
+    }
+
+    /** No downloaded or opened book is missing; leftovers are filtered by the queries. */
+    private fun shelfConsistent(sql: SupportSQLiteDatabase) =
+        count(sql, "SELECT count(*) FROM books WHERE $ON_SHELF AND id NOT IN (SELECT id FROM $SHELF)") == 0L
 
     private fun count(sql: SupportSQLiteDatabase, q: String) = sql.query(q).use { it.moveToFirst(); it.getLong(0) }
     private fun textConsistent(sql: SupportSQLiteDatabase): Boolean {
         val books = count(sql, "SELECT count(*) FROM books")
-        return count(sql, "SELECT count(*) FROM $TABLE") == books &&
-            count(sql, "SELECT count(*) FROM $TABLE s JOIN books b ON b.rowid=s.docid AND b.id=s.id") == books
+        // FTS4 keeps one small row per document in its docsize table. Reading the index
+        // itself also reads every synopsis (800 MB at 152.604 books). That a row id still
+        // means the same book is checked against the sort table, written by the same changes.
+        return count(sql, "SELECT count(*) FROM ${TABLE}_docsize") == books &&
+            count(sql, "SELECT count(*) FROM ${TABLE}_docsize d CROSS JOIN books b WHERE b.rowid=d.docid") == books
     }
     private fun rankConsistent(sql: SupportSQLiteDatabase): Boolean {
         val books = count(sql, "SELECT count(*) FROM books")
         return count(sql, "SELECT count(*) FROM $RANK") == books &&
-            count(sql, "SELECT count(*) FROM $RANK k JOIN books b ON b.rowid=k.r AND b.id=k.id") == books
+            count(sql, "SELECT count(*) FROM $RANK k NOT INDEXED CROSS JOIN books b WHERE b.rowid=k.r AND b.id=k.id") == books
     }
     private fun seriesConsistent(sql: SupportSQLiteDatabase): Boolean {
         val books = count(sql, "SELECT count(*) FROM books WHERE coalesce(series,'') != ''")
@@ -201,8 +296,20 @@ internal object LibraryIndex {
     }
 
     /** Device view of a large library: only books with a local copy (a handful). */
-    fun localDocuments(db: AppDatabase): List<CatalogSearchDocument> =
-        db.bookDao().searchWindow(SimpleSQLiteQuery("$PROJECTION WHERE b.localPath != ''"))
+    fun localDocuments(db: AppDatabase): List<CatalogSearchDocument> {
+        ensureShelf(db)
+        return db.bookDao().searchWindow(SimpleSQLiteQuery(
+            "$PROJECTION WHERE b.id IN (SELECT id FROM $SHELF) AND b.localPath != ''"))
+    }
+
+    /** BackupDao.recentlyOpened for a large library, without reading every book row. */
+    fun recentlyOpened(db: AppDatabase, limit: Int): List<com.javierrb35.bibliotecaia.data.BookEntity> {
+        ensureShelf(db)
+        return db.bookDao().searchWindow(SimpleSQLiteQuery("SELECT b.*, NULL AS categories, NULL AS tags, " +
+            "NULL AS collections, NULL AS collectionIds, NULL AS synopsis, NULL AS readingProfile FROM books b " +
+            "WHERE b.id IN (SELECT id FROM $SHELF) AND b.lastOpenedAt IS NOT NULL ORDER BY b.lastOpenedAt DESC LIMIT ?",
+            arrayOf<Any>(limit))).map { it.book }
+    }
 
     /** Filter dialog options without materialising the catalogue. */
     data class Names(val categories: List<String>, val tags: List<String>, val collections: List<String>,
@@ -347,7 +454,9 @@ internal object LibraryIndex {
         val inner = if (ranked) "SELECT k.r AS r FROM $RANK k JOIN books b ON b.rowid = k.r$filter$sort LIMIT ? OFFSET ?"
             else "SELECT b.rowid AS r FROM books b$filter$sort LIMIT ? OFFSET ?"
         val outer = order(request, args)
+        // Browsing never shows the synopsis: skip its 300 scattered reads.
+        val projection = if (ranked) PROJECTION.replace(SYNOPSIS, "NULL") else PROJECTION
         return db.bookDao().searchWindow(SimpleSQLiteQuery(
-            "$PROJECTION JOIN ($inner) w ON w.r = b.rowid$outer", args.toTypedArray()))
+            "$projection JOIN ($inner) w ON w.r = b.rowid$outer", args.toTypedArray()))
     }
 }
