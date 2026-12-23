@@ -42,21 +42,49 @@ El diagnóstico nuevo lo resuelve con la línea «Este dispositivo: …».
 - El importador no guarda la descripción ni los temas del OPF. Solo los añade después la catalogación automática, si se ejecuta.
 - Por eso el archivo `440ab…` se publicó sin `d` ni `g`, aunque el EPUB los tiene. Nunca se actualizaba.
 
-**4. Diferencia entre 152.608 y 152.607 (pendiente de comprobar en el teléfono).**
+**4. Diferencia entre 152.608 y 152.607 (resuelta en el teléfono: Yesteryear, quitado a propósito).**
 - 152.608 = 152.604 de Windows + 4 de `440ab`. Ese recuento sale de `entries`, que incluye las entradas propias.
 - La pantalla principal cuenta las filas de `books`.
 - Una huella está en el catálogo y no tiene ficha. Puede ser un libro quitado a propósito (las entradas se conservan; `apply` lo salta) o una ficha perdida.
 - Solo el diagnóstico del teléfono puede decir cuál y cuál de las dos situaciones es. `BibliographicEditions` no lo explica: dos EPUB distintos siguen siendo dos fichas, como comprueba la prueba.
 
-## Tabla por huella (con la evidencia disponible sin el teléfono)
+## Resultado en el teléfono (v0.1.372, 15/12/2026)
+
+Diagnóstico ejecutado por el propietario con `McFadden, El novio, El_novio, Burke, Yesteryear`. Comprobaciones de Drive hechas después con el conector, en solo lectura.
+
+- **Este dispositivo: `440ab`.** El archivo `440ab…` es el del propio teléfono y no se lee (correcto). Sus 4 libros cuentan como propios.
+- **`_Catalogo`: 200 elementos** (41 paquetes, 155 portadas, 3 punteros y `_Dispositivos`). Punteros visibles 73, 74 y 75; aplicado el 75. Salta el aviso del límite de 200.
+- **Catálogos de dispositivo visibles: 1**, solo el propio. `78f72` es el agente actualizador, que se ejecuta en Google Cloud y publica como otro dispositivo. **El archivo `78f72…` no aparece en el listado SAF del teléfono.** Según el conector, sigue en `_Dispositivos` (mismo padre que `440ab…`), no está en la papelera y sigue sin ninguna lectura. `_Dispositivos` solo tiene dos archivos, así que no es el límite de 200.
+  - Se descarta la hipótesis de la causa 1 (fallo al abrirlo): el archivo no figura como «SIN LEER», sencillamente no se lista.
+  - **Esta es la causa de que falte el `El novio` del piloto (`7ab02234`).** El proveedor de Drive del teléfono no ve un archivo que otro cliente creó hace más de una hora. Queda pendiente averiguar por qué (caché del proveedor de Drive o forma en que el agente crea el archivo) y comprobar si aparece tras refrescar la carpeta en la app de Drive.
+- Índice local: 152.608 libros (152.604 de Windows, 0 de otros dispositivos, 4 de este dispositivo). Fichas: 152.607.
+- **La diferencia de 1 es `98cb523d` (Yesteryear)**, marcado como quitado. El propietario confirma que lo quitó a propósito para que el agente actualizador tuviera un libro que incorporar en su prueba. Fichas perdidas: 0. Fichas solo de este dispositivo: 0.
+  - Como `apply` salta los libros quitados vengan de donde vengan, el teléfono no lo volverá a mostrar aunque el agente lo incorpore al catálogo de Windows. El agente actualizador se ejecuta en Google Cloud y publica como otro dispositivo (`78f72`), no como Windows. Para comprobar la prueba hay que mirar el diagnóstico: Yesteryear tendrá que aparecer con origen «dispositivo 78f72 n.º …» y seguirá «quitado: sí». Eso solo ocurrirá cuando el teléfono liste el archivo de `78f72` en `_Dispositivos`, que hoy no ve. Para recuperarlo: «Recuperar fichas…» → «Elegir quitados…».
+- Los 17 libros de «McFadden» y los resultados de «El novio», «El_novio» y «Burke» tienen ficha y están en el índice de búsqueda. No hay ninguna huella con ficha que falte en el índice.
+- El otro `El novio` (`598f0d11`) viene de Windows (paquete `33843710`) con el título «El_novio_Freida_McFadden», que es el nombre del archivo. Hay que corregirlo en el importador de Windows: Android solo rellena campos vacíos.
+- La diferencia entre 152.609 (Drive) y 152.608 sigue sin confirmar. Lo más probable es `7ab02234`, el libro del archivo `78f72…` que el teléfono no ve. El catálogo de prueba `de4194…` del 7/12 está fuera de `_Dispositivos`.
+
+### Prueba con el teléfono conectado por depuración inalámbrica (15/12/2026, 12:43)
+
+Hecha desde el PC por adb, sin borrar ni cambiar nada a mano:
+1. En la app de Google Drive del teléfono, `_Catalogo/_Dispositivos` **ya mostraba los dos archivos** (`440ab…` del 14/12 y `78f72…` de las 11:24). Se refrescó la carpeta deslizando hacia abajo.
+2. Diagnóstico antes de actualizar: «Catálogos de dispositivos visibles: 2»; `78f72 n.º 1` **SIN LEER**. Es decir, el proveedor SAF ya lo listaba tras abrir y refrescar la carpeta en la app de Drive.
+3. «Actualizar catálogo de la biblioteca»: «152609 libros en el catálogo; 1 fichas nuevas en este dispositivo. Catálogos de otros dispositivos: 1 (1 leídos ahora, 0 ya leídos antes)».
+4. Diagnóstico después: `78f72 n.º 1` **leído**; índice 152.609 (Windows 152.604, otros dispositivos 1, este dispositivo 4); fichas 152.609; sin fichas perdidas. `7ab02234 · El novio · Freida McFadden · origen: dispositivo 78f72 n.º 1`, con ficha e índice de búsqueda.
+
+Conclusiones:
+- **La causa de que faltara el `El novio` del piloto era que el proveedor de Drive del teléfono no listaba el archivo `78f72…`**, creado desde Google Cloud. Al abrir y refrescar la carpeta en la app de Drive, el listado SAF se puso al día y la app lo leyó a la primera. No hubo ningún fallo al abrirlo ni al aplicarlo.
+- **Los tres recuentos coinciden ahora: 152.609** (Drive, índice y fichas). La diferencia con Drive era ese libro.
+- Yesteryear ya no figuraba como quitado antes de esta prueba: se recuperó entre los dos diagnósticos (no lo hizo esta sesión). Aparece con título, autora y año. El teléfono republicó su archivo propio como `440ab n.º 2`, con los metadatos completados (`refreshOwnEntries`).
+- Pendiente: el listado SAF de Drive puede quedarse atrasado con archivos que crea otro cliente. Si se repite, el remedio no destructivo es abrir y refrescar `_Catalogo/_Dispositivos` en la app de Drive y volver a «Actualizar catálogo». El diagnóstico ya muestra si el archivo no se lista o está «SIN LEER».
+
+## Tabla por huella
 
 | Huella | Visible por SAF | Catálogo elegido y motivo | Integridad | applied / own | entries | Room books | Eliminación local | Índice de búsqueda | Resultado sin filtros |
 |---|---|---|---|---|---|---|---|---|---|
-| 7ab02234 | sin confirmar | `78f72` n.º 1, el único de ese dispositivo | correcta (SHA del archivo y del EPUB) | no / no (nunca se abrió) | no (152.608 no lo incluye) | no | sin confirmar | no (no hay ficha) | no aparece |
-| 598f0d11 | sí (paquete del puntero 75) | Windows, puntero 75 | correcta | sí / no | sí | probablemente sí | sin confirmar | probablemente sí | confirmar con el diagnóstico |
-| 98cb523d | sin confirmar | `440ab` n.º 1; propio si el teléfono es `440ab` | correcta | sí, o propio | sí (entra en 152.608) | sin confirmar: posible huella de la diferencia de 1 | sin confirmar | sin confirmar | no aparece, según el propietario |
-
-Las celdas «sin confirmar» se rellenan con «Ajustes → Diagnóstico del catálogo» y los términos del informe.
+| 7ab02234 (`El novio`, piloto) | no en el primer diagnóstico; **sí tras refrescar la carpeta en la app de Drive** | `78f72` n.º 1, el único de ese dispositivo | correcta (SHA del archivo y del EPUB) | sí / no | sí | sí | no | sí | aparece, origen «dispositivo 78f72 n.º 1» |
+| 598f0d11 (`El_novio_Freida_McFadden`) | sí (paquete `33843710`) | Windows, puntero 75 | correcta | sí / no | sí | sí | no | sí | aparece, con el título mal puesto |
+| 98cb523d (Yesteryear) | sí (archivo propio) | `440ab`, propio, no se lee | correcta | sí / sí | sí | quitado a propósito en el primer diagnóstico; recuperado después, con ficha | no en la prueba final | sí | aparece con título, autora y año |
 
 ## Cambios
 
@@ -84,7 +112,7 @@ Además:
 - `CatalogueRefreshTextTest` (JVM) y la suite JVM completa: correctos.
 - `SettingsBackupJourneyDeviceTest`, `LibraryIndexDeviceTest`, `LargeLibraryHomeDeviceTest`, `OnDemandReadingJourneyTest` y `AiSetupJourneyDeviceTest`: correctos.
 
-**Límites:** no se ha probado con Drive en el teléfono. El emulador no reproduce el proveedor real (listados desactualizados, límite de 200 elementos, «Cello error»). No se ha medido el tiempo de actualización con los 152.609 libros reales.
+**Límites:** en el teléfono solo se ha ejecutado el diagnóstico de la v0.1.372 (ver «Resultado en el teléfono»); la recuperación no se ha probado con Drive real. El emulador no reproduce el proveedor real (listados desactualizados, límite de 200 elementos, «Cello error»). No se ha medido el tiempo de actualización con los 152.609 libros reales.
 
 ## Pasos para el propietario (sin desinstalar ni borrar nada)
 
