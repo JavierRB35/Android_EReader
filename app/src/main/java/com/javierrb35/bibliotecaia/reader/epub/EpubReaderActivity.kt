@@ -412,7 +412,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 }
                 loading.visibility = View.VISIBLE
                 activityCapture.stateChanged()
-                loading.text = failure.message ?: "No se ha podido abrir este EPUB. El original se conserva."
+                loading.text = com.javierrb35.bibliotecaia.ui.UserMessage.of(failure, "No se ha podido abrir este EPUB. El original se conserva.")
             }
         }
     }
@@ -1428,7 +1428,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                                 }
                             }.setNegativeButton("Cerrar", null).show()
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (error: Exception) { toast(error.message ?: "La búsqueda no se ha podido completar.") }
+                    catch (error: Exception) { toast(com.javierrb35.bibliotecaia.ui.UserMessage.of(error, "La búsqueda no se ha podido completar.")) }
                     finally { progress.dismiss() }
                 }
             }.setNegativeButton("Cancelar", null).show()

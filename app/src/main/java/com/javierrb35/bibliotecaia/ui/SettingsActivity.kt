@@ -85,7 +85,7 @@ class SettingsActivity : AppCompatActivity() {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 "No se ha podido comprobar el acceso completo a la carpeta: " +
-                    (e.message ?: "permiso o proveedor no disponible") +
+                    (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "permiso o proveedor no disponible")) +
                     ". Tu biblioteca actual no se ha cambiado."
             }
             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
@@ -207,7 +207,7 @@ class SettingsActivity : AppCompatActivity() {
                         } catch (e: Exception) {
                             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                                 .setTitle("No se ha aplicado la importación")
-                                .setMessage(e.message ?: "No se pudo validar el archivo.")
+                                .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo validar el archivo."))
                                 .setPositiveButton("Entendido", null).show()
                         } finally { applying.dismiss() }
                     }
@@ -218,7 +218,7 @@ class SettingsActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("Archivo no importado")
-                    .setMessage(e.message ?: "No se pudo comprobar el JSON.")
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo comprobar el JSON."))
                     .setPositiveButton("Entendido", null).show()
             } finally { progress.dismiss() }
         }
@@ -260,7 +260,7 @@ class SettingsActivity : AppCompatActivity() {
                     val published = if (catalogue.needsPublish(app)) catalogue.publishLocal(app, db, emptySet()).errors else emptyList()
                     CatalogueRefreshText.message(outcome, catalogue.status(app), published)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { "No se pudo leer el catálogo: " + (e.message ?: e.javaClass.simpleName) }
+                catch (e: Exception) { UserMessage.of(e, "No se pudo leer la lista de libros de la carpeta. Comprueba la conexión y vuelve a intentarlo; no se ha cambiado nada.") }
                 // Long enough to read (a toast truncates the warnings).
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("Catálogo de la biblioteca").setMessage(message)
@@ -490,7 +490,7 @@ class SettingsActivity : AppCompatActivity() {
                 val catalogue = com.javierrb35.bibliotecaia.sync.PcCatalogue
                 CatalogueRefreshText.message(catalogue.recoverMissing(app, db, restore), catalogue.status(app), emptyList())
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { "No se pudo recuperar: " + (e.message ?: e.javaClass.simpleName) + ". No se ha borrado nada." }
+            catch (e: Exception) { UserMessage.of(e, "No se pudo completar la recuperación. Vuelve a intentarlo dentro de unos minutos.") + " No se ha borrado nada." }
             progress.dismiss()
             if (isFinishing || isDestroyed) return@launch
             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity).setTitle("Recuperar fichas")
@@ -620,7 +620,7 @@ class SettingsActivity : AppCompatActivity() {
                 refreshBackupStatus()
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle(R.string.settings_backup_error_title)
-                    .setMessage(error.message ?: getString(R.string.backup_error_generic))
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(error, getString(R.string.backup_error_generic)))
                     .setPositiveButton(R.string.dialog_ok, null).show()
             } finally {
                 backupBusy = false
@@ -642,7 +642,7 @@ class SettingsActivity : AppCompatActivity() {
             } catch (error: Exception) {
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle(R.string.settings_backup_error_title)
-                    .setMessage(error.message ?: getString(R.string.backup_error_generic))
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(error, getString(R.string.backup_error_generic)))
                     .setPositiveButton(R.string.dialog_ok, null).show()
             } finally {
                 backupBusy = false
@@ -676,7 +676,7 @@ class SettingsActivity : AppCompatActivity() {
                     .setPositiveButton(R.string.dialog_ok, null).show()
             } catch (e: Exception) {
                 Toast.makeText(this@SettingsActivity, getString(R.string.backup_error,
-                    e.message ?: getString(R.string.backup_error_generic)), Toast.LENGTH_LONG).show()
+                    com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.backup_error_generic))), Toast.LENGTH_LONG).show()
             } finally {
                 backupBusy = false
             }

@@ -317,7 +317,7 @@ class MobiReaderActivity : AppCompatActivity(),
                 if (openedFromTemp) tempPinnedHash?.let {
                     TempReadingCache.invalidate(applicationContext, it)
                 }
-                status.text = error.message ?: "No se pudo abrir el MOBI."
+                status.text = com.javierrb35.bibliotecaia.ui.UserMessage.of(error, "No se pudo abrir el MOBI.")
             }
         }
     }

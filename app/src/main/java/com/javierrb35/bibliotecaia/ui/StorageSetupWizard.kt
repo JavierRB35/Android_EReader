@@ -227,7 +227,7 @@ internal class StorageSetupWizard(
         waiting = true
         try { action() } catch (e: Exception) {
             waiting = false
-            show("No se pudo abrir la ubicación", e.message ?: "Prueba otra ubicación.",
+            show("No se pudo abrir la ubicación", com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "Prueba otra ubicación."),
                 "Volver al asistente" to { showLocationChoice() })
         }
     }
@@ -261,8 +261,7 @@ internal class StorageSetupWizard(
         val message = diagnosed?.userMessage() ?: (
             (if (access) "No se han podido conservar los permisos de la carpeta."
             else "No se ha completado la comprobación de la biblioteca.") +
-                "\n\nDetalle: " + (error.message?.take(600)?.takeIf { it.isNotBlank() }
-                    ?: error.javaClass.simpleName))
+                " " + UserMessage.of(error, "Comprueba la conexión y que la carpeta sigue en su sitio, y vuelve a intentarlo."))
         show(if (access) "No se ha comprobado el acceso a la carpeta" else "No se ha completado la biblioteca",
             message + "\n\nNo borres los libros ni la ubicación anterior.",
             "Reintentar" to { retryCheck() },

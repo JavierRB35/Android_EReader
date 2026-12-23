@@ -104,7 +104,7 @@ object ReaderRouter {
                             progress = null
                             Toast.makeText(activity,
                                 "No se pudo recuperar el libro: " +
-                                    (e.message ?: "comprueba la conexión y vuelve a intentarlo."),
+                                    (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "comprueba la conexión y vuelve a intentarlo.")),
                                 Toast.LENGTH_LONG).show()
                             return@launch
                         }
@@ -120,7 +120,7 @@ object ReaderRouter {
                 refreshInBackground(activity.applicationContext, refresh)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (!navigating) Toast.makeText(activity, e.message ?: "No se pudo abrir el libro.", Toast.LENGTH_LONG).show()
+                if (!navigating) Toast.makeText(activity, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo abrir el libro."), Toast.LENGTH_LONG).show()
             } finally {
                 progress?.dismiss()
                 if (!navigating) {

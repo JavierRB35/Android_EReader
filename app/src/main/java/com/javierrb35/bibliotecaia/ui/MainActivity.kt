@@ -133,7 +133,7 @@ class MainActivity : AppCompatActivity() {
                 BackupRoutine.connectCentral(applicationContext, db, BuildConfig.VERSION_NAME, uri)
                 setCentralMode(true)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Toast.makeText(this@MainActivity, e.message ?: "No se pudo abrir la carpeta de la biblioteca.", Toast.LENGTH_LONG).show() }
+            catch (e: Exception) { Toast.makeText(this@MainActivity, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo abrir la carpeta de la biblioteca."), Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -212,7 +212,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (centralFlow.value.first) Toast.makeText(this@MainActivity,
-                    "Catálogo guardado. " + (e.message ?: "Actualización no disponible."),
+                    "Catálogo guardado. " + (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "Actualización no disponible.")),
                     Toast.LENGTH_LONG).show()
             }
         }
@@ -1096,7 +1096,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (!isDestroyed) Toast.makeText(this@MainActivity,
-                    e.message ?: getString(R.string.catalog_auto_enqueue_failed), Toast.LENGTH_LONG).show()
+                    com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.catalog_auto_enqueue_failed)), Toast.LENGTH_LONG).show()
             } finally { catalogSubmitting = false }
         }
     }
@@ -1196,7 +1196,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     if (!isDestroyed) Toast.makeText(this@MainActivity,
-                        e.message ?: "No se pudo guardar la operación. Reintenta.", Toast.LENGTH_LONG).show()
+                        com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo guardar la operación. Reintenta."), Toast.LENGTH_LONG).show()
                 } finally { queueSubmitting = false }
             }
             return
@@ -1299,7 +1299,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 if (!isDestroyed) com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle(action.label)
-                    .setMessage(e.message ?: "No se pudo completar la operación. Puedes reintentar.")
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo completar la operación. Puedes reintentar."))
                     .setPositiveButton("Aceptar", null).show()
             } finally {
                 batchRunning = false
@@ -1489,7 +1489,7 @@ class MainActivity : AppCompatActivity() {
                 setCentralMode(centralFlow.value.first)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                Toast.makeText(this@MainActivity, e.message ?: getString(R.string.import_error_generic), Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.import_error_generic)), Toast.LENGTH_LONG).show()
             } finally {
                 importing = false
                 button.isEnabled = true

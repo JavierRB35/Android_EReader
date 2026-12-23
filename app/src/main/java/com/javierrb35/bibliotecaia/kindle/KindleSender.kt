@@ -219,7 +219,7 @@ object KindleSender {
                 throw e
             } catch (e: Exception) {
                 Toast.makeText(activity, "No se pudo preparar el libro: " +
-                    (e.message ?: "inténtalo de nuevo."), Toast.LENGTH_LONG).show()
+                    (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "inténtalo de nuevo.")), Toast.LENGTH_LONG).show()
             } finally {
                 progress?.dismiss()
                 TempReadingCache.unpin(book.contentHash)
