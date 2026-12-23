@@ -774,8 +774,7 @@ class MainActivity : AppCompatActivity() {
                     welcomeShown = welcome && books.isEmpty()
                     renderStorageLink()
                     // Nothing to filter yet: the room goes to the two welcome buttons (small screens, large fonts).
-                    findViewById<View>(R.id.scrollShelves).visibility =
-                        if (welcomeShown || searchCompact) View.GONE else View.VISIBLE
+                    renderShelves()
                     findViewById<View>(R.id.btnEmptyImport).visibility =
                         if (welcome) View.VISIBLE else View.GONE
                     emptyState.visibility = if (books.isEmpty()) View.VISIBLE else View.GONE
@@ -946,7 +945,16 @@ class MainActivity : AppCompatActivity() {
 
     // Hide parent groups, not individual asynchronously updated views. This
     // preserves recent-book/setup/missing visibility when selection ends.
+    /** While books are selected the shelves stay: they filter what the selection acts on. */
+    private var selectionChrome = false
+    private fun renderShelves() {
+        findViewById<View>(R.id.scrollShelves).visibility =
+            if ((welcomeShown && !selectionChrome) || searchCompact) View.GONE else View.VISIBLE
+    }
+
     internal fun renderSelectionChrome(count: Int, visibleCount: Int, active: Boolean) {
+        selectionChrome = active
+        renderShelves()
         val normal = if (active) View.GONE else View.VISIBLE
         val contextual = if (active) View.VISIBLE else View.GONE
         findViewById<View>(R.id.libraryNormalHeader).visibility = normal
