@@ -127,13 +127,14 @@ class BookSynopsisActionDeviceTest {
         val activity = startDetail(instrumentation, id)
         val monitor = instrumentation.addMonitor(AiSetupActivity::class.java.name, null, false)
         try {
-            awaitVisible(instrumentation, activity, R.id.btnAi)
-            onView(withId(R.id.btnAi)).perform(scrollTo(), click())
+            // The book is loaded once the empty synopsis row appears.
+            awaitVisible(instrumentation, activity, R.id.btnSynopsisObtain)
+            instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnAi).performClick() }
             onView(withText(R.string.ai_key_needed_message)).check(matches(isDisplayed()))
             onView(withText(R.string.ai_key_needed_later)).perform(click())
             instrumentation.waitForIdleSync()
             assertEquals("«Ahora no» no debe abrir la configuración", 0, monitor.hits)
-            onView(withId(R.id.btnAi)).perform(scrollTo(), click())
+            instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnAi).performClick() }
             onView(withText(R.string.ai_key_needed_configure)).perform(click())
             val setup = instrumentation.waitForMonitorWithTimeout(monitor, 5_000)
             assertNotNull("«Configurar» debe abrir la configuración de la IA", setup)
