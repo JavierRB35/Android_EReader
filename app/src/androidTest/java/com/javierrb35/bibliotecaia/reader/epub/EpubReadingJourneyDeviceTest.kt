@@ -270,7 +270,7 @@ class EpubReadingJourneyDeviceTest {
             PlatformNoteTap.tapOnText(instrumentation,
                 reading.findViewById(R.id.epub_native_text), start + 2)
             onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
+            onView(withText("Nota EPUB real")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
 
             instrumentation.runOnMainSync { reading.finish() }
@@ -291,12 +291,15 @@ class EpubReadingJourneyDeviceTest {
                 }.invoke(reopened)
             }
             // Tanda 5: the row shows the marked passage and, under it, what the reader wrote.
+            // Each step opens another dialog: without inRoot, Espresso may settle on the reader
+            // underneath, which has no focus while a dialog is up, and wait for it in vain.
             onView(withText(org.hamcrest.Matchers.allOf(
                 org.hamcrest.Matchers.containsString("Nota · «$quote»"),
-                org.hamcrest.Matchers.containsString("Nota EPUB real")))).perform(click())
-            onView(withText("Leer anotación")).perform(click())
-            onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
-            onView(withText("Cerrar")).perform(click())
+                org.hamcrest.Matchers.containsString("Nota EPUB real"))))
+                .inRoot(isDialog()).perform(click())
+            onView(withText("Leer anotación")).inRoot(isDialog()).perform(click())
+            onView(withText("Nota EPUB real")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
             val switch = requireNotNull(findToggle(reopened.window.decorView))
             instrumentation.runOnMainSync { switch.performClick() }
             waitUntil("Maquetación Readium was not shown after switching modes") {
@@ -317,7 +320,7 @@ class EpubReadingJourneyDeviceTest {
             PlatformNoteTap.tapOnText(instrumentation,
                 reopened.findViewById(R.id.epub_native_text), start + 2)
             onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
+            onView(withText("Nota EPUB real")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
 
             val saved = requireNotNull(runBlocking { database.readingDao().annotation(noteId!!) })
