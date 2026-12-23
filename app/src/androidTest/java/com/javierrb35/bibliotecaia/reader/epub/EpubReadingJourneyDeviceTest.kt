@@ -285,7 +285,8 @@ class EpubReadingJourneyDeviceTest {
                     isAccessible = true
                 }.invoke(reopened)
             }
-            onView(withText("Nota · $quote")).perform(click())
+            // The list shows the marked passage and, underneath, what the reader wrote.
+            onView(withText("Nota · «$quote»\nNota EPUB real")).perform(click())
             onView(withText("Leer anotación")).perform(click())
             onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
             onView(withText("Cerrar")).perform(click())
