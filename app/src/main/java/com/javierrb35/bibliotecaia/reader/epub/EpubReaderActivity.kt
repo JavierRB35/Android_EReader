@@ -1001,6 +1001,15 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     private fun paintNativeMarks() {
         val chapter = nativeChapter ?: return
         val text = SpannableString(chapter.text)
+        // Titles look like titles. Spans only: the characters and their offsets do not change,
+        // so marks, saved positions and search results fall exactly where they did.
+        for (heading in chapter.headings) {
+            if (heading.start < 0 || heading.end > text.length || heading.start >= heading.end) continue
+            text.setSpan(android.text.style.RelativeSizeSpan(if (heading.level <= 2) 1.3f else 1.15f),
+                heading.start, heading.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(android.text.style.StyleSpan(Typeface.BOLD),
+                heading.start, heading.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         for (note in annotations) {
             val range = nativeMarkRange(note, chapter) ?: continue
             if (note.kind == "HIGHLIGHT") {
