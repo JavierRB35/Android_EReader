@@ -69,13 +69,15 @@ class MobiReaderActivity : AppCompatActivity(),
     // Lectura bajo demanda: copia temporal pineada y su procedencia.
     private var tempPinnedHash: String? = null
     private var openedFromTemp = false
-    private lateinit var root: LinearLayout
+    private lateinit var root: FrameLayout
+    private lateinit var top: LinearLayout
     private lateinit var content: TextView
     private lateinit var scroll: SavedMarkScrollView
     private lateinit var status: TextView
     private lateinit var toolbar: LinearLayout
     private lateinit var noteRow: LinearLayout
-    private var concentration = false
+    /** Full-screen reading, as in EPUB: the controls float over the text. Visible while opening. */
+    private var controlsHidden = false
     private var selectionActive = false
     private var text = ""
     private var offset = 0
@@ -154,7 +156,8 @@ class MobiReaderActivity : AppCompatActivity(),
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bookId = intent.getStringExtra("book_id") ?: run { finish(); return }
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root = FrameLayout(this)
+        top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true }
         toolbar = LinearLayout(this)
         // Revisión UX 1.0: same back arrow as the EPUB reader, not a text button.
         toolbar.addView(button("") { finish() }.apply {
@@ -169,13 +172,15 @@ class MobiReaderActivity : AppCompatActivity(),
         toolbar.addView(button("Aa") { settings() })
         speechButton = button("Escuchar") { toggleSpeech() }
         toolbar.addView(speechButton)
-        root.addView(HorizontalScrollView(this).apply {
+        top.addView(HorizontalScrollView(this).apply {
             isFillViewport = true
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(28))
             addView(toolbar)
         })
         status = TextView(this).apply { text = "Abriendo MOBI…"; setPadding(dp(20), dp(8), dp(20), dp(8)) }
-        root.addView(status)
+        top.addView(status)
         content = TextView(this).apply {
             setPadding(dp(24), dp(16), dp(24), dp(32))
             typeface = EditorialTypeface.serif(context)
@@ -256,17 +261,19 @@ class MobiReaderActivity : AppCompatActivity(),
         }, onMarks = { overlapping ->
             SavedAnnotationSheet.show(this, repository, overlapping)
         }, onUnmarkedTap = {
-            when (val zone = scroll.tapZone()) {
-                0 -> toggleConcentration()
-                else -> turnPage(zone)
-            }
+            // With the controls on screen any tap only puts them away (see the EPUB reader).
+            val zone = scroll.tapZone()
+            if (!controlsHidden) setControlsHidden(true)
+            else if (zone == 0) setControlsHidden(false)
+            else turnPage(zone)
         }, onMarkedLongPress = { saved ->
             SavedAnnotationSheet.show(this, repository, saved)
         }, onHorizontalSwipe = { direction ->
-            turnPage(direction)
+            if (!controlsHidden) setControlsHidden(true) else turnPage(direction)
         }, maySwipe = { !selectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (loaded && fontReflowAnchor == null) {
+                if (!controlsHidden) setControlsHidden(true)
                 activityCapture.movement()
                 pendingPosition?.cancel()
                 pendingPosition = lifecycleScope.launch {
@@ -275,8 +282,10 @@ class MobiReaderActivity : AppCompatActivity(),
                 }
             }
         }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        // The text always fills the screen: showing or hiding the controls never re-lays it out.
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         noteRow = LinearLayout(this).apply {
+            isClickable = true
             // One tap saves the bookmark, as in EPUB; a long press adds a note to it.
             addView(button("Marcador") { if (loaded) saveBookmark(locator(visibleOffset())) }.apply {
                 contentDescription = "Guardar marcador en esta posición. Mantén pulsado para añadirle una nota"
@@ -291,7 +300,8 @@ class MobiReaderActivity : AppCompatActivity(),
                     bookId, locator(visibleOffset()), "", "NOTE")
             })
         }
-        root.addView(noteRow)
+        root.addView(top, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.TOP))
+        root.addView(noteRow, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
         setContentView(root)
         applySettings()
         lifecycleScope.launch {
@@ -321,6 +331,16 @@ class MobiReaderActivity : AppCompatActivity(),
                 // peer position may still be arriving. A real jump/scroll saves.
                 showChunk(saved.coerceIn(0, text.lastIndex), recordPosition = false)
                 lastQueuedOffset = visibleOffset()
+                // The first few times, say how to bring the controls back (counter shared with EPUB).
+                getSharedPreferences("epub_reader", MODE_PRIVATE).let { shared ->
+                    val shown = shared.getInt("fullscreen_hint", 0)
+                    if (shown < 3) {
+                        shared.edit().putInt("fullscreen_hint", shown + 1).apply()
+                        Toast.makeText(this@MobiReaderActivity,
+                            "Toca el centro de la pantalla para mostrar u ocultar los controles.",
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
                 launch {
                     repository.observeAnnotations(bookId).collect { notes ->
                         annotations = notes
@@ -359,11 +379,11 @@ class MobiReaderActivity : AppCompatActivity(),
         if (direction > 0 && endOffset < text.length) showChunk(endOffset)
     }
 
-    private fun toggleConcentration() {
-        concentration = !concentration
-        val visibility = if (concentration) View.GONE else View.VISIBLE
-        toolbar.visibility = visibility
-        status.visibility = visibility
+    private fun setControlsHidden(hidden: Boolean) {
+        controlsHidden = hidden
+        // INVISIBLE, not GONE: no layout is requested, so the reading point cannot move.
+        val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        top.visibility = visibility
         noteRow.visibility = visibility
     }
 
@@ -381,6 +401,8 @@ class MobiReaderActivity : AppCompatActivity(),
         activityCapture.navigationBoundary()
         fontReflowAnchor = null
         if (speech.active() && !automaticSpeechAdvance) speech.stop()
+        // New text always opens on the full screen, its first lines uncovered.
+        setControlsHidden(true)
         offset = at.coerceIn(0, text.lastIndex)
         // Never split a UTF-16 surrogate pair between views or saved locators.
         if (offset > 0 && Character.isLowSurrogate(text[offset])) offset--
@@ -585,7 +607,7 @@ class MobiReaderActivity : AppCompatActivity(),
         root.setBackgroundColor(palette.background)
         content.setTextColor(palette.foreground)
         status.setTextColor(palette.foreground)
-        palette.applyChrome(toolbar)
+        palette.applyChrome(top)
         palette.applyChrome(noteRow)
         content.setHighlightColor(if (theme < 2) 0x66D4B483 else 0x55C7A264)
         content.textSize = preferences.getFloat("size", 20f)

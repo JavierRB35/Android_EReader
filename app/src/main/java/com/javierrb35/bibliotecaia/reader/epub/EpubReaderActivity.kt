@@ -98,13 +98,16 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     private var searchJob: Job? = null
     private var latest: Locator? = null
     private var annotations = emptyList<AnnotationEntity>()
-    private lateinit var root: LinearLayout
+    private lateinit var root: FrameLayout
     private lateinit var controls: LinearLayout
     private lateinit var readerBookTitle: TextView
     private lateinit var footer: LinearLayout
     private lateinit var positionLabel: TextView
     private lateinit var bookmarkButton: MaterialButton
-    private var concentration = false
+    /** Full-screen reading: the text owns the whole screen and the controls float over it. */
+    private var controlsHidden = true
+    private lateinit var chapterSeek: SeekBar
+    private var seeking = false
     private var readiumSelectionActive = false
     private var nativeSelectionActive = false
     private lateinit var loading: TextView
@@ -342,6 +345,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                     loading.visibility = View.GONE
                     activityCapture.stateChanged()
                 }
+                hintFullScreen()
                 // Neither side tap nor keyboard arrows turn a page. Readium
                 // handles horizontal swipes in paginated mode; ReadiumTouchFrame
                 // owns axis-locked chapter swipes in vertical scroll mode.
@@ -411,6 +415,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                     TempReadingCache.invalidate(applicationContext, it)
                 }
                 loading.visibility = View.VISIBLE
+                // Nothing to read: leave the way back in sight.
+                setControlsHidden(false)
                 activityCapture.stateChanged()
                 loading.text = com.javierrb35.bibliotecaia.ui.UserMessage.of(failure, "No se ha podido abrir este EPUB. El original se conserva.")
             }
@@ -418,13 +424,14 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     }
 
     private fun createLayout() {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        root = FrameLayout(this).apply {
             setBackgroundColor(getColor(R.color.bia_background))
         }
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.bia_surface))
+            // An overlay: a touch on its empty areas must not reach the text underneath.
+            isClickable = true
         }
         val heading = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -467,7 +474,6 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         addAction(getString(R.string.epub_contents)) { showContents() }
         addAction(getString(R.string.epub_search)) { search() }
         addAction(getString(R.string.epub_settings)) { settings() }
-        addAction("Concentración") { toggleReadingControls() }
         addAction("Notas") { showAnnotations() }
         speechButton = button("Escuchar") { toggleSpeech() }
         actions.addView(speechButton, LinearLayout.LayoutParams(-2, 48.dp).apply {
@@ -481,11 +487,13 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             addView(actions)
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            // On a narrow screen the last action fades out instead of being cut dry.
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(28.dp)
         })
         controls.addView(View(this).apply {
             setBackgroundColor(getColor(R.color.bia_outline))
         }, LinearLayout.LayoutParams(-1, 1.dp))
-        root.addView(controls)
         val frame = FrameLayout(this)
         webFrame = ReadiumTouchFrame(this).apply { id = R.id.epub_navigator }
         frame.addView(webFrame, FrameLayout.LayoutParams(-1, -1))
@@ -513,10 +521,32 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             setPadding(24.dp, 24.dp, 24.dp, 24.dp)
         }
         frame.addView(loading, FrameLayout.LayoutParams(-1, -1))
-        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        // The reading surface never changes size: showing or hiding the controls cannot
+        // re-layout the text nor move the reading point.
+        root.addView(frame, FrameLayout.LayoutParams(-1, -1))
         footer = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.bia_surface))
+            isClickable = true
+        }
+        footer.addView(View(this).apply {
+            setBackgroundColor(getColor(R.color.bia_outline))
+        }, LinearLayout.LayoutParams(-1, 1.dp))
+        chapterSeek = SeekBar(this).apply {
+            max = 1000
+            contentDescription = "Moverse por el capítulo"
+            setPadding(24.dp, 10.dp, 24.dp, 2.dp)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser) seekNativeChapter(progress / 1000f)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) { seeking = true }
+                override fun onStopTrackingTouch(bar: SeekBar) { seeking = false }
+            })
+        }
+        footer.addView(chapterSeek, LinearLayout.LayoutParams(-1, -2))
+        val footerRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(12.dp, 8.dp, 12.dp, 8.dp)
         }
         positionLabel = TextView(this).apply {
@@ -528,7 +558,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        footer.addView(positionLabel, LinearLayout.LayoutParams(0, 48.dp, 1f))
+        footerRow.addView(positionLabel, LinearLayout.LayoutParams(0, 48.dp, 1f))
         bookmarkButton = button(getString(R.string.epub_bookmark)) {
             val locator = if (nativeMode) nativeLocator(visibleNativeOffset(), "")
                 else latest?.toJSON()?.toString()
@@ -543,12 +573,14 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 true
             }
         }
-        footer.addView(bookmarkButton,
+        footerRow.addView(bookmarkButton,
             LinearLayout.LayoutParams(-2, 48.dp).apply { marginEnd = 6.dp })
-        root.addView(View(this).apply {
-            setBackgroundColor(getColor(R.color.bia_outline))
-        }, LinearLayout.LayoutParams(-1, 1.dp))
-        root.addView(footer)
+        footer.addView(footerRow)
+        root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        root.addView(footer, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        // INVISIBLE, not GONE: toggling them requests no layout at all.
+        controls.visibility = View.INVISIBLE
+        footer.visibility = View.INVISIBLE
         setContentView(root)
         applyTheme()
     }
@@ -629,17 +661,23 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }, onUnmarkedTap = {
             // Decisión del propietario (22/12/2026): los bordes pasan de pantalla, el centro
             // muestra u oculta los controles.
-            if (nativeMode) when (val zone = nativeScroll.tapZone()) {
-                0 -> toggleReadingControls()
-                else -> turnNativePage(zone)
+            // With the controls on screen any tap only puts them away: the lines they
+            // cover have not been read yet, so the page must not turn underneath them.
+            if (nativeMode) {
+                val zone = nativeScroll.tapZone()
+                if (!controlsHidden) setControlsHidden(true)
+                else if (zone == 0) setControlsHidden(false)
+                else turnNativePage(zone)
             }
         }, onMarkedLongPress = { marked ->
             SavedAnnotationSheet.show(this, repository, marked)
         }, onHorizontalSwipe = { direction ->
-            if (nativeMode) turnNativePage(direction)
+            if (nativeMode) { if (!controlsHidden) setControlsHidden(true) else turnNativePage(direction) }
         }, maySwipe = { !nativeSelectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         nativeScroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (nativeMode && nativeChapter != null && !nativeRestoring) {
+                // Reading on by dragging puts the controls away; the bar that moves the text does not.
+                if (!controlsHidden && !seeking) setControlsHidden(true)
                 activityCapture.movement()
                 nativeMoved = true
                 updateNativeProgress()
@@ -765,6 +803,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         webFrame.visibility = if (nativeMode) View.GONE else View.VISIBLE
         nativeScroll.visibility = if (nativeMode) View.VISIBLE else View.GONE
         nativeToggle.text = if (nativeMode) "Diseño original" else "Texto adaptable"
+        chapterSeek.visibility = if (nativeMode) View.VISIBLE else View.GONE
     }
 
     private fun showNativeChapter(index: Int, requestedOffset: Int = 0, findQuote: String? = null,
@@ -776,6 +815,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         nativeLoading?.cancel()
         nativeSave?.cancel()
         val generation = ++nativeGeneration
+        // A chapter always opens on the full screen, its first lines uncovered.
+        setControlsHidden(true)
         nativeFontReflowOffset = null
         nativeRestoring = true
         nativeMoved = false
@@ -897,6 +938,26 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val indexLabel = "${nativeIndex + 1}/${publication?.readingOrder?.size ?: 1}"
         val percent = (nativeProgress(visibleNativeOffset()) * 100).toInt()
         positionLabel.text = "${chapter.title.take(42)} · $indexLabel · $percent %"
+        if (!seeking) {
+            val range = nativeScrollRange()
+            chapterSeek.progress = if (range > 0) (nativeScroll.scrollY * 1000L / range).toInt() else 0
+        }
+    }
+
+    private fun nativeScrollRange(): Int =
+        (nativeText.height - (nativeScroll.height - nativeScroll.paddingTop - nativeScroll.paddingBottom))
+            .coerceAtLeast(0)
+
+    /** The bar moves inside the current chapter, always landing on the top of a line. */
+    private fun seekNativeChapter(fraction: Float) {
+        if (!nativeMode || nativeChapter == null || nativeRestoring) return
+        val layout = nativeText.layout ?: return
+        val padTop = nativeText.totalPaddingTop
+        val wanted = (fraction.coerceIn(0f, 1f) * nativeScrollRange()).toInt()
+        val line = layout.getLineForVertical((wanted - padTop).coerceAtLeast(0))
+        // As in a page turn: a cursor left by an earlier tap would be scrolled back into view.
+        (nativeText.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
+        nativeScroll.scrollTo(0, if (wanted <= padTop) 0 else layout.getLineTop(line) + padTop)
     }
 
     private fun scheduleNativeSave() {
@@ -1006,11 +1067,27 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         setOnClickListener { action() }
     }
 
-    /** UI visibility is independent of how pages are turned. */
-    private fun toggleReadingControls() {
-        concentration = !concentration
-        controls.visibility = if (concentration) View.GONE else View.VISIBLE
-        footer.visibility = if (concentration) View.GONE else View.VISIBLE
+    /**
+     * The controls float over a reading surface that always fills the screen, so showing or
+     * hiding them never re-lays out the text, scrolls it or changes the saved position.
+     */
+    private fun setControlsHidden(hidden: Boolean) {
+        if (!::footer.isInitialized) return
+        controlsHidden = hidden
+        val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        controls.visibility = visibility
+        footer.visibility = visibility
+        chapterSeek.visibility = if (nativeMode) View.VISIBLE else View.GONE
+    }
+
+    private fun toggleReadingControls() = setControlsHidden(!controlsHidden)
+
+    /** The first few times, say how to bring the controls back. */
+    private fun hintFullScreen() {
+        val shown = preferences.getInt("fullscreen_hint", 0)
+        if (shown >= 3) return
+        preferences.edit().putInt("fullscreen_hint", shown + 1).apply()
+        toast("Toca el centro de la pantalla para mostrar u ocultar los controles.")
     }
 
     private fun navigateByHorizontalSwipe(direction: Int) {
@@ -1183,6 +1260,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val palette = ReaderPalette.at(themeIndex)
         palette.applyChrome(controls)
         palette.applyChrome(footer)
+        chapterSeek.progressTintList = ColorStateList.valueOf(palette.accent)
+        chapterSeek.thumbTintList = ColorStateList.valueOf(palette.accent)
         palette.applySystemBars(window)
         invalidateReadingViewport()
         navigator?.submitPreferences(readerPreferences())
@@ -1280,6 +1359,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             }
             if (nativeMode && chapter >= 0) showNativeChapter(chapter)
             else {
+                setControlsHidden(true)
                 readiumNavigationArmed = true
                 invalidateReadingViewport()
                 navigator?.go(selected)
@@ -1422,6 +1502,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                                 if (nativeMode && chapter >= 0)
                                     showNativeChapter(chapter, findQuote = result.text.highlight)
                                 else {
+                                    setControlsHidden(true)
                                     readiumNavigationArmed = true
                                     invalidateReadingViewport()
                                     navigator?.go(result)

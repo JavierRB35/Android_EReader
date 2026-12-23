@@ -55,6 +55,46 @@ class MobiReadingJourneyDeviceTest {
     private val database get() = AppDatabase.get(context)
     private val notes get() = ReadingRepository(context)
 
+    /** Books this run inserted: removed afterwards so the class can be repeated on one installation. */
+    private val inserted = mutableListOf<String>()
+
+    private fun forget(id: String) = runBlocking {
+        database.backupDao().apply {
+            deleteBookAnnotationVersions(id); deleteBookAnnotations(id); deleteBookPosition(id); deleteBookRow(id)
+        }
+    }
+
+    @org.junit.After fun removeInsertedBooks() {
+        inserted.forEach { runCatching { forget(it) } }
+        inserted.clear()
+    }
+
+    /** A real tap on the centre brings the floating controls back without moving the text. */
+    private fun showControls(activity: MobiReaderActivity) {
+        fun find(view: View, label: String): View? {
+            if (view is TextView && view.text.toString() == label) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i), label)?.let { return it }
+            return null
+        }
+        fun shown() = find(activity.window.decorView, "Aa")?.isShown == true
+        if (shown()) return
+        val scroll = requireNotNull(findScroll(activity))
+        waitUntil("Reader must have focus before a tap") { activity.hasWindowFocus() }
+        val bounds = android.graphics.Rect()
+        var before = 0
+        instrumentation.runOnMainSync { assertTrue(scroll.getGlobalVisibleRect(bounds)); before = scroll.scrollY }
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
+        }
+        waitUntil("A tap on the centre must show the reader controls") { shown() }
+        assertEquals("Showing the controls must not move the reading point", before, scroll.scrollY)
+        assertEquals("The text must keep the whole screen under the controls",
+            (scroll.parent as View).height, scroll.height)
+    }
+
     private fun fixture(title: String): File {
         val html = "<html><body><p>" +
             ((title + " contiene un texto de lectura y anotaciones verificables. ")
@@ -112,6 +152,7 @@ class MobiReadingJourneyDeviceTest {
     }
 
     private fun setup(id: String, file: File) = runBlocking {
+        inserted += id
         database.bookDao().insert(BookEntity(
             id = id, title = "Libro $id", authors = null,
             format = BookFormat.MOBI, fileName = file.name,
@@ -140,6 +181,7 @@ class MobiReadingJourneyDeviceTest {
         val id = UUID.randomUUID().toString()
         val hash = id.replace("-", "") + UUID.randomUUID().toString().replace("-", "")
         val file = fixture("Historial MOBI")
+        inserted += id
         runBlocking {
             database.bookDao().insert(BookEntity(id = id, title = "Historial MOBI", authors = null,
                 format = BookFormat.MOBI, fileName = file.name, localPath = file.absolutePath,
@@ -179,10 +221,15 @@ class MobiReadingJourneyDeviceTest {
 
     @Test fun realEditorAndHorizontalGesturePersistSeparateActivityWithoutPassiveDialogTime() {
         val id = UUID.randomUUID().toString()
-        val file = fixture("Historial de modalidades " + "capítulo de lectura ".repeat(9))
+        // Unique text, hence a unique hash: the activity rows of an earlier run (kept by hash,
+        // with no delete in the DAO) must not be read as this run's.
+        val file = fixture("Historial de modalidades " + id.take(8) + " " + "capítulo de lectura ".repeat(9))
         val hash = java.security.MessageDigest.getInstance("SHA-256")
             .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        inserted += id
         runBlocking {
+            // The hash is that of a fixed fixture: a copy left by an interrupted run must not block this one.
+            database.bookDao().findByHash(hash)?.let { forget(it.id) }
             database.bookDao().insert(BookEntity(id = id, title = "Modalidades MOBI", authors = null,
                 format = BookFormat.MOBI, fileName = file.name, localPath = file.absolutePath,
                 contentHash = hash, sizeBytes = file.length(), addedAt = System.currentTimeMillis()))
@@ -285,6 +332,9 @@ class MobiReadingJourneyDeviceTest {
             activity = opened
             val reader = requireNotNull(findScroll(opened)).getChildAt(0) as TextView
             assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.LIGHT.foreground, reader.currentTextColor)
+            // Full screen: once the text is on screen the controls are out of the way.
+            onView(withText("Aa")).check(matches(org.hamcrest.Matchers.not(isDisplayed())))
+            showControls(opened)
             onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription("Volver a la biblioteca"))
                 .check(matches(isDisplayed()))
             onView(withText("Volver")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
@@ -296,6 +346,7 @@ class MobiReadingJourneyDeviceTest {
             assertEquals(2, shared.getInt("theme", -1))
             assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground, reader.currentTextColor)
             // Dialogs follow the reading theme instead of staying dark.
+            showControls(opened)
             onView(withText("Aa")).perform(click())
             onView(withText("Tu lectura · letra 110 %")).inRoot(isDialog()).check { view, _ ->
                 assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground,
@@ -306,6 +357,7 @@ class MobiReadingJourneyDeviceTest {
                     (view as TextView).currentTextColor)
             }
             onView(withText(R.string.reader_settings_done)).inRoot(isDialog()).perform(click())
+            showControls(opened)
             onView(withText("Marcador")).perform(click())
             waitUntil("One tap must save a bookmark without opening an editor") {
                 runBlocking { database.readingDao().observeAnnotations(id).first() }.any { it.kind == "BOOKMARK" }
@@ -343,6 +395,7 @@ class MobiReadingJourneyDeviceTest {
                 val top = layout.getLineForVertical((scroll.scrollY - reader.totalPaddingTop).coerceAtLeast(0))
                 anchor = layout.getLineStart(top)
             }
+            showControls(opened)
             onView(withText("Aa")).perform(click())
             repeat(2) { onView(withText(R.string.reader_font_increase)).inRoot(isDialog()).perform(click()) }
             assertEquals(24f, prefs.getFloat("size", 20f), .01f)

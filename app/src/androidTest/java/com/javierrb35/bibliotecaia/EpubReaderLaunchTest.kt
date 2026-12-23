@@ -11,6 +11,7 @@ import com.javierrb35.bibliotecaia.data.BookFormat
 import com.javierrb35.bibliotecaia.reader.epub.EpubReaderActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -647,6 +648,47 @@ class EpubReaderLaunchTest {
             val fontPrefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
             val originalScale = fontPrefs.getFloat("font", 1.1f)
             val initialPx = activity.findViewById<android.widget.TextView>(R.id.epub_native_text).textSize
+            // Full screen (revisión UX 1.0, tanda 5): the book opens with no controls over the text,
+            // a tap on the centre shows them and nothing moves underneath.
+            fun chrome(name: String) = EpubReaderActivity::class.java.getDeclaredField(name)
+                .apply { isAccessible = true }.get(activity) as android.view.View
+            val nativeText = activity.findViewById<android.widget.TextView>(R.id.epub_native_text)
+            val nativeScroll = nativeText.parent as android.widget.ScrollView
+            fun tapCentre() {
+                val bounds = android.graphics.Rect()
+                instrumentation.runOnMainSync { assertTrue(nativeScroll.getGlobalVisibleRect(bounds)) }
+                val down = android.os.SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val event = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action,
+                        bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                    try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
+                }
+                instrumentation.waitForIdleSync()
+            }
+            for (step in 0 until 100) {
+                var shown = false
+                instrumentation.runOnMainSync { shown = nativeText.isShown && activity.hasWindowFocus() }
+                if (shown) break
+                Thread.sleep(100)
+            }
+            var scrollBefore = 0
+            var layoutBefore: android.text.Layout? = null
+            instrumentation.runOnMainSync {
+                assertTrue("The book must open on the full screen, controls hidden",
+                    chrome("controls").visibility != android.view.View.VISIBLE &&
+                        chrome("footer").visibility != android.view.View.VISIBLE)
+                assertEquals("The text must own the whole reading area",
+                    (activity.findViewById<android.view.View>(android.R.id.content)).height, nativeScroll.height)
+                scrollBefore = nativeScroll.scrollY
+                layoutBefore = nativeText.layout
+            }
+            tapCentre()
+            instrumentation.runOnMainSync {
+                assertTrue("A tap on the centre must show header and footer",
+                    chrome("controls").isShown && chrome("footer").isShown)
+                assertEquals("Showing the controls must not scroll the text", scrollBefore, nativeScroll.scrollY)
+                assertTrue("Showing the controls must not re-lay out the text", layoutBefore === nativeText.layout)
+            }
             try {
                 androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(
                     activity.getString(R.string.epub_settings))).perform(androidx.test.espresso.action.ViewActions.click())
@@ -666,8 +708,10 @@ class EpubReaderLaunchTest {
             } finally {
                 fontPrefs.edit().putFloat("font", originalScale).commit()
             }
-            // Focus must hide all controls; page turns require a deliberate
-            // horizontal swipe rather than any on-screen chapter arrow.
+            // A second tap hides them again; no redundant «Concentración» action remains and
+            // page turns never depend on an on-screen chapter arrow.
+            val scrollShown = nativeScroll.scrollY
+            tapCentre()
             instrumentation.runOnMainSync {
                 fun find(view: android.view.View, matches: (android.view.View) -> Boolean): android.view.View? {
                     if (matches(view)) return view
@@ -679,11 +723,10 @@ class EpubReaderLaunchTest {
                     return null
                 }
                 val decor = activity.window.decorView
-                val focus = find(decor) {
+                assertTrue("The centre tap replaces the old focus-mode button", find(decor) {
                     it is android.widget.TextView && it.text.toString() == "Concentración"
-                }
-                assertNotNull("Reader needs an explicit focus-mode action", focus)
-                focus!!.performClick()
+                } == null)
+                assertEquals("Hiding the controls must not scroll the text", scrollShown, nativeScroll.scrollY)
                 val previous = find(decor) { it.contentDescription == "Capítulo anterior" }
                 val next = find(decor) { it.contentDescription == "Capítulo siguiente" }
                 assertTrue("Previous chapter arrow must not exist", previous == null)
@@ -691,11 +734,11 @@ class EpubReaderLaunchTest {
                 val headerField = EpubReaderActivity::class.java.getDeclaredField("controls")
                 headerField.isAccessible = true
                 assertTrue("Focus mode must hide the header",
-                    (headerField.get(activity) as android.view.View).visibility == android.view.View.GONE)
+                    (headerField.get(activity) as android.view.View).visibility != android.view.View.VISIBLE)
                 val footerField = EpubReaderActivity::class.java.getDeclaredField("footer")
                 footerField.isAccessible = true
                 assertTrue("Focus mode must hide all footer controls",
-                    (footerField.get(activity) as android.view.View).visibility == android.view.View.GONE)
+                    (footerField.get(activity) as android.view.View).visibility != android.view.View.VISIBLE)
             }
             assertTrue("EPUB reader closed during opening", !activity.isFinishing && !activity.isDestroyed)
         } finally {
