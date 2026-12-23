@@ -81,11 +81,11 @@
 
     <string name="settings_title">Ajustes</string>
     <string name="settings_subtitle">Tu biblioteca, protegida.</string>
-    <string name="settings_backup_intro">Un único archivo en la ubicación que elijas. Al abrir BibliotecaAI se actualiza si hay cambios.</string>
+    <string name="settings_backup_intro">Un único archivo en la ubicación que elijas. Al abrir Biblioteca IA se actualiza si hay cambios.</string>
     <string name="settings_backup_create_now">Crear copia ahora</string>
     <string name="settings_backup_pick_destination">Elegir ubicación del archivo</string>
     <string name="settings_backup_restore_action">Restaurar desde un archivo</string>
-    <string name="settings_backup_privacy_note">Incluye todos tus libros EPUB, PDF y MOBI originales, subrayados, notas, versiones, categorías, colecciones y posiciones. No guarda claves privadas. El ZIP no está cifrado: elige un destino privado.</string>
+    <string name="settings_backup_privacy_note">Incluye todos tus libros EPUB y MOBI originales, subrayados, notas, versiones, categorías, colecciones y posiciones. No guarda claves privadas. El ZIP no está cifrado: elige un destino privado.</string>
     <string name="settings_backup_legacy_short">Restaurar copia antigua (.json)</string>
     <string name="settings_backup_not_configured">Sin copia todavía. Elige primero un archivo de destino.</string>
     <string name="settings_backup_not_verified">Destino configurado, pero aún no hay una copia verificada.</string>
@@ -114,7 +114,7 @@
         <string name="settings_backup_recover_previous">Recuperar copia anterior</string>
         <string name="settings_backup_recovered">Se ha recuperado y verificado el archivo ZIP anterior. Puedes volver a actualizar la copia.</string>
         <string name="settings_backup_restore">Restaurar copia completa (.zip)…</string>
-        <string name="settings_backup_note">La copia completa incluye los originales EPUB/PDF/MOBI, notas, subrayados, marcadores, posiciones, etiquetas y colecciones. Elige un archivo ZIP una vez: las siguientes copias sustituyen su contenido, sin crear un archivo por fecha. Puedes cambiarlo cuando quieras. Drive u otro proveedor se eligen mediante Android, sin cuentas en Biblioteca IA. El ZIP no está cifrado; usa un destino privado. No existe historial de copias.</string>
+        <string name="settings_backup_note">La copia completa incluye los originales EPUB y MOBI, notas, subrayados, marcadores, posiciones, etiquetas y colecciones. Elige un archivo ZIP una vez: las siguientes copias sustituyen su contenido, sin crear un archivo por fecha. Puedes cambiarlo cuando quieras. Drive u otro proveedor se eligen mediante Android, sin cuentas en Biblioteca IA. El ZIP no está cifrado; usa un destino privado. No existe historial de copias.</string>
         <string name="settings_updates">Actualizaciones</string>
         <string name="settings_updates_check">Comprobar ahora</string>
         <string name="updates_none">Ya tienes la última versión.</string>
@@ -122,9 +122,9 @@
         <string name="updates_notes_missing">Sin notas de la versión.</string>
         <string name="updates_view">Ver en GitHub</string>
         <string name="settings_about">Acerca de</string>
-        <string name="settings_about_text">Biblioteca IA %1$s — lector EPUB/PDF/MOBI con biblioteca personal y IA.</string>
+        <string name="settings_about_text">Biblioteca IA %1$s — lector de EPUB y MOBI con biblioteca personal e IA.</string>
         <string name="backup_export_ok">Copia exportada correctamente.</string>
-        <string name="backup_restore_confirm">La aplicación verificará todos los libros originales y su SHA-256 antes de restaurar. Se conservarán los datos ya existentes. ¿Restaurar la copia completa?</string>
+        <string name="backup_restore_confirm">La aplicación comprobará que todos los libros originales están íntegros antes de restaurar. Se conservarán los datos ya existentes. ¿Restaurar la copia completa?</string>
         <string name="backup_restore_done_title">Restauración completada</string>
         <string name="backup_restore_done">Libros añadidos: %1$d (omitidos por existir: %2$d)\nAnotaciones añadidas: %3$d (omitidas: %4$d)\nPosiciones actualizadas: %5$d\n\nLos libros cuyo archivo no esté en este dispositivo deben reimportarse para poder leerse.</string>
         <string name="backup_error">Error de copia: %1$s</string>
@@ -161,7 +161,7 @@
     <string name="ai_book_overview">Argumento del libro</string>
     <string name="ai_overview_saved">Argumento guardado en la ficha del libro.</string>
     <string name="ai_overview_saved_tags">Argumento guardado. Etiquetas añadidas: %1$s</string>
-    <string name="ai_overview_no_evidence">No hay contenido del libro suficiente para elaborar un argumento verificable. En PDF puede ser necesario reconocer páginas con OCR.</string>
+    <string name="ai_overview_no_evidence">No hay contenido del libro suficiente para elaborar un argumento verificable.</string>
     <string name="detail_synopsis_view">Leer argumento</string>
     <string name="detail_synopsis_add">Añadir argumento</string>
     <string name="detail_synopsis_edit">Editar argumento</string>
@@ -210,12 +210,12 @@
     <string name="ai_needs_key">Para consultar se necesita tu clave. Pulsa aquí para configurarla.</string>
     <string name="ai_generic_error">No se pudo completar la consulta.</string>
     <string name="ai_ready">Listo para consultar sobre %2$s (%1$d fragmentos detectados).</string>
-    <string name="ai_no_text">Este %1$s no tiene texto extraíble todavía (los PDF escaneados necesitan OCR antes de consultar la IA).</string>
+    <string name="ai_no_text">Este %1$s no tiene texto que la IA pueda leer.</string>
     <string name="ai_sources">Fuentes:</string>
     <string name="detail_ai">Consultar IA</string>
     <string name="detail_file_missing">Archivo no disponible en este dispositivo</string>
     <string name="detail_remove_local_button">Eliminar del dispositivo</string>
-    <string name="central_complete">Biblioteca completa</string>
+    <string name="central_complete">Toda la biblioteca</string>
     <string name="central_device_title">En este dispositivo</string>
     <string name="central_missing_title">Recuperar archivos ausentes</string>
     <string name="central_original_missing">Ficha conservada. Original no disponible o aún sin verificar.</string>
@@ -224,19 +224,19 @@
     <string name="central_downloaded">Libro descargado.</string>
     <string name="central_not_downloaded">No descargado</string>
     <string name="detail_remove_local_title">¿Eliminar la copia de este dispositivo?</string>
-    <string name="detail_remove_local_confirm">Se comprobará que «%1$s» está guardado íntegramente en la biblioteca central antes de retirar su archivo local. Conservarás sus notas, subrayados y progreso y podrás volver a descargarlo.</string>
-    <string name="detail_remove_local_done">Copia local eliminada. Puedes descargar el libro desde Biblioteca completa.</string>
+    <string name="detail_remove_local_confirm">Se comprobará que «%1$s» está guardado íntegramente en la carpeta de la biblioteca antes de retirar su archivo local. Conservarás sus notas, subrayados y progreso y podrás volver a descargarlo.</string>
+    <string name="detail_remove_local_done">Copia local eliminada. Puedes descargar el libro desde «Toda la biblioteca».</string>
     <string name="detail_remove_local_failed">No se pudo eliminar la copia local del libro.</string>
     <string name="detail_link">Vincular archivo original…</string>
     <string name="detail_link_ok">Original vinculado: ya puedes leerlo.</string>
-    <string name="detail_link_nomatch">El archivo seleccionado no corresponde a este libro (hash distinto).</string>
+    <string name="detail_link_nomatch">El archivo seleccionado no corresponde a este libro.</string>
     <string name="detail_link_error">No se pudo vincular: %1$s</string>
     <string name="settings_backup_legacy">Restaurar copia antigua (.json, sin libros)…</string>
     <string name="backup_export_done_title">Copia completa guardada</string>
     <string name="backup_export_done_full">Se han guardado %1$d libros originales, sus anotaciones y el historial de lectura en el archivo ZIP elegido. Las próximas copias actualizarán ese mismo archivo. El ZIP no está cifrado.</string>
     <string name="backup_restore_done_full">Originales disponibles: %1$d\nAnotaciones añadidas: %2$d\nVersiones de notas añadidas: %3$d\nPosiciones actualizadas: %4$d\n\nTus libros y marcados existentes se han conservado.</string>
     <string name="backup_error_generic">No se ha podido completar la operación.</string>
-    <string name="backup_legacy_warning">Esta copia JSON antigua NO contiene los archivos EPUB/PDF/MOBI. Puedes recuperar el catálogo y las notas, pero deberás revincular los libros manualmente.</string>
+    <string name="backup_legacy_warning">Esta copia JSON antigua NO contiene los archivos EPUB y MOBI. Puedes recuperar el catálogo y las notas, pero deberás revincular los libros manualmente.</string>
     <string name="backup_legacy_result">Metadatos restaurados: %1$d libros añadidos. Los archivos originales no estaban incluidos en el JSON; revincúlalos para poder leerlos.</string>
     <!-- UX book details; preserved alongside backup and updater texts. -->
     <string name="detail_organization_title">Organización</string>
@@ -270,12 +270,12 @@
     <string name="ai_fallback_toggle">Autorizar respaldo Gemini → Groq</string>
     <string name="ai_fallback_key_missing">Introduce y guarda primero una clave Groq.</string>
     <string name="ai_fallback_consent_title">Autorizar el respaldo automático con Groq</string>
-    <string name="ai_fallback_consent_text">Solo ante cuota agotada, error temporal del servidor o tiempo de espera de Gemini, BibliotecaAI enviará automáticamente a Groq los mismos fragmentos del libro, la cita seleccionada, tu pregunta y el contexto conversacional incluido en esa consulta.\n\nSe trata de un proveedor distinto de Google. No se envían libros completos, claves API ni todas tus anotaciones, salvo el contenido que hayas introducido en una consulta. Puedes revocar esta autorización en cualquier momento. Una clave Groq nueva la desactiva.\n\n¿Autorizas activar el respaldo?</string>
+    <string name="ai_fallback_consent_text">Solo ante cuota agotada, error temporal del servidor o tiempo de espera de Gemini, Biblioteca IA enviará automáticamente a Groq los mismos fragmentos del libro, la cita seleccionada, tu pregunta y el contexto conversacional incluido en esa consulta.\n\nSe trata de un proveedor distinto de Google. No se envían libros completos, claves API ni todas tus anotaciones, salvo el contenido que hayas introducido en una consulta. Puedes revocar esta autorización en cualquier momento. Una clave Groq nueva la desactiva.\n\n¿Autorizas activar el respaldo?</string>
     <string name="ai_fallback_allow">Autorizar y activar</string>
     <string name="ai_gemini_model_label">Modelo Gemini: %1$s</string>
     <string name="ai_gemini_model_title">Modelo de Gemini</string>
     <string name="ai_gemini_model_hint">ID del modelo de tu cuenta</string>
-    <string name="ai_gemini_model_description">El modelo predeterminado es gemini-3.6-flash. Puedes cambiarlo por un ID habilitado en tu cuenta de Google AI Studio si el anterior deja de estar disponible. El nombre debe corresponder a un modelo real; BibliotecaAI no lo puede garantizar sin hacer la prueba de conexión.</string>
+    <string name="ai_gemini_model_description">El modelo predeterminado es gemini-3.6-flash. Puedes cambiarlo por un ID habilitado en tu cuenta de Google AI Studio si el anterior deja de estar disponible. El nombre debe corresponder a un modelo real; Biblioteca IA no lo puede garantizar sin hacer la prueba de conexión.</string>
     <string name="ai_gemini_model_save">Guardar modelo</string>
     <string name="ai_gemini_model_invalid">El identificador del modelo no es válido.</string>
     <string name="detail_classify_ai">Clasificar con IA</string>

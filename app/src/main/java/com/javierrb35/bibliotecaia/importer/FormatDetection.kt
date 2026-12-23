@@ -13,10 +13,10 @@ sealed class ImportError(message: String) : Exception(message) {
         ImportError("«$fileName» no es un EPUB o MOBI válido. El archivo no se ha importado.")
 
     class UnsupportedPdf(fileName: String) :
-        ImportError("«$fileName» es PDF. BibliotecaAI solo importa libros EPUB y MOBI.")
+        ImportError("«$fileName» es PDF. Biblioteca IA solo importa libros EPUB y MOBI.")
 
     class Duplicate(existingTitle: String) :
-        ImportError("Ya existe en la biblioteca un libro idéntico: «$existingTitle» (hash de contenido coincidente).")
+        ImportError("Ya existe en la biblioteca un libro idéntico: «$existingTitle».")
 
     class Reading(fileName: String, cause: Throwable) :
         ImportError("No se pudo leer «$fileName»: ${cause.message ?: cause.javaClass.simpleName}")

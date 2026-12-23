@@ -85,7 +85,7 @@ class SavedAnnotationModalDeviceTest {
                 assertTrue(callback.onActionItemClicked(null, action))
             }
             instrumentation.waitForIdleSync()
-            onView(withText("Tu anotación")).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).check(matches(isDisplayed()))
             onView(withText(body)).check(matches(isDisplayed()))
             onView(withText("Cerrar")).perform(click())
         } finally {
@@ -117,7 +117,7 @@ class SavedAnnotationModalDeviceTest {
             }
             instrumentation.waitForIdleSync()
             onView(withText("Subrayado con nota")).check(matches(isDisplayed()))
-            onView(withText("Tu anotación")).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).check(matches(isDisplayed()))
             onView(withText(body)).check(matches(isDisplayed()))
             onView(withText("Editar anotación")).check(matches(isDisplayed()))
             onView(withText("Cerrar")).perform(click())
@@ -188,7 +188,7 @@ class SavedAnnotationModalDeviceTest {
             // viewport coordinates; synthetic events previously missed the glyph.
             PlatformNoteTap.tapOnText(instrumentation, target, from + 5, durationMs = 320L)
             instrumentation.waitForIdleSync()
-            onView(withText("Tu anotación")).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).check(matches(isDisplayed()))
             onView(withText(body)).check(matches(isDisplayed()))
             onView(withText("Cerrar")).perform(click())
         } finally {

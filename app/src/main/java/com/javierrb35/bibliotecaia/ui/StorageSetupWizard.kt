@@ -21,7 +21,9 @@ import kotlinx.coroutines.launch
  * access; it never asks the reader to construct, name or edit a JSON or ZIP. */
 internal class StorageSetupWizard(
     private val activity: AppCompatActivity, private val db: AppDatabase,
-    private val changed: () -> Unit
+    private val changed: () -> Unit,
+    /** Revisión UX 1.0: the reader closed the result of a successful connection. */
+    private val finished: () -> Unit = {}
 ) {
     companion object {
         private const val PREFS = "storage_setup_wizard"
@@ -140,7 +142,7 @@ internal class StorageSetupWizard(
     private fun showLocationChoice(detail: String? = null) {
         choosingLocation = true
         locatingDrive = false
-        show("Configura tu biblioteca",
+        show("Conecta tu biblioteca",
             (detail?.let { "$it\n\n" } ?: "") +
                 "Elige la carpeta «BibliotecaAI» de tu Drive: es donde el ordenador deja los libros.\n\n" +
                 "1. Pulsa «Seleccionar carpeta».\n" +
@@ -174,7 +176,7 @@ internal class StorageSetupWizard(
             "Ya ves toda la biblioteca. ${PcCatalogue.status(activity)}\n\n" +
                 "Toca un libro para leerlo o pulsa el botón de descarga para tenerlo sin conexión. " +
                 "Tus notas y posiciones se quedan en este móvil.",
-            "Terminar" to { pause() }, closeLabel = null)
+            "Ver mis libros" to { pause(); finished() }, closeLabel = null)
     }
 
     private fun pause() {

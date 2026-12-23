@@ -134,7 +134,7 @@ object BackupRoutine {
                     require(result.errors.isEmpty()) { result.errors.joinToString(" · ") }
                     return@withLock
                 }
-                val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                val uri = centralUri(context) ?: error("Conecta primero la carpeta de la biblioteca.")
                 val result = CompleteBackupManager(context.applicationContext, database, version)
                     .restoreFrom(uri, emptySet())
                 rememberCentral(context, uri, result.catalogueHashes)
@@ -153,7 +153,7 @@ object BackupRoutine {
                     com.javierrb35.bibliotecaia.sync.SharedLibrary.download(context, database, hash, onPhase)
                     return@withLock
                 }
-                val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                val uri = centralUri(context) ?: error("Conecta primero la carpeta de la biblioteca.")
                 onPhase("Recuperando el original de la copia…")
                 val result = CompleteBackupManager(context.applicationContext, database, version)
                     .restoreFrom(uri, setOf(hash))
@@ -172,7 +172,7 @@ object BackupRoutine {
         withContext(Dispatchers.IO) {
             onPhase("Esperando el acceso a la biblioteca…")
             lock.withLock {
-                val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                val uri = centralUri(context) ?: error("Conecta primero la carpeta de la biblioteca.")
                 onPhase("Recuperando el original de la copia…")
                 CompleteBackupManager(context.applicationContext, database, version)
                     .readForTemp(uri, book, onPhase)
@@ -186,7 +186,7 @@ object BackupRoutine {
                     com.javierrb35.bibliotecaia.sync.SharedLibrary.evict(context, database, id)
                     return@withLock
                 }
-                val uri = centralUri(context) ?: error("Conecta primero la biblioteca central.")
+                val uri = centralUri(context) ?: error("Conecta primero la carpeta de la biblioteca.")
                 val book = database.bookDao().findById(id) ?: error("No se encuentra el libro.")
                 val manager = CompleteBackupManager(context.applicationContext, database, version)
                 // On the writer, save current metadata/notes and every original first.
@@ -200,12 +200,12 @@ object BackupRoutine {
                 try {
                     val result = context.contentResolver.openInputStream(uri)?.use {
                         CompleteBackupArchive.read(it, stage, emptySet())
-                    } ?: error("No se puede leer la biblioteca central.")
+                    } ?: error("No se puede leer la carpeta de la biblioteca.")
                     val centralBooks = BackupCodec.fromJson(result.json).books.filter { it.contentHash !in result.missingHashes }
                     rememberCentral(context, uri, centralBooks.map { it.contentHash }.toSet())
                     require(centralBooks.any {
                         it.contentHash == book.contentHash && it.sizeBytes == book.sizeBytes
-                    }) { "El original aún no está guardado en la biblioteca central." }
+                    }) { "El original aún no está guardado en la carpeta de la biblioteca." }
                 } finally { stage.deleteRecursively() }
                 val latest = database.bookDao().findById(id) ?: error("No se encuentra el libro.")
                 require(latest.localPath == book.localPath && latest.contentHash == book.contentHash)

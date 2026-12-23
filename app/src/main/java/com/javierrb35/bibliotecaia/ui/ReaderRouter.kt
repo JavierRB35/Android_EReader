@@ -74,7 +74,7 @@ object ReaderRouter {
                             // Sin biblioteca conectada no existe ningún original remoto.
                             if (activity is BookDetailActivity) {
                                 Toast.makeText(activity,
-                                    "Conecta la biblioteca compartida para leer este libro sin descargarlo.",
+                                    "Conecta la carpeta de la biblioteca para leer este libro sin descargarlo.",
                                     Toast.LENGTH_LONG).show()
                             } else {
                                 BookDetailActivity.start(activity, book.id)

@@ -38,7 +38,7 @@ object AnnotationEditor {
             maxLines = 8
         })
         val input = EditText(activity).apply {
-            hint = "Tu reflexión (opcional al guardar un fragmento)"
+            hint = "Tu nota (opcional al subrayar)"
             setText(initial)
             minLines = 3
             maxLines = 10

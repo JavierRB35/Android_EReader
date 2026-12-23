@@ -29,7 +29,7 @@ import java.util.UUID
 /** Exercises actual AnnotationEditor, SQLite and notebook UI, not only a DAO. */
 @RunWith(AndroidJUnit4::class)
 class AnnotationEditorDeviceTest {
-    private val inputHint = "Tu reflexión (opcional al guardar un fragmento)"
+    private val inputHint = "Tu nota (opcional al subrayar)"
 
     @Test fun newNotebookNoteSavesAndCanBeEdited() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -55,7 +55,7 @@ class AnnotationEditorDeviceTest {
             onView(withText("Cancelar")).perform(click())
             onView(withText("Cancelar")).perform(click())
             onView(withText(org.hamcrest.Matchers.containsString(original))).perform(click())
-            onView(withText("Reflexión personal")).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).check(matches(isDisplayed()))
             onView(withText("Sin libro asociado")).check(matches(isDisplayed()))
             onView(withText("Editar")).perform(click())
             onView(withHint(inputHint)).perform(replaceText(revised), closeSoftKeyboard())

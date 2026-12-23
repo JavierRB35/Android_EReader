@@ -14,7 +14,7 @@ internal object KnowledgeExport {
         appendLine(if (markdown) "# Cuaderno · Biblioteca IA" else "Cuaderno · Biblioteca IA")
         for (note in notes) {
             val kind = when (note.kind) {
-                "HIGHLIGHT" -> "Fragmento"
+                "HIGHLIGHT" -> "Subrayado"
                 "BOOKMARK" -> "Marcador"
                 else -> if (note.bookId == null) "Idea" else "Nota"
             }
@@ -33,7 +33,7 @@ internal object KnowledgeExport {
             }
             if (note.body.isNotBlank()) {
                 appendLine()
-                appendLine("Reflexión personal:")
+                appendLine("Tu nota:")
                 appendLine(note.body)
             }
             note.locator?.takeIf { it.isNotBlank() }?.let { appendLine("Localizador: $it") }

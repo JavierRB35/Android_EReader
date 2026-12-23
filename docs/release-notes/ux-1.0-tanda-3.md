@@ -1,0 +1,6 @@
+- Primera vez: con la biblioteca vacía, la pantalla explica qué hace la app y ofrece dos botones, «Conectar mi biblioteca» e «Importar un libro». Al terminar de conectar la carpeta se vuelve a los libros, no a Ajustes.
+- IA: si aún no hay clave, «Consultar IA» y «Clasificar con IA» explican antes qué hace falta (una clave gratuita de Google AI Studio) y dejan elegir entre «Configurar» y «Ahora no».
+- Un nombre para cada cosa: la app es siempre «Biblioteca IA»; las vistas son «En mi dispositivo» y «Toda la biblioteca»; la carpeta es «la carpeta de la biblioteca». En las notas se habla de «Subrayado» y «Tu nota».
+- La pantalla de inicio ya no dice «Copia sin configurar · Ajustes».
+- Tarjetas de la biblioteca: «Año desconocido» ya no ocupa sitio. El filtro de favoritos, cuando está vacío, dice cómo marcar un favorito.
+- Textos: desaparecen las menciones a PDF, OCR, «hash» y SHA-256 de los mensajes que ve el lector.

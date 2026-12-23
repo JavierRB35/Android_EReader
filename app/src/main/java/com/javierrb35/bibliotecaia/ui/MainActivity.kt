@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
                 BackupRoutine.connectCentral(applicationContext, db, BuildConfig.VERSION_NAME, uri)
                 setCentralMode(true)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Toast.makeText(this@MainActivity, e.message ?: "No se pudo abrir la biblioteca central.", Toast.LENGTH_LONG).show() }
+            catch (e: Exception) { Toast.makeText(this@MainActivity, e.message ?: "No se pudo abrir la carpeta de la biblioteca.", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -433,9 +433,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        findViewById<View>(R.id.btnStorageSetup).setOnClickListener {
+        val connectLibrary = View.OnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra(StorageSetupWizard.EXTRA_OPEN, true))
         }
+        findViewById<View>(R.id.btnStorageSetup).setOnClickListener(connectLibrary)
+        // Revisión UX 1.0: an empty library says what to do first.
+        findViewById<View>(R.id.btnEmptyConnect).setOnClickListener(connectLibrary)
+        findViewById<View>(R.id.btnEmptyImport).setOnClickListener { openImportPicker() }
         PremiumBottomBar.bind(this, findViewById(R.id.mainNavigation), R.id.navLibrary) {
             openImportPicker()
         }
@@ -729,12 +733,17 @@ class MainActivity : AppCompatActivity() {
                         resources.getQuantityString(R.plurals.bia_ux_book_count, shown, shown)
                     val filters = req.query.isNotEmpty() || req.status != "ALL" || req.favorite || req.filters.count > 0
                     val collection = collectionFlow.value.isNotEmpty()
+                    val onlyFavorites = req.favorite && req.query.isEmpty() && req.status == "ALL" &&
+                        req.filters.count == 0
+                    val welcome = !filters && !collection
                     val emptyTitle = when {
+                        onlyFavorites -> R.string.bia_ux_no_favorites_title
                         filters -> R.string.bia_ux_no_matches_title
                         collection -> R.string.bia_ux_empty_collection_title
                         else -> R.string.bia_empty
                     }
                     val emptyDetail = when {
+                        onlyFavorites -> R.string.bia_ux_no_favorites
                         filters -> R.string.bia_no_results
                         collection -> R.string.bia_ux_empty_collection
                         else -> R.string.bia_empty_detail
@@ -743,6 +752,10 @@ class MainActivity : AppCompatActivity() {
                     findViewById<TextView>(R.id.txtEmptyDetail).setText(emptyDetail)
                     findViewById<View>(R.id.btnClearFilters).visibility =
                         if (filters) View.VISIBLE else View.GONE
+                    findViewById<View>(R.id.btnEmptyConnect).visibility =
+                        if (welcome && StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
+                    findViewById<View>(R.id.btnEmptyImport).visibility =
+                        if (welcome) View.VISIBLE else View.GONE
                     emptyState.visibility = if (books.isEmpty()) View.VISIBLE else View.GONE
                     recycler.visibility = if (books.isEmpty()) View.GONE else View.VISIBLE
                     renderSearchSuggestions()
@@ -1231,7 +1244,7 @@ class MainActivity : AppCompatActivity() {
                             saveError?.let { throw it }
                             require(book.contentHash in savedHashes.orEmpty()) { "Original compartido no verificado." }
                         }
-                        LibraryBatchAction.DELETE -> error("La baja definitiva requiere la carpeta compartida.")
+                        LibraryBatchAction.DELETE -> error("La baja definitiva requiere la carpeta de la biblioteca.")
                         LibraryBatchAction.REMOVE -> BackupRoutine.evictBook(app, db, BuildConfig.VERSION_NAME, book.id)
                     }
                 }
@@ -1439,7 +1452,7 @@ class MainActivity : AppCompatActivity() {
                 val text = buildString {
                     append(result.imported.size).append(" de ").append(uris.distinct().size).append(" libros importados")
                     if (central && result.centralError == null && result.imported.isNotEmpty())
-                        append(" en la biblioteca compartida; originales verificados.")
+                        append(" en la carpeta de la biblioteca; originales verificados.")
                     else if (!central) append(" en el dispositivo.")
                     if (result.centralError != null)
                         append("\nPublicación pendiente o incompleta. Los libros siguen en este dispositivo y se subirán a la biblioteca más adelante: ").append(result.centralError)

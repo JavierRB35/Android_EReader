@@ -235,7 +235,7 @@ class EpubReadingJourneyDeviceTest {
             instrumentation.runOnMainSync {
                 AnnotationEditor.show(reading, id, locator, quote, "NOTE")
             }
-            onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+            onView(withHint("Tu nota (opcional al subrayar)"))
                 .inRoot(isDialog())
                 .perform(replaceText("Nota EPUB real"), closeSoftKeyboard())
             onView(withText("Guardar")).inRoot(isDialog()).perform(click())
@@ -264,7 +264,7 @@ class EpubReadingJourneyDeviceTest {
             // A normal tap on the painted note must open the modal.
             PlatformNoteTap.tapOnText(instrumentation,
                 reading.findViewById(R.id.epub_native_text), start + 2)
-            onView(withText("Tu anotación")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
 
@@ -308,13 +308,13 @@ class EpubReadingJourneyDeviceTest {
             // synthetic dispatchTouchEvent() on the view or its ScrollView.
             PlatformNoteTap.tapOnText(instrumentation,
                 reopened.findViewById(R.id.epub_native_text), start + 2)
-            onView(withText("Tu anotación")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
 
             val saved = requireNotNull(runBlocking { database.readingDao().annotation(noteId!!) })
             instrumentation.runOnMainSync { AnnotationEditor.edit(reopened, saved) }
-            onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+            onView(withHint("Tu nota (opcional al subrayar)"))
                 .inRoot(isDialog())
                 .perform(replaceText("Nota EPUB corregida"), closeSoftKeyboard())
             onView(withText("Guardar")).inRoot(isDialog()).perform(click())

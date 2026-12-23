@@ -340,6 +340,18 @@
                     android:lineSpacingExtra="3dp" android:textColor="@color/bia_text_secondary"
                     android:gravity="center"/>
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnEmptyConnect"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp" android:minHeight="48dp"
+                    android:text="@string/bia_ux_empty_connect" android:textAllCaps="false"
+                    android:visibility="gone"/>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnEmptyImport" style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" android:minHeight="48dp"
+                    android:text="@string/bia_ux_empty_import" android:textAllCaps="false"
+                    android:visibility="gone"/>
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnClearFilters" style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="12dp" android:minHeight="48dp"

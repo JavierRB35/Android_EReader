@@ -4,7 +4,7 @@ package com.javierrb35.bibliotecaia.sync
  * This gate describes persisted access, not network/provider availability. */
 enum class SharedWriteAccess(val message: String) {
     READY(""),
-    NOT_CONNECTED("Selecciona la carpeta compartida en Ajustes. No necesitas una copia de seguridad independiente."),
+    NOT_CONNECTED("Selecciona la carpeta de la biblioteca en Ajustes. No necesitas una copia de seguridad independiente."),
     NO_WRITE_GRANT("La biblioteca no tiene permiso persistente de lectura y escritura. Selecciona de nuevo la carpeta con esos permisos.");
 
     companion object {
