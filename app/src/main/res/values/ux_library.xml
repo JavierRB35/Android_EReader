@@ -25,6 +25,14 @@
     <string name="bia_ux_no_matches_title">Sin coincidencias</string>
     <string name="bia_ux_empty_collection_title">Colección vacía</string>
     <string name="bia_ux_empty_collection">Añade libros desde sus fichas para verlos aquí.</string>
+    <string name="bia_ux_empty_connect">Conectar mi biblioteca</string>
+    <string name="bia_ux_empty_import">Importar un libro</string>
+    <string name="bia_ux_no_favorites_title">Aún no tienes favoritos</string>
+    <string name="bia_ux_no_favorites">Marca la estrella en la ficha de un libro para verlo aquí.</string>
+    <string name="ai_key_needed_title">La IA necesita una clave</string>
+    <string name="ai_key_needed_message">Para consultar la IA sobre tus libros hace falta una clave gratuita de Google AI Studio. Se configura una sola vez, en un par de minutos, y se guarda cifrada en este dispositivo.</string>
+    <string name="ai_key_needed_configure">Configurar</string>
+    <string name="ai_key_needed_later">Ahora no</string>
     <string name="bia_ux_clear_filters">Limpiar filtros</string>
     <plurals name="bia_ux_book_count">
         <item quantity="one">%d libro</item>

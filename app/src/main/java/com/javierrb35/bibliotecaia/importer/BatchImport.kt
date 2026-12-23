@@ -29,7 +29,7 @@ internal object BatchImport {
                 publishVerified(imported)
                 removeStaging(imported)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { centralError = e.message ?: "No se ha podido verificar la biblioteca central." }
+            catch (e: Exception) { centralError = e.message ?: "No se ha podido verificar la carpeta de la biblioteca." }
         }
         return Result(imported, failures, centralError)
     }

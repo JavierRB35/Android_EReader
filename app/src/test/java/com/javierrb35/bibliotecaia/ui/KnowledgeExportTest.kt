@@ -25,7 +25,7 @@ class KnowledgeExportTest {
         val plain = KnowledgeExport.render(notes, mapOf("book" to "Obra"), mapOf("book" to "Autora"), false)
         assertTrue(markdown.contains("> cita\n> segunda línea"))
         assertTrue(plain.contains("Texto original:\ncita\nsegunda línea"))
-        assertTrue(markdown.contains("Reflexión personal:\nreflexión a"))
+        assertTrue(markdown.contains("Tu nota:\nreflexión a"))
         assertTrue(plain.contains("Autor: Autora"))
         assertTrue(plain.contains("Localizador: loc:a"))
         assertFalse(plain.contains("> cita"))

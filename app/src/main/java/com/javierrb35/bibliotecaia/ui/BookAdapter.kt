@@ -195,19 +195,21 @@ class BookAdapter(
             ?: variants.firstNotNullOfOrNull { it.originalPublicationYear }
             ?: book.publicationYear
             ?: variants.firstNotNullOfOrNull { it.publicationYear }
-        val yearLabel = year?.toString() ?: context.getString(R.string.library_card_unknown_year)
+        // Revisión UX 1.0: an unknown year says nothing, so it takes no room on the card.
+        val yearLabel = year?.toString().orEmpty()
         val seriesLabel = book.series?.takeIf { it.isNotBlank() }?.let { name ->
             " · " + name.take(60) + (book.seriesIndex?.let { n ->
                 " nº " + (if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()) } ?: "")
         }.orEmpty()
         // Series last: a long name is ellipsized without hiding «No descargado».
         val halfStars = halfStars(book)
-        val head = if (book.favorite) "$yearLabel  ★" else yearLabel
+        val head = if (book.favorite) "$yearLabel  ★".trim() else yearLabel
         val tail = (if (variants.none { com.javierrb35.bibliotecaia.backup.CentralCatalogue.local(it) })
             " · " + context.getString(R.string.central_not_downloaded) else "") + seriesLabel
         // «Mi lectura»: the stars right after the year, only when the book is rated.
-        holder.format.text = head + (if (halfStars > 0) " · " + LibraryRatings.glyphs(halfStars) else "") + tail
-        holder.spokenMeta = head + (if (halfStars > 0) ", " + LibraryRatings.spoken(halfStars) else "") + tail
+        holder.format.text = (head + (if (halfStars > 0) " · " + LibraryRatings.glyphs(halfStars) else "") + tail).removePrefix(" · ")
+        holder.spokenMeta = (head + (if (halfStars > 0) ", " + LibraryRatings.spoken(halfStars) else "") + tail)
+            .removePrefix(", ").removePrefix(" · ")
         val percent = (book.progress.coerceIn(0f, 1f) * 100).roundToInt()
         holder.progress.setProgressCompat(percent, false)
         holder.progress.visibility = if (percent > 0) View.VISIBLE else View.GONE

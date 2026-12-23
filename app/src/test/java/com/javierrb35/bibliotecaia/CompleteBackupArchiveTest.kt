@@ -239,7 +239,7 @@ class CompleteBackupArchiveTest {
         val error = assertThrows(IllegalArgumentException::class.java) {
             CompleteBackupArchive.read(ByteArrayInputStream(output.toByteArray()), dir.newFolder("not-backup"))
         }
-        assertTrue(error.message.orEmpty().contains("biblioteca compartida"))
+        assertTrue(error.message.orEmpty().contains("carpeta de la biblioteca"))
     }
 
     @Test fun emptyLibraryProducesValidPortableArchive() {

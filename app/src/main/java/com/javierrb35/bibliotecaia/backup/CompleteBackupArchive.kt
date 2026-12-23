@@ -252,10 +252,10 @@ object CompleteBackupArchive {
                 }
                 if (json == null) {
                     require(entry.name != "bia-owner.txt") {
-                        "Has seleccionado un archivo de biblioteca compartida, no una copia de seguridad. Usa Biblioteca compartida en Ajustes."
+                        "Has seleccionado un archivo de la carpeta de la biblioteca, no una copia de seguridad."
                     }
                     require(entry.name == METADATA) {
-                        "Este ZIP no es una copia de seguridad válida de BibliotecaAI. El archivo no se modificará."
+                        "Este ZIP no es una copia de seguridad válida de Biblioteca IA. El archivo no se modificará."
                     }
                     val data = java.io.ByteArrayOutputStream()
                     while (true) {

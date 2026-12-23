@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * ADR-010: «Eliminar» solo actúa en este dispositivo (SharedLibrary.deletePermanent →
  * BookDeletion). Los avisos no pueden prometer borrar el original de Drive ni
- * cambiar otros dispositivos, y deben decir que el libro sigue en la biblioteca compartida.
+ * cambiar otros dispositivos, y deben decir que el libro sigue en la carpeta de la biblioteca.
  */
 class BookRemovalTextTest {
     private val all = listOf(
@@ -31,7 +31,7 @@ class BookRemovalTextTest {
         for (text in listOf(BookRemovalText.singleMessage("Dune"), BookRemovalText.batchMessage("• Dune (EPUB)"))) {
             assertTrue(text, text.contains("este dispositivo"))
             assertTrue(text, text.contains("seguirá") || text.contains("seguirán"))
-            assertTrue(text, text.contains("biblioteca compartida"))
+            assertTrue(text, text.contains("carpeta de la biblioteca"))
             assertTrue(text, text.contains("otros dispositivos"))
         }
         assertTrue(BookRemovalText.singleMessage("Dune").contains("«Dune»"))

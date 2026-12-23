@@ -215,8 +215,7 @@ class BookDetailActivity : AppCompatActivity() {
             com.javierrb35.bibliotecaia.ai.AiKeyStore.getKey(this, it) != null
         }
         if (!configured) {
-            Toast.makeText(this, R.string.detail_classify_no_key, Toast.LENGTH_LONG).show()
-            startActivity(Intent(this, com.javierrb35.bibliotecaia.ai.AiSetupActivity::class.java))
+            explainAiKey()
             return
         }
         classificationEnqueuing = true
@@ -266,12 +265,24 @@ class BookDetailActivity : AppCompatActivity() {
         }
     }
 
+    /** Revisión UX 1.0: without a key, say why before leaving for the setup screen. */
+    private fun explainAiKey() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.ai_key_needed_title)
+            .setMessage(R.string.ai_key_needed_message)
+            .setPositiveButton(R.string.ai_key_needed_configure) { _, _ ->
+                startActivity(Intent(this, com.javierrb35.bibliotecaia.ai.AiSetupActivity::class.java))
+            }
+            .setNegativeButton(R.string.ai_key_needed_later, null)
+            .show()
+    }
+
     private fun openAi() {
         val current = book ?: return
         val keyStored = com.javierrb35.bibliotecaia.ai.AiKeyStore.providers()
             .any { com.javierrb35.bibliotecaia.ai.AiKeyStore.getKey(this, it) != null }
         if (keyStored) com.javierrb35.bibliotecaia.ai.AiChatActivity.start(this, current.id)
-        else startActivity(Intent(this, com.javierrb35.bibliotecaia.ai.AiSetupActivity::class.java))
+        else explainAiKey()
     }
 
     /**

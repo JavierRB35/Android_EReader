@@ -14,9 +14,9 @@ object BookRemovalText {
     const val CONFIRM = "Quitar"
     const val QUEUED = "Se quitará de este dispositivo. Consulta el progreso en la biblioteca."
 
-    private const val STAYS_SINGLE = "El libro seguirá en la biblioteca compartida: no se borra el original " +
+    private const val STAYS_SINGLE = "El libro seguirá en la carpeta de la biblioteca: no se borra el original " +
         "de Drive ni cambia nada en otros dispositivos."
-    private const val STAYS_BATCH = "Los libros seguirán en la biblioteca compartida: no se borra ningún " +
+    private const val STAYS_BATCH = "Los libros seguirán en la carpeta de la biblioteca: no se borra ningún " +
         "original de Drive ni cambia nada en otros dispositivos."
 
     fun singleTitle() = ACTION

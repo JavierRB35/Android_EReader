@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="bia_unique_setup_title">Tu biblioteca compartida</string>
+    <string name="bia_unique_setup_title">Tu biblioteca</string>
     <string name="bia_unique_setup_choose">Elige cómo conectar este dispositivo. Todos tus dispositivos pueden usar una misma biblioteca.</string>
     <string name="bia_unique_setup_create">Crear biblioteca nueva</string>
     <string name="bia_unique_setup_link">Vincular biblioteca existente</string>

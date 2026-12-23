@@ -1,3 +1,13 @@
+# Revisión de UX para la 1.0: tanda 3 (23/12/2026)
+
+- Rama `claude/project-thread-86jxff`. Tercera tanda (primer arranque y textos). **Escrita en la nube sin compilación local ni emulador** (el PC del propietario estaba desconectado): la única verificación es el CI de la PR.
+- **Bienvenida:** el estado vacío de la biblioteca sin filtros muestra `btnEmptyConnect` («Conectar mi biblioteca», solo si `StorageSetupWizard.pending`) y `btnEmptyImport` («Importar un libro»). `StorageSetupWizard` recibe `finished`; `SettingsActivity` se cierra al pulsar «Ver mis libros» si se abrió desde la biblioteca para conectar.
+- **IA sin clave:** `BookDetailActivity.explainAiKey` (diálogo «Configurar» / «Ahora no») en «Consultar IA» y «Clasificar con IA», en lugar de saltar a la configuración.
+- **Nombres:** «Biblioteca IA» como nombre de la app en textos visibles (la carpeta de Drive sigue llamándose «BibliotecaAI»); «la carpeta de la biblioteca» sustituye a «biblioteca central/compartida» y «carpeta compartida»; «Toda la biblioteca» a «Biblioteca completa»; «Subrayado/Subrayados» a «Fragmento/Fragmentos»; «Tu nota» a «Tu anotación» y «Reflexión personal» (también en la exportación del cuaderno).
+- **Restos:** fuera PDF/OCR/hash/SHA-256 de textos visibles; splash sin «Copia sin configurar · Ajustes» (ahora «Abriendo tu biblioteca…», sin tocar la lógica de arranque); «Año desconocido» ya no se pinta en las tarjetas; favoritos vacío con texto propio.
+- Pruebas: nueva `BookSynopsisActionDeviceTest.askingAiWithoutKeyExplainsTheKeyAndStaysOnTheBookWhenDeclined`; adaptadas las que comparan textos cambiados (`KnowledgeExportTest`, `LibraryHomeUxDeviceTest`, modales de anotación en EPUB/MOBI). La bienvenida y la vuelta a la biblioteca tras conectar **no tienen prueba automática propia**.
+- No hecho en esta tanda: simplificar la pantalla de configuración de la IA (proveedores plegados), reordenar Ajustes, sustituir los mensajes internos de error y el estado «leído sin descargar». **Pendiente:** verificación en emulador y prueba física.
+
 # Revisión de UX para la 1.0: tanda 2 (22/12/2026)
 
 - Rama `claude/project-thread-86jxff` (PR #250). Segunda tanda de la revisión de experiencia de uso pedida por el propietario.

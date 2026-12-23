@@ -335,7 +335,7 @@ class AiSetupActivity : AppCompatActivity() {
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         brand.addView(TextView(this).apply {
-            this.text = "BibliotecaAI"
+            this.text = "Biblioteca IA"
             textSize = 20f
             setTypeface(Typeface.SERIF, Typeface.BOLD)
             setTextColor(getColor(R.color.bia_text))

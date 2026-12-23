@@ -79,15 +79,15 @@ object SavedAnnotationSheet {
             })
         }
         if (mark.quote.isNotBlank()) {
-            line("Fragmento seleccionado", 13f, 0xffd4b483.toInt(), true)
+            line("Texto subrayado", 13f, 0xffd4b483.toInt(), true)
             line("«" + mark.quote + "»", 16f, 0xffe8dfce.toInt())
         }
         val hasNote = mark.kind == "NOTE" || mark.body.isNotBlank()
         if (hasNote) {
-            line("Tu anotación", 13f, 0xffd4b483.toInt(), true)
-            line(mark.body.ifBlank { "Sin reflexión escrita." }, 16f, 0xffe8dfce.toInt())
+            line("Tu nota", 13f, 0xffd4b483.toInt(), true)
+            line(mark.body.ifBlank { "Sin nota escrita." }, 16f, 0xffe8dfce.toInt())
         } else {
-            line("Fragmento subrayado. Puedes añadir una nota sin modificar el libro.",
+            line("Texto subrayado. Puedes añadir una nota sin modificar el libro.",
                 14f, 0xffb8b0a4.toInt())
         }
         val maxHeight = (activity.resources.displayMetrics.heightPixels * .67f).toInt()

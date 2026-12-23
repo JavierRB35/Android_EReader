@@ -181,7 +181,8 @@ class LibraryHomeUxDeviceTest {
                     adapter.onBindViewHolder(holder, 1)
                     assertEquals("1984  ★" + availability, holder.format.text.toString())
                     adapter.onBindViewHolder(holder, 2)
-                    assertEquals(activity.getString(R.string.library_card_unknown_year) + availability, holder.format.text.toString())
+                    // An unknown year takes no room: the line starts with what is known.
+                    assertEquals(availability.removePrefix(" · "), holder.format.text.toString())
                     adapter.submit(listOf(dated, edition, unknown.copy(publicationYear = 1900)))
                     adapter.onBindViewHolder(holder, 2)
                     assertEquals("1900" + availability, holder.format.text.toString())

@@ -201,7 +201,7 @@ class MobiReadingJourneyDeviceTest {
                 instrumentation.runOnMainSync {
                     AnnotationEditor.show(reader, id, locator, quote, "NOTE")
                 }
-                onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+                onView(withHint("Tu nota (opcional al subrayar)"))
                     .inRoot(isDialog()).check(matches(isDisplayed()))
             }
             showEditor()
@@ -215,7 +215,7 @@ class MobiReadingJourneyDeviceTest {
 
             showEditor()
             val typingStart = System.currentTimeMillis()
-            onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+            onView(withHint("Tu nota (opcional al subrayar)"))
                 .inRoot(isDialog()).perform(replaceText("Reflexión de prueba de actividad"), closeSoftKeyboard())
             SystemClock.sleep(500)
             onView(withText("Guardar")).inRoot(isDialog()).perform(click())
@@ -333,7 +333,7 @@ class MobiReadingJourneyDeviceTest {
             instrumentation.runOnMainSync {
                 AnnotationEditor.show(readingA, a, locator, quote, "NOTE")
             }
-            onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+            onView(withHint("Tu nota (opcional al subrayar)"))
                 .inRoot(isDialog())
                 .perform(replaceText("Primera reflexión"), closeSoftKeyboard())
             onView(withText("Guardar")).inRoot(isDialog()).perform(click())
@@ -359,7 +359,7 @@ class MobiReadingJourneyDeviceTest {
             }
             // A normal short touch on the painted note opens its modal.
             PlatformNoteTap.tapOnText(instrumentation, displayedText, quoteOffset + 2)
-            onView(withText("Tu anotación")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Primera reflexión")).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
 
@@ -434,7 +434,7 @@ class MobiReadingJourneyDeviceTest {
             assertTrue("Reopened note's quote must be visible in this chunk",
                 visibleQuoteAt >= 0)
             PlatformNoteTap.tapOnText(instrumentation, reopenedText, visibleQuoteAt + 2)
-            onView(withText("Tu anotación")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Primera reflexión")).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
             // On Android 16 the previous note modal may still own the focus
@@ -447,7 +447,7 @@ class MobiReadingJourneyDeviceTest {
 
             instrumentation.runOnMainSync { AnnotationEditor.edit(origin, saved) }
             instrumentation.waitForIdleSync()
-            onView(withHint("Tu reflexión (opcional al guardar un fragmento)"))
+            onView(withHint("Tu nota (opcional al subrayar)"))
                 .inRoot(isDialog())
                 .perform(replaceText("Reflexión editada"), closeSoftKeyboard())
             onView(withText("Guardar")).inRoot(isDialog()).perform(click())

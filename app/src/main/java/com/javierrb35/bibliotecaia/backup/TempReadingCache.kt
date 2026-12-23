@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Copia local de lectura temporal (lectura bajo demanda). Un original recuperado
- * de la biblioteca compartida se materializa en cacheDir con su SHA-256 ya
+ * de la carpeta de la biblioteca se materializa en cacheDir con su SHA-256 ya
  * verificado por la propia recuperación y un renombrado atómico: el nombre
  * final sólo existe completo. La copia nunca se registra en Room, no altera
  * `localPath` y por tanto nunca aparece como descargada; la identidad lógica

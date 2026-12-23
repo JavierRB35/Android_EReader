@@ -64,7 +64,7 @@ class CompleteBackupManager(
             val stage = File(context.cacheDir, "central-export-" + UUID.randomUUID())
             var writeStarted = false
             try {
-                check(stage.mkdirs()) { "No se puede preparar la biblioteca central." }
+                check(stage.mkdirs()) { "No se puede preparar la carpeta de la biblioteca." }
                 val missing = books.filter { book ->
                     book.localPath.isBlank() || !File(book.localPath).isFile
                 }.map { it.contentHash }.toSet()
@@ -78,7 +78,7 @@ class CompleteBackupManager(
                 val priorMetadata = priorSnapshot?.books.orEmpty()
                 val priorBooks = priorMetadata.filter { it.contentHash !in previous?.missingHashes.orEmpty() }
                 require(priorMetadata.all { prior -> books.any { it.contentHash == prior.contentHash } }) {
-                    "Hay libros centrales que aún no están en este catálogo. Abre Biblioteca completa antes de guardar."
+                    "Hay libros de la carpeta de la biblioteca que aún no se han cargado. Abre «Toda la biblioteca» antes de guardar."
                 }
                 // Import the verified previous history without loading the local
                 // history into a second collection. Room rejects collisions and
@@ -274,16 +274,16 @@ class CompleteBackupManager(
         val stage = File(context.cacheDir, "read-stage-" + UUID.randomUUID())
             .apply { check(mkdirs()) { "No se puede preparar la recuperación." } }
         try {
-            onPhase("Abriendo la biblioteca central…")
+            onPhase("Abriendo la carpeta de la biblioteca…")
             val content = context.contentResolver.openInputStream(uri)?.use {
                 CompleteBackupArchive.readStaged(it, stage, setOf(book.contentHash))
             } ?: throw IllegalArgumentException("No se puede leer el archivo de copia.")
             coroutineContext.ensureActive()
             val snapshot = BackupCodec.fromJson(content.json)
             val incoming = snapshot.books.firstOrNull { it.contentHash == book.contentHash }
-                ?: throw IllegalArgumentException("El libro no está en esta biblioteca central.")
+                ?: throw IllegalArgumentException("El libro no está en esta carpeta de la biblioteca.")
             require(incoming.contentHash !in content.missingHashes) {
-                "El original no está guardado en la biblioteca central."
+                "El original no está guardado en la carpeta de la biblioteca."
             }
             require(incoming.sizeBytes == book.sizeBytes) {
                 "El original central no coincide con el libro de esta biblioteca."
@@ -325,7 +325,7 @@ class CompleteBackupManager(
             val fromArchive = snapshot.books.filter { it.addedAt > (deletions[it.contentHash] ?: Long.MIN_VALUE) }
             val included = fromArchive.filter { it.contentHash !in content.missingHashes }
             require(wantedHashes == null || included.map { it.contentHash }.containsAll(wantedHashes)) {
-                "El libro no está en esta biblioteca central."
+                "El libro no está en esta carpeta de la biblioteca."
             }
             val existingByHash = database.backupDao().booksAll().associateBy { it.contentHash }
             val finalPaths = linkedMapOf<String, String>()

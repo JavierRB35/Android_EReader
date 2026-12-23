@@ -115,6 +115,36 @@ class BookSynopsisActionDeviceTest {
         }
     }
 
+    /** Revisión UX 1.0: sin clave, «Consultar IA» explica por qué antes de salir a la configuración. */
+    @Test fun askingAiWithoutKeyExplainsTheKeyAndStaysOnTheBookWhenDeclined() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        org.junit.Assume.assumeTrue("Hay una clave real guardada en este dispositivo",
+            AiKeyStore.providers().none { AiKeyStore.getKey(context, it) != null })
+        val db = AppDatabase.get(context)
+        val id = UUID.randomUUID().toString()
+        runBlocking { db.bookDao().insert(book(id)) }
+        val activity = startDetail(instrumentation, id)
+        val monitor = instrumentation.addMonitor(AiSetupActivity::class.java.name, null, false)
+        try {
+            // The book is loaded once the empty synopsis row appears.
+            awaitVisible(instrumentation, activity, R.id.btnSynopsisObtain)
+            instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnAi).performClick() }
+            onView(withText(R.string.ai_key_needed_message)).check(matches(isDisplayed()))
+            onView(withText(R.string.ai_key_needed_later)).perform(click())
+            instrumentation.waitForIdleSync()
+            assertEquals("«Ahora no» no debe abrir la configuración", 0, monitor.hits)
+            instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnAi).performClick() }
+            onView(withText(R.string.ai_key_needed_configure)).perform(click())
+            val setup = instrumentation.waitForMonitorWithTimeout(monitor, 5_000)
+            assertNotNull("«Configurar» debe abrir la configuración de la IA", setup)
+            instrumentation.runOnMainSync { setup.finish() }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            finishAndClean(instrumentation, activity, db, id)
+        }
+    }
+
     private fun startDetail(instrumentation: Instrumentation, bookId: String) =
         instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, BookDetailActivity::class.java)

@@ -146,7 +146,7 @@ class KnowledgeActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(14), 0, dp(14), dp(3))
         }
-        val kinds = listOf("ALL" to "Todo", "NOTE" to "Notas", "QUOTE" to "Fragmentos",
+        val kinds = listOf("ALL" to "Todo", "NOTE" to "Notas", "QUOTE" to "Subrayados",
             "BOOKMARK" to "Marcadores", "IDEAS" to "Ideas")
         val tabButtons = kinds.map { (kind, title) ->
             button(title) { kindFilter.value = kind }.also {
@@ -412,7 +412,7 @@ class KnowledgeActivity : AppCompatActivity() {
         appendLine(sourceTitle(note))
         note.bookId?.let { bookAuthors[it]?.takeIf(String::isNotBlank)?.let { author -> appendLine(author) } }
         if (note.quote.isNotBlank()) appendLine("\nTexto original:\n${note.quote}")
-        if (note.body.isNotBlank()) appendLine("\nReflexión personal:\n${note.body}")
+        if (note.body.isNotBlank()) appendLine("\nTu nota:\n${note.body}")
     }.trimEnd()
 
     private fun showDetail(note: AnnotationEntity) {
@@ -440,7 +440,7 @@ class KnowledgeActivity : AppCompatActivity() {
         val author = note.bookId?.let { bookAuthors[it] }.orEmpty()
         section("Origen", listOf(sourceTitle(note), author).filter { it.isNotBlank() }.joinToString("\n"))
         if (note.quote.isNotBlank()) section("Texto original", note.quote, true)
-        if (note.body.isNotBlank()) section("Reflexión personal", note.body)
+        if (note.body.isNotBlank()) section("Tu nota", note.body)
         section("Fecha", DateFormat.getDateTimeInstance().format(Date(note.updatedAt)))
         val scroll = ScrollView(this).apply { addView(content) }
         val builder = MaterialAlertDialogBuilder(this)
@@ -640,6 +640,6 @@ class KnowledgeActivity : AppCompatActivity() {
 
     companion object {
         fun start(context: Context) = context.startActivity(Intent(context, KnowledgeActivity::class.java))
-        private fun label(kind: String) = when (kind) { "HIGHLIGHT" -> "Fragmento"; "BOOKMARK" -> "Marcador"; else -> "Nota" }
+        private fun label(kind: String) = when (kind) { "HIGHLIGHT" -> "Subrayado"; "BOOKMARK" -> "Marcador"; else -> "Nota" }
     }
 }

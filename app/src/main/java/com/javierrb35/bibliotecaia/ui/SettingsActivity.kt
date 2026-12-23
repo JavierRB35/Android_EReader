@@ -89,7 +89,7 @@ class SettingsActivity : AppCompatActivity() {
                     ". Tu biblioteca actual no se ha cambiado."
             }
             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
-                .setTitle("Comprobación de carpeta compartida")
+                .setTitle("Comprobación de la carpeta de la biblioteca")
                 .setMessage(message)
                 .setPositiveButton("Entendido", null).show()
         }
@@ -168,7 +168,7 @@ class SettingsActivity : AppCompatActivity() {
                     } ?: error("No se puede leer el JSON.")
                     check(SharedLibrary.uri(app) == connection) { "La biblioteca ha cambiado." }
                     check(SharedLibrary.refreshCatalogue(app, db).errors.isEmpty()) {
-                        "No se ha podido comprobar la biblioteca compartida. No se importará nada."
+                        "No se ha podido comprobar la carpeta de la biblioteca. No se importará nada."
                     }
                     check(SharedLibrary.uri(app) == connection) { "La biblioteca ha cambiado." }
                     records to com.javierrb35.bibliotecaia.catalog.OneOffCatalogPatch.preview(db, records)
@@ -226,7 +226,11 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setupWizard = StorageSetupWizard(this, db) { refreshUnifiedStatus() }
+        // Opened from the library to connect it: once connected, go back to the books.
+        val openedToConnect = intent.getBooleanExtra(StorageSetupWizard.EXTRA_OPEN, false)
+        setupWizard = StorageSetupWizard(this, db, { refreshUnifiedStatus() }) {
+            if (openedToConnect && !isFinishing) finish()
+        }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(28))
@@ -277,7 +281,7 @@ class SettingsActivity : AppCompatActivity() {
             if (BackupRoutine.status(this).recoveryPending) recoverPreviousBackup()
             else androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Recuperar una copia")
-                .setMessage("No hay ninguna copia pendiente de recuperar. Para consultar una copia antigua sin modificarla, ábrela desde Biblioteca completa cuando no haya carpeta de biblioteca conectada.")
+                .setMessage("No hay ninguna copia pendiente de recuperar. Para consultar una copia antigua sin modificarla, ábrela desde «Toda la biblioteca» cuando no haya carpeta de biblioteca conectada.")
                 .setPositiveButton("Entendido", null).show()
         }
         refreshUnifiedStatus()
@@ -361,7 +365,7 @@ class SettingsActivity : AppCompatActivity() {
             advancedToggle.setText(if (open) R.string.settings_advanced_hide else R.string.settings_advanced_show)
         }
         hint(advancedCard, getString(R.string.settings_advanced_hint))
-        action(advancedCard, "Comprobar acceso a carpeta compartida") {
+        action(advancedCard, "Comprobar acceso a la carpeta de la biblioteca") {
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Comprobar acceso sin cambiar tu biblioteca")
                 .setMessage("Selecciona la carpeta BibliotecaAI de Google Drive. Solo se lee la carpeta; no se escribe nada. Si Drive no aparece, ese proveedor no ofrece selección de carpeta en este dispositivo.")
@@ -745,7 +749,7 @@ class SettingsActivity : AppCompatActivity() {
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         masthead.addView(TextView(this).apply {
-            text = "BibliotecaAI"
+            text = "Biblioteca IA"
             textSize = 20f
             setTypeface(EditorialTypeface.serif(context), Typeface.BOLD)
             setTextColor(getColor(R.color.bia_text))
