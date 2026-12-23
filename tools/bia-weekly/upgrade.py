@@ -92,8 +92,9 @@ def patch(files):
     for arg in ("by_name[pack['name']], m[1]",'file, digest'):
         old="known.update(b['h'] for b in self._read_pack("+arg+")['books'])"
         edit('publisher',old,old.replace("b['h']", "self.index.add(b)"))
-    edit('telegram',"        directory = self.directory / 'downloads'", """        self.doc_key = f'{message.document.id}:{file.size}'
-        if getattr(self,'lookup_document',None):
+    edit('telegram',"        directory = self.directory / 'downloads'", """        doc_id = getattr(message.document, 'id', None)
+        self.doc_key = f'{doc_id}:{file.size}' if doc_id else None
+        if self.doc_key and getattr(self,'lookup_document',None):
             digest = self.lookup_document(self.doc_key)
             if digest:
                 from .dedupe import SeenDocument
