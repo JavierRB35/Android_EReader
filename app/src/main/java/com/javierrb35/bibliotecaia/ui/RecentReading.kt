@@ -46,7 +46,9 @@ object RecentReading {
     suspend fun latest(context: Context, removing: (BookEntity) -> Boolean = { false }): Recent? =
         withContext(Dispatchers.IO) {
             val app = context.applicationContext
-            val candidates = AppDatabase.get(app).backupDao().recentlyOpened(CANDIDATES)
+            val db = AppDatabase.get(app)
+            val candidates = if (LibraryIndex.isLarge(db)) LibraryIndex.recentlyOpened(db, CANDIDATES)
+                else db.backupDao().recentlyOpened(CANDIDATES)
             // Same rule as ReaderRouter: a valid temporary copy opens without network;
             // otherwise the original is fetched from the connected library.
             val libraryConnected by lazy {

@@ -85,6 +85,18 @@ class LibraryScaleDeviceTest {
             start = SystemClock.elapsedRealtime()
             LibraryIndex.ensure(db)
             result.put("upgradeFromV1Ms", SystemClock.elapsedRealtime() - start)
+            // What a new process does before its first list.
+            LibraryIndex.forget(db)
+            start = SystemClock.elapsedRealtime()
+            LibraryIndex.ensure(db)
+            result.put("reopenMs", SystemClock.elapsedRealtime() - start)
+            LibraryIndex.localDocuments(db) // creates the shelf once per installation
+            start = SystemClock.elapsedRealtime()
+            assertTrue(LibraryIndex.localDocuments(db).isEmpty())
+            result.put("deviceViewMs", SystemClock.elapsedRealtime() - start)
+            start = SystemClock.elapsedRealtime()
+            assertFalse(LibraryIndex.verify(db))
+            result.put("backgroundVerifyMs", SystemClock.elapsedRealtime() - start)
             for (pass in listOf("", "Warm")) for ((label0, query) in listOf("home" to "", "garcia" to "garcia", "common" to "novela")) {
                 val label = label0 + pass
                 val request = LibraryIndex.Request(query, "ALL", false, "", LibrarySearch.Filters())

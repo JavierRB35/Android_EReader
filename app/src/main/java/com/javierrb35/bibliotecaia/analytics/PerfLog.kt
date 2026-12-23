@@ -24,15 +24,20 @@ internal object PerfLog {
     /** Process start (Application.onCreate), for the first-list startup time. */
     @Volatile var processStart = 0L
         private set
-    @Volatile private var firstListRecorded = false
+    private val firstLists = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     fun init(context: Context) { app = context.applicationContext; processStart = now() }
 
-    /** Once per process: time from start to the first library list on screen. */
-    fun firstList(view: String, books: Int) {
-        if (firstListRecorded || processStart == 0L) return
-        firstListRecorded = true
-        record("Arranque: primera lista ($view, $books libros) en ${seconds(processStart)}")
+    /**
+     * Once per process and view: the first list on screen. [askedMs] is when that view
+     * was asked for; the time since process start is added only for the first of them.
+     */
+    fun firstList(view: String, books: Int, askedMs: Long) {
+        if (processStart == 0L) return
+        val startup = firstLists.isEmpty()
+        if (!firstLists.add(view)) return
+        record((if (startup) "Arranque: primera lista ($view, $books libros) en ${seconds(processStart)}, "
+            else "Primera lista ($view, $books libros), ") + "${seconds(askedMs)} desde que se pide")
     }
 
     fun now(): Long = SystemClock.elapsedRealtime()

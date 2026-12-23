@@ -31,9 +31,10 @@ class SplashActivityLaunchTest {
             @Suppress("DEPRECATION")
             val installedVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName
             val version = activity.findViewById<TextView>(R.id.splashVersion)
-            assertTrue(version.isShown)
+            // Not isShown: a slow emulator may already be leaving this brief screen.
+            assertEquals(View.VISIBLE, version.visibility)
             assertEquals(context.getString(R.string.splash_version, installedVersion), version.text.toString())
-            // The brand screen is brief (0.7 s): it never holds the library back.
+            // The brand screen is brief (0.35 s): it never holds the library back.
             SystemClock.sleep(1_500L)
             instrumentation.waitForIdleSync()
             assertTrue(activity.isFinishing || activity.isDestroyed)

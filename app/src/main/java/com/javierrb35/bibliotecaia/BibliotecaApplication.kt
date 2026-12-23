@@ -27,12 +27,16 @@ class BibliotecaApplication : Application() {
             // ADR-010: devices are independent. Retire every legacy sync job an
             // older version may have queued (idempotent, no data is touched);
             // their worker classes no longer exist.
-            runCatching {
+            // Once per installation: eight database writes on every start delayed the
+            // WorkManager query the first library list waits for.
+            val startup = getSharedPreferences("startup", MODE_PRIVATE)
+            if (!startup.getBoolean("legacy_sync_retired", false)) runCatching {
                 val work = androidx.work.WorkManager.getInstance(this)
                 for (name in listOf("shared-library-now", "shared-library-periodic", "shared-library-pc-imports",
                         "shared-library-pc-imports-v2", "shared-library-covers", "catalog-repair-v1",
                         "reading-position-json-now", "reading-position-json-retry"))
                     work.cancelUniqueWork(name)
+                startup.edit().putBoolean("legacy_sync_retired", true).apply()
             }
         }
     }

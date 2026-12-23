@@ -9,6 +9,16 @@
 - **Lector:** `MobiReaderActivity` con flecha de volver, letra en %, marcador de un toque y tema compartido con EPUB (`ReaderDialogs.themeIndex`, preferencia `epub_reader/theme`). `ReaderDialogs.builder` pinta los diálogos del lector con la paleta Sepia/Claro. El panel de definición (`DefinitionUi`) no se ha tocado.
 - **Sin prueba automática:** bienvenida y aterrizaje tras conectar (necesitan instalación vacía y el selector del sistema), y el refresco de «Continuar leyendo» tras una descarga; vistos a mano en el emulador salvo este último.
 
+# Carga inicial de los libros (23/12/2026)
+
+- Petición del propietario: la primera lista seguía tardando, en el dispositivo y en la biblioteca. Rama `claude/project-thread-g7dah9`. **Sin compilación local**: verificación en el CI de la PR. Las cifras son de un banco SQLite de escritorio con 152.604 libros sintéticos y caché fría, no del teléfono.
+- **Biblioteca:** `LibraryIndex.ensure` comparaba el índice fila a fila con `books` en cada proceso antes de la primera lista (unos 810 MB leídos y 9,9 s solo la parte de texto). Ahora basta con que existan tablas, índices y disparadores; la comparación es `LibraryIndex.verify`, 30 s después de ver la lista y como mucho una vez al día, y lee `docsize` en vez de las sinopsis (36 MB). Si repara algo, la lista se recarga.
+- **Dispositivo:** `localDocuments` y «Continuar leyendo» recorrían todas las fichas (34 MB cada una). La tabla derivada `library_shelf_v1` (libros con copia local o abiertos alguna vez), mantenida por disparadores, lo deja en 0,4 MB. Se crea sola la primera vez.
+- **Carga doble:** la lista se leía, se descartaba hasta que WorkManager respondía y se leía otra vez. Ahora se lee una vez y solo se espera para pintarla.
+- Además: sin sinopsis ni índice en memoria al explorar sin búsqueda, bienvenida de 0,35 s, y las ocho cancelaciones de tareas heredadas solo una vez por instalación.
+- «Ver tiempos medidos» anota la primera lista de cada vista. **Pendiente:** confirmar esos tiempos en el teléfono.
+- Pruebas: `LibraryIndexDeviceTest.shelfFollowsDownloadsOpeningsRemovalsAndReplacements` y la reparación en segundo plano en `accentCasePrefixFiltersTriggersWindowsAndRebuild`.
+
 # Revisión de UX para la 1.0: tanda 4a, lector (23/12/2026)
 
 - Rama `claude/project-thread-86jxff`. **Escrita en la nube sin compilación local ni emulador**: la verificación es el CI de la PR; el aspecto de la barra de selección depende del dispositivo y queda pendiente de verlo en emulador y teléfono.
