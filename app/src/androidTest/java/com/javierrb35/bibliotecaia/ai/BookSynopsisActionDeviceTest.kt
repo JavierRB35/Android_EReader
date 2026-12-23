@@ -10,6 +10,7 @@ import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withHint
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -130,12 +131,12 @@ class BookSynopsisActionDeviceTest {
             // The book is loaded once the empty synopsis row appears.
             awaitVisible(instrumentation, activity, R.id.btnSynopsisObtain)
             instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnAi).performClick() }
-            onView(withText(R.string.ai_key_needed_message)).check(matches(isDisplayed()))
-            onView(withText(R.string.ai_key_needed_later)).perform(click())
+            onView(withText(R.string.ai_key_needed_message)).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText(R.string.ai_key_needed_later)).inRoot(isDialog()).perform(click())
             instrumentation.waitForIdleSync()
             assertEquals("«Ahora no» no debe abrir la configuración", 0, monitor.hits)
             instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnAi).performClick() }
-            onView(withText(R.string.ai_key_needed_configure)).perform(click())
+            onView(withText(R.string.ai_key_needed_configure)).inRoot(isDialog()).perform(click())
             val setup = instrumentation.waitForMonitorWithTimeout(monitor, 5_000)
             assertNotNull("«Configurar» debe abrir la configuración de la IA", setup)
             instrumentation.runOnMainSync { setup.finish() }
