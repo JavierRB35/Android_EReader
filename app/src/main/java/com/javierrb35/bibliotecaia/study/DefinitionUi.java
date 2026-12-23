@@ -20,16 +20,20 @@ import android.widget.TextView;
 /** Menú de selección nativo + explicación navegable. Utilizado también en pruebas Android. */
 public final class DefinitionUi {
     private static final int DEFINE_ACTION_ID=0x5C120;
+    /** Before Android's own Copy (order 5) and the system category: first in the selection bar. */
+    private static final int ORDER_UNDERLINE=1,ORDER_ANNOTATE=2,ORDER_DEFINE=3;
     /** Reuse exactly the Scriptura study actions with EPUB's Readium selection callback. */
     public static void populateSelectionMenu(Menu menu) {
         if(menu==null)return;
         // Readium 3.0 custom ActionMode replaces the WebView's default menu.
         // Supply the Android IDs explicitly; EPUB handlers implement their behavior.
         preserveNativeTextActions(menu);
-        addIfAbsent(menu,DEFINE_ACTION_ID,"Definir",MenuItem.SHOW_AS_ACTION_IF_ROOM);
-        addIfAbsent(menu,ANNOTATE_ACTION_ID,"Anotar",MenuItem.SHOW_AS_ACTION_IF_ROOM);
-        addIfAbsent(menu,UNDERLINE_ACTION_ID,"Subrayar",MenuItem.SHOW_AS_ACTION_IF_ROOM);
-        addIfAbsent(menu,GEMINI_FRAGMENT_ACTION_ID,"Interpretar con IA",MenuItem.SHOW_AS_ACTION_NEVER);
+        // Revisión UX 1.0: marking is what a reader selects text for, so it comes
+        // first in the bar instead of hiding behind «⋮».
+        addIfAbsent(menu,UNDERLINE_ACTION_ID,"Subrayar",MenuItem.SHOW_AS_ACTION_IF_ROOM,ORDER_UNDERLINE);
+        addIfAbsent(menu,ANNOTATE_ACTION_ID,"Anotar",MenuItem.SHOW_AS_ACTION_IF_ROOM,ORDER_ANNOTATE);
+        addIfAbsent(menu,DEFINE_ACTION_ID,"Definir",MenuItem.SHOW_AS_ACTION_IF_ROOM,ORDER_DEFINE);
+        addIfAbsent(menu,GEMINI_FRAGMENT_ACTION_ID,"Interpretar con IA",MenuItem.SHOW_AS_ACTION_NEVER,Menu.CATEGORY_SECONDARY);
     }
     /** Maintain native IDs: TextView delegates to Android; Readium implements the actions. */
     public static void preserveNativeTextActions(Menu menu){
@@ -45,8 +49,8 @@ public final class DefinitionUi {
         if(item==null)item=menu.add(Menu.NONE,id,Menu.CATEGORY_SYSTEM,title);
         item.setShowAsAction(show);
     }
-    private static void addIfAbsent(Menu menu,int id,String title,int show) {
-        if(menu.findItem(id)==null)menu.add(Menu.NONE,id,Menu.CATEGORY_SECONDARY,title).setShowAsAction(show);
+    private static void addIfAbsent(Menu menu,int id,String title,int show,int order) {
+        if(menu.findItem(id)==null)menu.add(Menu.NONE,id,order,title).setShowAsAction(show);
     }
     public static boolean isDefinition(int itemId){return itemId==DEFINE_ACTION_ID;}
     public static boolean isAnnotate(int itemId){return itemId==ANNOTATE_ACTION_ID;}
@@ -129,21 +133,21 @@ public final class DefinitionUi {
         textView.setCustomSelectionActionModeCallback(new ActionMode.Callback(){
             private void ensureDefine(Menu menu){
                 if(menu.findItem(DEFINE_ACTION_ID)==null){
-                    MenuItem define=menu.add(Menu.NONE,DEFINE_ACTION_ID,Menu.CATEGORY_SECONDARY,"Definir");
+                    MenuItem define=menu.add(Menu.NONE,DEFINE_ACTION_ID,ORDER_DEFINE,"Definir");
                     // Copy is the primary Android action; custom study actions use free room.
                     define.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
                 }
             }
             private void ensureAnnotate(Menu menu){
                 if(selectionHandler!=null&&menu.findItem(ANNOTATE_ACTION_ID)==null){
-                    MenuItem annotate=menu.add(Menu.NONE,ANNOTATE_ACTION_ID,Menu.CATEGORY_SECONDARY,"Anotar");
+                    MenuItem annotate=menu.add(Menu.NONE,ANNOTATE_ACTION_ID,ORDER_ANNOTATE,"Anotar");
                     annotate.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
                 }
             }
             private void ensureUnderline(Menu menu){
                 if(underlineHandler!=null&&menu.findItem(UNDERLINE_ACTION_ID)==null){
                     MenuItem underline=menu.add(Menu.NONE,UNDERLINE_ACTION_ID,
-                        Menu.CATEGORY_SECONDARY,"Subrayar");
+                        ORDER_UNDERLINE,"Subrayar");
                     underline.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
                 }
             }

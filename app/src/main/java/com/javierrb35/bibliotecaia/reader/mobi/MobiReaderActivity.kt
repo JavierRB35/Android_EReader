@@ -483,7 +483,7 @@ class MobiReaderActivity : AppCompatActivity(),
     private fun search() {
         if (!loaded) return
         val query = EditText(this).apply { hint = "Texto del libro"; setSingleLine() }
-        MaterialAlertDialogBuilder(this).setTitle("Buscar en MOBI").setView(query)
+        MaterialAlertDialogBuilder(this).setTitle("Buscar en el libro").setView(query)
             .setPositiveButton("Buscar") { _, _ ->
                 val term = query.text.toString().trim()
                 if (term.isEmpty()) return@setPositiveButton

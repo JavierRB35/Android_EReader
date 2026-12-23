@@ -1,0 +1,4 @@
+- Lector: al seleccionar texto, «Subrayar» y «Anotar» aparecen los primeros en la barra, antes de «Copiar», en lugar de quedar dentro de «⋮».
+- Lector EPUB: «Marcar» guarda el marcador con un solo toque. Si quieres añadirle una nota, mantén pulsado el botón.
+- Lector EPUB: los resultados de buscar en el libro muestran las palabras de alrededor y el capítulo, para poder elegir.
+- Lector MOBI: el buscador se llama «Buscar en el libro», igual que en EPUB.

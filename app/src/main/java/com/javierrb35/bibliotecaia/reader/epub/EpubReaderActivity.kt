@@ -532,8 +532,17 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         bookmarkButton = button(getString(R.string.epub_bookmark)) {
             val locator = if (nativeMode) nativeLocator(visibleNativeOffset(), "")
                 else latest?.toJSON()?.toString()
-            locator?.let { AnnotationEditor.show(this, bookId, it, "", "BOOKMARK") }
-        }.apply { contentDescription = "Guardar marcador en esta posición" }
+            // Revisión UX 1.0: a bookmark is one tap; a long press adds a note to it.
+            locator?.let { saveBookmark(it) }
+        }.apply {
+            contentDescription = "Guardar marcador en esta posición. Mantén pulsado para añadirle una nota"
+            setOnLongClickListener {
+                val locator = if (nativeMode) nativeLocator(visibleNativeOffset(), "")
+                    else latest?.toJSON()?.toString()
+                locator?.let { AnnotationEditor.show(this@EpubReaderActivity, bookId, it, "", "BOOKMARK") }
+                true
+            }
+        }
         footer.addView(bookmarkButton,
             LinearLayout.LayoutParams(-2, 48.dp).apply { marginEnd = 6.dp })
         root.addView(View(this).apply {
@@ -963,6 +972,21 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         SavedAnnotationSheet.show(this, repository, overlapping.ifEmpty { listOf(note) })
     }
 
+    private fun saveBookmark(locator: String) {
+        lifecycleScope.launch {
+            val saved = try {
+                com.javierrb35.bibliotecaia.data.ReadingRepository(this@EpubReaderActivity)
+                    .addAnnotation(bookId, locator, "", "", "BOOKMARK")
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { false }
+            android.widget.Toast.makeText(this@EpubReaderActivity,
+                if (saved) "Marcador guardado. Está en «Notas»." else "No se pudo guardar el marcador.",
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun button(label: String, action: () -> Unit) = MaterialButton(this, null,
         com.google.android.material.R.attr.borderlessButtonStyle).apply {
         text = label
@@ -1333,6 +1357,18 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             }.setNegativeButton("Cerrar", null).show()
     }
 
+    /** Revisión UX 1.0: the words around a match, and its chapter, tell the results apart. */
+    private fun searchResultLabel(locator: Locator): String {
+        fun clean(text: String?) = text.orEmpty().replace(Regex("\\s+"), " ")
+        val before = clean(locator.text.before).takeLast(45)
+        val after = clean(locator.text.after).take(45)
+        val match = clean(locator.text.highlight).take(60).ifBlank { "Coincidencia" }
+        val phrase = (if (before.isNotEmpty()) "…$before" else "") + "«" + match + "»" +
+            (if (after.isNotEmpty()) "$after…" else "")
+        val chapter = locator.title?.trim().orEmpty().take(50)
+        return if (chapter.isEmpty()) phrase else "$phrase\n$chapter"
+    }
+
     private fun search() {
         val pub = publication ?: return
         val input = EditText(this).apply { hint = "Palabra o frase"; maxLines = 2 }
@@ -1361,7 +1397,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                         progress.dismiss()
                         if (results.isEmpty()) toast("No se han encontrado coincidencias.")
                         else MaterialAlertDialogBuilder(this@EpubReaderActivity).setTitle("Resultados (máximo 100)")
-                            .setItems(results.map { (it.text.highlight ?: it.title ?: "Coincidencia").take(120) }.toTypedArray()) { _, i ->
+                            .setItems(results.map { searchResultLabel(it) }.toTypedArray()) { _, i ->
                                 val result = results[i]
                                 val chapter = pub.readingOrder.indexOfFirst {
                                     it.url().toString().substringBefore('#') ==
