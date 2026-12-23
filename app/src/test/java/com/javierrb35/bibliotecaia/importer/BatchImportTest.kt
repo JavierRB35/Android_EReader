@@ -16,7 +16,8 @@ class BatchImportTest {
             publishVerified = { events.add("publish:" + it.joinToString { b -> b.id }) },
             removeStaging = { events.add("evict:" + it.joinToString { b -> b.id }) })
         assertEquals(listOf("a", "b"), result.imported.map { it.id })
-        assertEquals(listOf("format"), result.failures)
+        // Tanda 5 de UX: an internal message never reaches the summary; the reader gets a sentence.
+        assertEquals(listOf("Archivo no válido o inaccesible"), result.failures)
         assertEquals(listOf("publish:a, b", "evict:a, b"), events)
         assertNull(result.centralError)
     }

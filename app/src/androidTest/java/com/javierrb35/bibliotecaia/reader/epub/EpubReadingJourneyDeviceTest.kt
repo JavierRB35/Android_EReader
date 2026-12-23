@@ -122,7 +122,12 @@ class EpubReadingJourneyDeviceTest {
         val prefs = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
         val oldMode = prefs.all["native_selection"] as? Boolean
         prefs.edit().putBoolean("native_selection", true).commit()
+        // The sample has a fixed hash: what an earlier run on this installation left behind
+        // (the book and its activity, which no DAO deletes) must not block or feed this one.
+        database.openHelper.writableDatabase.execSQL(
+            "DELETE FROM reading_activity WHERE bookHash = ?", arrayOf(hash))
         runBlocking {
+            database.bookDao().findByHash(hash)?.let { database.backupDao().deleteBookRow(it.id) }
             database.bookDao().insert(BookEntity(id = id, title = "Historial EPUB", authors = null,
                 format = BookFormat.EPUB, fileName = epub.name, localPath = epub.absolutePath,
                 contentHash = hash, sizeBytes = epub.length(), addedAt = System.currentTimeMillis()))
@@ -265,7 +270,7 @@ class EpubReadingJourneyDeviceTest {
             PlatformNoteTap.tapOnText(instrumentation,
                 reading.findViewById(R.id.epub_native_text), start + 2)
             onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
+            onView(withText("Nota EPUB real")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
 
             instrumentation.runOnMainSync { reading.finish() }
@@ -285,10 +290,16 @@ class EpubReadingJourneyDeviceTest {
                     isAccessible = true
                 }.invoke(reopened)
             }
-            onView(withText("Nota · $quote")).perform(click())
-            onView(withText("Leer anotación")).perform(click())
-            onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
-            onView(withText("Cerrar")).perform(click())
+            // Tanda 5: the row shows the marked passage and, under it, what the reader wrote.
+            // Each step opens another dialog: without inRoot, Espresso may settle on the reader
+            // underneath, which has no focus while a dialog is up, and wait for it in vain.
+            onView(withText(org.hamcrest.Matchers.allOf(
+                org.hamcrest.Matchers.containsString("Nota · «$quote»"),
+                org.hamcrest.Matchers.containsString("Nota EPUB real"))))
+                .inRoot(isDialog()).perform(click())
+            onView(withText("Leer anotación")).inRoot(isDialog()).perform(click())
+            onView(withText("Nota EPUB real")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
             val switch = requireNotNull(findToggle(reopened.window.decorView))
             instrumentation.runOnMainSync { switch.performClick() }
             waitUntil("Maquetación Readium was not shown after switching modes") {
@@ -309,7 +320,7 @@ class EpubReadingJourneyDeviceTest {
             PlatformNoteTap.tapOnText(instrumentation,
                 reopened.findViewById(R.id.epub_native_text), start + 2)
             onView(withText("Tu nota")).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText("Nota EPUB real")).check(matches(isDisplayed()))
+            onView(withText("Nota EPUB real")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
 
             val saved = requireNotNull(runBlocking { database.readingDao().annotation(noteId!!) })

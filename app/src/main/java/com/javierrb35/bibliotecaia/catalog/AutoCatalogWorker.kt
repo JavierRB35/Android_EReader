@@ -257,11 +257,11 @@ class AutoCatalogWorker(context: Context, params: WorkerParameters) :
                 } catch (e: AiConfigurationError) {
                     // La clave o el modelo no sirven: seguir sin IA en esta ejecución.
                     aiDisabled = true
-                    failed.add(book.title.take(100) + ": IA no disponible (" + (e.message ?: "") + ")")
+                    failed.add(book.title.take(100) + ": " + com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "la IA no está disponible ahora."))
                 } catch (e: Exception) {
                     // Cuota/red caída: aplazar este libro y, si se repite, la IA entera.
                     transientAiFailures++
-                    failed.add(book.title.take(100) + ": " + (e.message ?: "No se pudo catalogar."))
+                    failed.add(book.title.take(100) + ": " + com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo catalogar."))
                     retry.edit().putLong("retry:" + book.contentHash,
                         System.currentTimeMillis() + RETRY_BACKOFF_MS).apply()
                     if (transientAiFailures >= MAX_AI_FAILURES) aiDisabled = true

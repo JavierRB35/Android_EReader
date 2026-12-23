@@ -1,0 +1,7 @@
+- Lector a pantalla completa: el libro se abre con el texto ocupando toda la pantalla. Toca el centro para mostrar u ocultar los controles; los bordes siguen pasando de pantalla. Al mostrarlos o esconderlos el texto no se mueve.
+- Lector: con los controles a la vista, una barra permite moverse por el capítulo en «Texto adaptable». El botón «Concentración» desaparece porque ya lo hace el toque en el centro.
+- «Texto adaptable»: los títulos de capítulo se ven como títulos, más grandes y en negrita. Tus subrayados, notas y posiciones guardadas siguen en su sitio.
+- Lector MOBI: nuevo botón «Notas» con tus subrayados, notas y marcadores del libro, para leerlos, ir a su texto, editarlos o eliminarlos, como en EPUB.
+- Índice EPUB: señala el capítulo en el que estás y se abre por él.
+- Lista de notas del lector: cada nota muestra el pasaje marcado y, debajo, lo que escribiste.
+- Importar, descargar, subir o catalogar varios libros: si alguno falla, el resumen lo dice con una frase clara, sin mensajes técnicos.

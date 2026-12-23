@@ -24,7 +24,15 @@ import java.io.IOException
  * original Readium layout for images, tables and complex typography.
  */
 internal object NativeEpubText {
-    data class Chapter(val href: String, val title: String, val text: String)
+    /** A title inside [Chapter.text]: [start] until [end], [level] 1..6. Styling only. */
+    data class Heading(val start: Int, val end: Int, val level: Int)
+
+    /**
+     * [text] and every offset into it are exactly what they were before headings were
+     * recorded: [headings] only says which of its lines were h1..h6 in the book.
+     */
+    data class Chapter(val href: String, val title: String, val text: String,
+                       val headings: List<Heading> = emptyList())
 
     private const val MAX_SOURCE_BYTES = 4 * 1024 * 1024
     private const val MAX_TEXT_CHARS = 700_000
@@ -79,16 +87,29 @@ internal object NativeEpubText {
             val title = link.title?.takeIf(String::isNotBlank)
                 ?: document.title().takeIf(String::isNotBlank)
                 ?: "Capítulo"
-            val text = readableText(body)
+            val (text, headings) = readable(body)
             require(text.isNotBlank()) {
                 "Este capítulo no tiene texto seleccionable. Usa «Diseño original»."
             }
-            Chapter(link.url().toString(), title, text).also { remember(publication, it) }
+            Chapter(link.url().toString(), title, text, headings).also { remember(publication, it) }
         }
 
     /** Deterministic normalization: offsets remain stable after reopening. */
-    internal fun readableText(root: Element): String {
+    internal fun readableText(root: Element): String = readable(root).first
+
+    private fun normalized(raw: String) = raw.replace(aroundBreak, "\n").replace(manyBreaks, "\n\n")
+
+    /**
+     * The same single traversal as always, which now also notes where each h1..h6 started
+     * and ended. The text is built and normalized exactly as before; the titles are then
+     * located in it (a whole line, at or before where the traversal saw them), so a title
+     * that cannot be placed with certainty is simply left unstyled.
+     */
+    internal fun readable(root: Element): Pair<String, List<Heading>> {
         val result = StringBuilder()
+        // level, start and end in the raw builder
+        val seen = ArrayList<IntArray>()
+        val open = ArrayDeque<IntArray>()
         NodeTraversor.traverse(object : NodeVisitor {
             override fun head(node: Node, depth: Int) {
                 if (result.length > MAX_TEXT_CHARS) return
@@ -105,20 +126,55 @@ internal object NativeEpubText {
                         "br" -> result.append('\n')
                         "hr" -> result.append("\n\n")
                         "li" -> result.append("\n• ")
-                        else -> if (node.normalName() in breaks && result.isNotEmpty() &&
-                            result.last() != '\n') result.append("\n\n")
+                        else -> {
+                            if (node.normalName() in breaks && result.isNotEmpty() &&
+                                result.last() != '\n') result.append("\n\n")
+                            headingLevel(node)?.let { open.addLast(intArrayOf(it, result.length, -1)) }
+                        }
                     }
                 }
             }
             override fun tail(node: Node, depth: Int) {
+                if (node is Element && headingLevel(node) != null && open.isNotEmpty()) {
+                    val heading = open.removeLast()
+                    heading[2] = result.length
+                    if (heading[2] > heading[1] && seen.size < MAX_HEADINGS) seen += heading
+                }
                 if (node is Element && node.normalName() in breaks &&
                     result.isNotEmpty() && result.last() != '\n') result.append("\n\n")
             }
         }, root)
         require(result.length <= MAX_TEXT_CHARS) { "El capítulo supera el límite de texto nativo." }
-        return result.toString()
-            .replace(aroundBreak, "\n")
-            .replace(manyBreaks, "\n\n")
-            .trim()
+        val raw = result.toString()
+        val text = normalized(raw).trim()
+        return text to locateHeadings(raw, text, seen)
+    }
+
+    private const val MAX_HEADINGS = 200
+
+    private fun headingLevel(node: Element): Int? = node.normalName().let { name ->
+        if (name.length == 2 && name[0] == 'h' && name[1] in '1'..'6') name[1] - '0' else null
+    }
+
+    private fun locateHeadings(raw: String, text: String, seen: List<IntArray>): List<Heading> {
+        val found = ArrayList<Heading>()
+        var cursor = 0
+        for ((level, rawStart, rawEnd) in seen.sortedBy { it[1] }) {
+            val title = normalized(raw.substring(rawStart, rawEnd)).trim()
+            if (title.isEmpty() || title.length > 400) continue
+            // Normalization only ever removes characters, so the title cannot sit later
+            // than the traversal saw it; take the closest whole-line match before that.
+            var at = text.lastIndexOf(title, rawStart.coerceAtMost(text.length))
+            while (at >= cursor) {
+                val end = at + title.length
+                val wholeLine = (at == 0 || text[at - 1] == '\n') && (end == text.length || text[end] == '\n')
+                if (wholeLine) break
+                at = if (at == 0) -1 else text.lastIndexOf(title, at - 1)
+            }
+            if (at < cursor) continue
+            found += Heading(at, at + title.length, level)
+            cursor = at + title.length
+        }
+        return found
     }
 }

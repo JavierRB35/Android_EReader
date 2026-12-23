@@ -377,7 +377,7 @@ internal object PcCatalogue {
                 if (needsPublish(app)) publishLocal(app, db, emptySet())
             }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { prefs(app).edit().putString("status", "Catálogo no actualizado: " + (e.message ?: "error")).apply() }
+            catch (e: Exception) { prefs(app).edit().putString("status", "Catálogo no actualizado: " + com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "no se pudo leer la carpeta de la biblioteca.")).apply() }
         }
     }
 
@@ -935,7 +935,7 @@ internal object PcCatalogue {
                     }
                     completed++
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { failures += title.take(80) + ": " + (e.message ?: "No se pudo descargar.") }
+                catch (e: Exception) { failures += title.take(80) + ": " + com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo descargar.") }
                 onProgress(i + 1, unique.size, "")
             }
             SharedLibrary.changes.value += 1
@@ -1259,16 +1259,16 @@ internal object PcCatalogue {
                         }
                         setPending(app, pending(app) - hash)
                     } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { errors += (book?.title ?: hash.take(12)).take(80) + ": " + (e.message ?: "No se pudo subir.") }
+                    catch (e: Exception) { errors += (book?.title ?: hash.take(12)).take(80) + ": " + com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo subir.") }
                 }
                 try { refreshOwnEntries(app, db, local) }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { errors += "Fichas de este dispositivo: " + (e.message ?: e.javaClass.simpleName) }
+                catch (e: Exception) { errors += "Fichas de este dispositivo: " + com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "no se pudieron guardar.") }
                 val rewrite = prefs(app).getBoolean("own_dirty", false)
                 if (rewrite) {
                     try { runInterruptible { writeDeviceCatalogue(app, tree) } }
                     catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { errors += "Catálogo de este dispositivo: " + (e.message ?: "no se pudo guardar.") }
+                    catch (e: Exception) { errors += "Catálogo de este dispositivo: " + com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "no se pudo guardar.") }
                 }
                 if (added) {
                     version++
