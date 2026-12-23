@@ -99,6 +99,18 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.recentBookCard).visibility = View.GONE
         }
     }
+    /** The welcome already offers «Conectar mi biblioteca» as its main action. */
+    private var welcomeShown = false
+    /** Whether the library folder was connected when this screen was last left. */
+    private var connectedOnPause: Boolean? = null
+    override fun onPause() {
+        connectedOnPause = SharedLibrary.configured(applicationContext)
+        super.onPause()
+    }
+    private fun renderStorageLink() {
+        findViewById<View>(R.id.btnStorageSetup).visibility =
+            if (!welcomeShown && StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
+    }
     private fun openDetail(id: String) = detailLauncher.launch(
         Intent(this, BookDetailActivity::class.java).putExtra("book_id", id))
     private fun openEdition(id: String) {
@@ -518,9 +530,12 @@ class MainActivity : AppCompatActivity() {
         // ADR-010: read the library catalogue (throttled; first time at once).
         com.javierrb35.bibliotecaia.sync.PcCatalogue.refreshAsync(applicationContext,
             force = com.javierrb35.bibliotecaia.sync.PcCatalogue.pointer(applicationContext) == null)
-        findViewById<View>(R.id.btnStorageSetup).visibility =
-            if (StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
-        setCentralMode(centralFlow.value.first)
+        renderStorageLink()
+        // Just connected (from the welcome or from Ajustes): show where the books are,
+        // not an empty «En mi dispositivo».
+        val justConnected = connectedOnPause == false && SharedLibrary.configured(applicationContext)
+        connectedOnPause = null
+        setCentralMode(centralFlow.value.first || (justConnected && collectionFlow.value.isEmpty()))
         // «Mi lectura»: stars on rated cards; only REVIEW rows, read off the main thread.
         lifecycleScope.launch {
             val ratings = withContext(Dispatchers.IO) {
@@ -746,6 +761,8 @@ class MainActivity : AppCompatActivity() {
                         onlyFavorites -> R.string.bia_ux_no_favorites
                         filters -> R.string.bia_no_results
                         collection -> R.string.bia_ux_empty_collection
+                        // Connected, nothing downloaded yet: the books are one tab away.
+                        !req.mode.first && SharedLibrary.configured(applicationContext) -> R.string.bia_empty_device_detail
                         else -> R.string.bia_empty_detail
                     }
                     findViewById<TextView>(R.id.txtEmptyHeading).setText(emptyTitle)
@@ -754,6 +771,11 @@ class MainActivity : AppCompatActivity() {
                         if (filters) View.VISIBLE else View.GONE
                     findViewById<View>(R.id.btnEmptyConnect).visibility =
                         if (welcome && StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
+                    welcomeShown = welcome && books.isEmpty()
+                    renderStorageLink()
+                    // Nothing to filter yet: the room goes to the two welcome buttons (small screens, large fonts).
+                    findViewById<View>(R.id.scrollShelves).visibility =
+                        if (welcomeShown || searchCompact) View.GONE else View.VISIBLE
                     findViewById<View>(R.id.btnEmptyImport).visibility =
                         if (welcome) View.VISIBLE else View.GONE
                     emptyState.visibility = if (books.isEmpty()) View.VISIBLE else View.GONE

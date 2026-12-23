@@ -20,7 +20,8 @@
     <string name="bia_importing">Importando libro…</string>
     <string name="bia_no_results">No hay libros con estos filtros. Prueba otra búsqueda o selecciona Todos.</string>
     <string name="bia_empty">Tu próxima lectura empieza aquí</string>
-    <string name="bia_empty_detail">Biblioteca IA lee tus libros EPUB y MOBI y guarda tus notas y subrayados. Si conectas la carpeta de tu biblioteca, verás todos tus libros y solo descargarás los que vayas a leer.</string>
+    <string name="bia_empty_device_detail">Aún no has descargado ningún libro. Ábrelos o descárgalos desde «Toda la biblioteca», o importa uno desde este móvil.</string>
+    <string name="bia_empty_detail">Lee tus libros EPUB y MOBI, subráyalos y pregunta a la IA. Conecta la carpeta de tu biblioteca o importa un libro para empezar.</string>
     <string name="bia_no_cover">SIN PORTADA</string>
     <string name="bia_cover_description">Portada de %1$s</string>
     <string name="bia_missing_cover_description">%1$s, portada no disponible</string>
