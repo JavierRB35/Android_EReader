@@ -1,3 +1,10 @@
+# Revisión de UX para la 1.0: tanda 4a, lector (23/12/2026)
+
+- Rama `claude/project-thread-86jxff`. **Escrita en la nube sin compilación local ni emulador**: la verificación es el CI de la PR; el aspecto de la barra de selección depende del dispositivo y queda pendiente de verlo en emulador y teléfono.
+- `DefinitionUi`: «Subrayar», «Anotar» y «Definir» pasan a orden 1–3 del menú de selección (antes `CATEGORY_SECONDARY`, tras las acciones del sistema), tanto en el texto adaptable/MOBI (TextView) como en Readium.
+- `EpubReaderActivity`: marcador de un toque (`saveBookmark`; pulsación larga abre el editor para añadir nota); resultados de búsqueda con contexto y capítulo (`searchResultLabel`). `MobiReaderActivity`: «Buscar en el libro».
+- Sin prueba automática nueva: el orden del menú flotante y el aviso del marcador no tienen prueba propia. **Pendiente:** emulador, prueba física, y el resto de la tanda 4 (mismos controles en MOBI, estilo de diálogos, lector a pantalla completa).
+
 # Revisión de UX para la 1.0: tanda 3 (23/12/2026)
 
 - Rama `claude/project-thread-86jxff`. Tercera tanda (primer arranque y textos). **Escrita en la nube sin compilación local ni emulador** (el PC del propietario estaba desconectado): la única verificación es el CI de la PR.
