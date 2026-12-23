@@ -1358,7 +1358,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     }
 
     /** Revisión UX 1.0: the words around a match, and its chapter, tell the results apart. */
-    private fun searchResultLabel(locator: Locator): String {
+    private fun searchResultLabel(locator: Locator): CharSequence {
         fun clean(text: String?) = text.orEmpty().replace(Regex("\\s+"), " ")
         val before = clean(locator.text.before).takeLast(45)
         val after = clean(locator.text.after).take(45)
@@ -1366,7 +1366,12 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val phrase = (if (before.isNotEmpty()) "…$before" else "") + "«" + match + "»" +
             (if (after.isNotEmpty()) "$after…" else "")
         val chapter = locator.title?.trim().orEmpty().take(50)
-        return if (chapter.isEmpty()) phrase else "$phrase\n$chapter"
+        if (chapter.isEmpty()) return phrase
+        // The chapter reads as a caption of its phrase, not as one more line of it.
+        return android.text.SpannableString("$phrase\n$chapter").apply {
+            setSpan(android.text.style.RelativeSizeSpan(0.82f), phrase.length + 1, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(0x99FFFFFF.toInt()), phrase.length + 1, length, 0)
+        }
     }
 
     private fun search() {
@@ -1396,8 +1401,19 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                         }
                         progress.dismiss()
                         if (results.isEmpty()) toast("No se han encontrado coincidencias.")
-                        else MaterialAlertDialogBuilder(this@EpubReaderActivity).setTitle("Resultados (máximo 100)")
-                            .setItems(results.map { searchResultLabel(it) }.toTypedArray()) { _, i ->
+                        else MaterialAlertDialogBuilder(this@EpubReaderActivity)
+                            .setTitle(if (results.size >= 100) "Primeros 100 resultados"
+                                else resources.getQuantityString(R.plurals.reader_search_results, results.size, results.size))
+                            .setAdapter(object : android.widget.ArrayAdapter<CharSequence>(this@EpubReaderActivity,
+                                android.R.layout.simple_list_item_1, results.map { searchResultLabel(it) }) {
+                                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                                    (super.getView(position, convertView, parent) as TextView).apply {
+                                        // Room between results: they ran together as one paragraph.
+                                        val v = (10 * resources.displayMetrics.density).toInt()
+                                        setPadding(paddingLeft, v, paddingRight, v)
+                                        textSize = 15f
+                                    }
+                            }) { _, i ->
                                 val result = results[i]
                                 val chapter = pub.readingOrder.indexOfFirst {
                                     it.url().toString().substringBefore('#') ==
