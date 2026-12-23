@@ -213,7 +213,15 @@ class BookAdapter(
         val percent = (book.progress.coerceIn(0f, 1f) * 100).roundToInt()
         holder.progress.setProgressCompat(percent, false)
         holder.progress.visibility = if (percent > 0) View.VISIBLE else View.GONE
-        holder.progressText.text = if (percent > 0) context.getString(R.string.bia_progress, percent) else context.getString(R.string.bia_not_started)
+        // A book already opened (also one read without downloading it) is no longer «Sin empezar».
+        holder.progressText.text = when {
+            percent > 0 -> context.getString(R.string.bia_progress, percent)
+            book.readingStatus == com.javierrb35.bibliotecaia.data.ReadingStatus.FINISHED ->
+                context.getString(R.string.status_finished)
+            book.lastOpenedAt != null || book.readingStatus == com.javierrb35.bibliotecaia.data.ReadingStatus.READING ->
+                context.getString(R.string.bia_started)
+            else -> context.getString(R.string.bia_not_started)
+        }
         holder.itemView.contentDescription = if (holder.fallback.visibility == View.VISIBLE)
             context.getString(R.string.bia_missing_cover_description, book.title) +
                 ", ${book.authors.orEmpty()}, ${holder.spokenMeta}, ${holder.progressText.text}"

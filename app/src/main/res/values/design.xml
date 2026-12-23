@@ -28,6 +28,7 @@
     <string name="bia_book_count">%1$d libros</string>
     <string name="bia_progress">%1$d %% leído</string>
     <string name="bia_not_started">Sin empezar</string>
+    <string name="bia_started">Empezado</string>
     <string name="bia_recent">Abierto recientemente</string>
     <string name="premium_brand">Biblioteca IA</string>
     <string name="premium_library_subtitle">Tu biblioteca personal de lectura e investigación</string>

@@ -551,6 +551,14 @@ class MainActivity : AppCompatActivity() {
         // only without a library folder (as before step 3); a manual backup is in Settings.
         if (!SharedLibrary.configured(applicationContext))
             BackupRoutine.refreshOnLibraryOpen(applicationContext, BuildConfig.VERSION_NAME)
+        refreshRecentCard()
+    }
+
+    /**
+     * «Continuar leyendo». Also refreshed when a download or an import ends: the
+     * card kept saying «sin descargar» for a book that was already on the device.
+     */
+    private fun refreshRecentCard() {
         // Retomar lectura is local UI; it must not await a remote pull.
         lifecycleScope.launch {
             val recent = recentBook()
@@ -902,7 +910,10 @@ class MainActivity : AppCompatActivity() {
         val decade = choice("Época", listOf("" to "Todas") + LibrarySearch.periods(
             sqlNames?.years ?: scope.mapNotNull { LibrarySearch.year(it.book) }), old.decade)
         val availability = choice("Disponibilidad",listOf("" to "Todos","local" to "Descargados","remote" to "No descargados"),old.availability)
-        val sort = choice("Ordenar por", LibrarySearch.SORT_LABELS.toList(), old.sort)
+        // «Relevancia» only means something while searching.
+        val sortLabels = LibrarySearch.SORT_LABELS.toList().map { (key, label) ->
+            key to if (key == "relevance" && currentSearch().query.isEmpty()) "Por defecto" else label }
+        val sort = choice("Ordenar por", sortLabels, old.sort)
         val favorite = android.widget.CheckBox(this).apply { text = "Solo favoritos"; isChecked = old.favorite }
         container.addView(favorite)
         val scroll = android.widget.ScrollView(this).apply { addView(container) }
@@ -1303,6 +1314,7 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("Aceptar", null).show()
             } finally {
                 batchRunning = false
+                refreshRecentCard()
                 batchJob = null
                 batchAction = null
                 progress.visibility = View.GONE
@@ -1492,6 +1504,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.import_error_generic)), Toast.LENGTH_LONG).show()
             } finally {
                 importing = false
+                refreshRecentCard()
                 button.isEnabled = true
                 findViewById<View>(R.id.btnCentralLibrary).isEnabled = true
                 label.setText(R.string.premium_import)
