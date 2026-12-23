@@ -195,7 +195,7 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
                             progress(completed, "No se terminó de quitar del dispositivo; se reintentará.")
                             return@withContext Result.retry()
                         }
-                        failures = failures + (entry.title + ": " + (e.message ?: "No se pudo quitar."))
+                        failures = failures + (entry.title + ": " + (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo quitar.")))
                     }
                 }
             } else if (!stopped()) {
@@ -241,7 +241,7 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             if (!stopped() && SharedLibrary.namedFolderMode(app) && SharedLibrary.uri(app) == expected) {
-                                progress(completed, "Guardado pendiente; se reintentará: " + (e.message ?: "Drive no disponible"))
+                                progress(completed, "Guardado pendiente; se reintentará: " + (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "Drive no disponible")))
                                 return@withContext Result.retry()
                             }
                             throw e
@@ -298,7 +298,7 @@ class LibraryBatchWorker(context: Context, params: WorkerParameters) : Coroutine
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            failures = failures + (e.message ?: "No se pudo completar la operación.")
+            failures = failures + (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo completar la operación."))
         }
         val summary = buildString {
             append(completed).append(" de ").append(total).append(" libros completados.")

@@ -85,7 +85,7 @@ class SettingsActivity : AppCompatActivity() {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 "No se ha podido comprobar el acceso completo a la carpeta: " +
-                    (e.message ?: "permiso o proveedor no disponible") +
+                    (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "permiso o proveedor no disponible")) +
                     ". Tu biblioteca actual no se ha cambiado."
             }
             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
@@ -102,10 +102,37 @@ class SettingsActivity : AppCompatActivity() {
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        Toast.makeText(this,
-            if (granted) "Avisos automáticos activados."
-            else "Seguirás viendo actualizaciones al abrir la aplicación.",
-            Toast.LENGTH_LONG).show()
+        refreshUpdateNotices()
+        // Denied (maybe for good): say where it is changed instead of doing nothing.
+        if (!granted) androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Avisos desactivados")
+            .setMessage("Android no permite a Biblioteca IA mostrar avisos. Seguirás viendo las actualizaciones al abrir la app. Si quieres los avisos, actívalos en los ajustes de notificaciones de Android.")
+            .setPositiveButton("Abrir ajustes de Android") { _, _ -> openNotificationSettings() }
+            .setNegativeButton("Ahora no", null).show()
+    }
+    private lateinit var updateNotices: com.google.android.material.switchmaterial.SwitchMaterial
+    private lateinit var updateNoticesStatus: TextView
+
+    private fun noticesAllowed() =
+        androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+
+    /** The switch shows what Android actually allows; it is re-read on every return. */
+    private fun refreshUpdateNotices() {
+        if (!::updateNotices.isInitialized) return
+        val on = noticesAllowed()
+        updateNotices.isChecked = on
+        updateNoticesStatus.text =
+            if (on) "Activados: recibirás un aviso cuando haya una versión nueva."
+            else "Desactivados: verás las versiones nuevas al abrir la app o con «Comprobar ahora»."
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "Abre los ajustes de Android → Aplicaciones → Biblioteca IA → Notificaciones.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private val createBackup = registerForActivityResult(
@@ -207,7 +234,7 @@ class SettingsActivity : AppCompatActivity() {
                         } catch (e: Exception) {
                             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                                 .setTitle("No se ha aplicado la importación")
-                                .setMessage(e.message ?: "No se pudo validar el archivo.")
+                                .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo validar el archivo."))
                                 .setPositiveButton("Entendido", null).show()
                         } finally { applying.dismiss() }
                     }
@@ -218,7 +245,7 @@ class SettingsActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("Archivo no importado")
-                    .setMessage(e.message ?: "No se pudo comprobar el JSON.")
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo comprobar el JSON."))
                     .setPositiveButton("Entendido", null).show()
             } finally { progress.dismiss() }
         }
@@ -260,7 +287,7 @@ class SettingsActivity : AppCompatActivity() {
                     val published = if (catalogue.needsPublish(app)) catalogue.publishLocal(app, db, emptySet()).errors else emptyList()
                     CatalogueRefreshText.message(outcome, catalogue.status(app), published)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { "No se pudo leer el catálogo: " + (e.message ?: e.javaClass.simpleName) }
+                catch (e: Exception) { UserMessage.of(e, "No se pudo leer la lista de libros de la carpeta. Comprueba la conexión y vuelve a intentarlo; no se ha cambiado nada.") }
                 // Long enough to read (a toast truncates the warnings).
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("Catálogo de la biblioteca").setMessage(message)
@@ -271,11 +298,11 @@ class SettingsActivity : AppCompatActivity() {
         action(setupCard, LibraryArrivalsActivity.TITLE) {
             startActivity(Intent(this, LibraryArrivalsActivity::class.java))
         }
-        action(setupCard, "Diagnóstico del catálogo") { askCatalogueDiagnosis() }
         // Moved from the library screen (pantalla principal limpia); runs and reports there.
         action(setupCard, getString(R.string.central_missing_title)) {
             LibraryShortcuts.open(this, LibraryShortcuts.MISSING_ORIGINALS)
         }
+        hint(setupCard, "Se abre en la biblioteca, donde verás el resultado.")
         // Restoration is not another configuration process.
         action(setupCard, "Recuperar una copia") {
             if (BackupRoutine.status(this).recoveryPending) recoverPreviousBackup()
@@ -316,6 +343,7 @@ class SettingsActivity : AppCompatActivity() {
         action(aiCard, getString(R.string.catalog_auto_all)) {
             LibraryShortcuts.open(this, LibraryShortcuts.CATALOG_ALL)
         }
+        hint(aiCard, "Se abre en la biblioteca, que te pedirá confirmación antes de empezar.")
         refreshAiStatus()
 
         section(layout, getString(R.string.settings_reading_section))
@@ -346,9 +374,17 @@ class SettingsActivity : AppCompatActivity() {
         section(layout, getString(R.string.settings_updates))
         val updatesCard = card(layout)
         action(updatesCard, getString(R.string.settings_updates_check)) { checkUpdates() }
-        action(updatesCard, getString(R.string.settings_updates_notifications)) {
-            enableBackgroundNotifications()
+        // Revisión UX 1.0: a switch that shows its state, not a button that may do nothing.
+        updateNotices = com.google.android.material.switchmaterial.SwitchMaterial(this).apply {
+            text = getString(R.string.settings_updates_notifications)
+            textSize = 14f
+            minHeight = dp(48)
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.bia_text))
+            setOnClickListener { enableBackgroundNotifications() }
         }
+        updatesCard.addView(updateNotices, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        updateNoticesStatus = hint(updatesCard, "")
+        refreshUpdateNotices()
         hint(updatesCard, getString(R.string.settings_updates_short_note))
 
         // UX mejora 11: rarely needed checks, folded away until asked for.
@@ -372,6 +408,7 @@ class SettingsActivity : AppCompatActivity() {
                 .setPositiveButton("Seleccionar carpeta") { _, _ -> sharedFolderProbe.launch(null) }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
+        action(advancedCard, "Diagnóstico del catálogo") { askCatalogueDiagnosis() }
         // Durations of the catalogue re-read and search index rebuild (counts and times only).
         action(advancedCard, "Ver tiempos medidos") { showTimings() }
         if (!catalogPatchPrefs().getBoolean("applied", false)) {
@@ -396,6 +433,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshAiStatus()
+        refreshUpdateNotices()
         if (::kindleStatus.isInitialized) refreshKindleStatus()
         if (::backupStatus.isInitialized) refreshBackupStatus()
         refreshUnifiedStatus()
@@ -403,10 +441,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun refreshAiStatus() {
         if (!::aiStatus.isInitialized) return
-        aiStatus.text = AiKeyStore.providers().joinToString(" · ") { provider ->
+        // Gemini is the one that matters; the optional ones are named only once they have a key.
+        aiStatus.text = AiKeyStore.providers().filter {
+            it == AiClients.GEMINI || !AiKeyStore.getKey(this, it).isNullOrBlank()
+        }.joinToString(" · ") { provider ->
             val saved = !AiKeyStore.getKey(this, provider).isNullOrBlank()
             val status = when {
-                !saved -> "sin clave"
+                !saved -> "falta la clave gratuita"
                 (provider == AiClients.OPENROUTER || provider == AiClients.CLOUDFLARE) &&
                     !AiFallbackConsent.extraEnabled(this, provider) -> "sin autorización"
                 else -> "configurado"
@@ -490,7 +531,7 @@ class SettingsActivity : AppCompatActivity() {
                 val catalogue = com.javierrb35.bibliotecaia.sync.PcCatalogue
                 CatalogueRefreshText.message(catalogue.recoverMissing(app, db, restore), catalogue.status(app), emptyList())
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { "No se pudo recuperar: " + (e.message ?: e.javaClass.simpleName) + ". No se ha borrado nada." }
+            catch (e: Exception) { UserMessage.of(e, "No se pudo completar la recuperación. Vuelve a intentarlo dentro de unos minutos.") + " No se ha borrado nada." }
             progress.dismiss()
             if (isFinishing || isDestroyed) return@launch
             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity).setTitle("Recuperar fichas")
@@ -520,12 +561,12 @@ class SettingsActivity : AppCompatActivity() {
         val app = applicationContext
         val access = SharedLibrary.writeAccess(app)
         if (!SharedLibrary.configured(app)) {
-            unifiedStatus.text = "Conecta la carpeta BibliotecaAI de Drive para ver todos los libros del catálogo y descargar cada uno cuando lo pidas. Tus notas, posiciones y clasificaciones se guardan solo en este dispositivo."
+            unifiedStatus.text = "Conecta la carpeta de la biblioteca (en Drive) para ver todos tus libros y descargar cada uno cuando lo pidas. Tus notas, posiciones y clasificaciones se guardan solo en este dispositivo."
             unifiedAction.text = "Configurar biblioteca"
             return
         }
         unifiedStatus.text = (if (access == com.javierrb35.bibliotecaia.sync.SharedWriteAccess.READY)
-            "Biblioteca conectada. Ves todos los libros del catálogo y descargas cada uno solo cuando lo pides. Los libros que importes en este dispositivo se suben solos a la biblioteca. Tus notas, posiciones y clasificaciones se guardan solo aquí."
+            "Biblioteca conectada. Ves todos los libros de la carpeta y descargas cada uno solo cuando lo pides. Los libros que importes en este dispositivo se suben solos a la biblioteca. Tus notas, posiciones y clasificaciones se guardan solo aquí."
         else access.message + " No se borrará ningún dato.")
         unifiedStatus.append("\n" + SharedLibrary.status(app))
         unifiedAction.text = if (access == com.javierrb35.bibliotecaia.sync.SharedWriteAccess.READY) "Comprobar configuración" else "Resolver configuración"
@@ -620,7 +661,7 @@ class SettingsActivity : AppCompatActivity() {
                 refreshBackupStatus()
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle(R.string.settings_backup_error_title)
-                    .setMessage(error.message ?: getString(R.string.backup_error_generic))
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(error, getString(R.string.backup_error_generic)))
                     .setPositiveButton(R.string.dialog_ok, null).show()
             } finally {
                 backupBusy = false
@@ -642,7 +683,7 @@ class SettingsActivity : AppCompatActivity() {
             } catch (error: Exception) {
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle(R.string.settings_backup_error_title)
-                    .setMessage(error.message ?: getString(R.string.backup_error_generic))
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(error, getString(R.string.backup_error_generic)))
                     .setPositiveButton(R.string.dialog_ok, null).show()
             } finally {
                 backupBusy = false
@@ -676,7 +717,7 @@ class SettingsActivity : AppCompatActivity() {
                     .setPositiveButton(R.string.dialog_ok, null).show()
             } catch (e: Exception) {
                 Toast.makeText(this@SettingsActivity, getString(R.string.backup_error,
-                    e.message ?: getString(R.string.backup_error_generic)), Toast.LENGTH_LONG).show()
+                    com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.backup_error_generic))), Toast.LENGTH_LONG).show()
             } finally {
                 backupBusy = false
             }
@@ -689,9 +730,10 @@ class SettingsActivity : AppCompatActivity() {
             PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            Toast.makeText(this, "Los avisos automáticos ya están disponibles.",
-                Toast.LENGTH_SHORT).show()
+            // Only Android can turn them off (or back on once blocked there).
+            openNotificationSettings()
         }
+        refreshUpdateNotices()
     }
 
     private fun checkUpdates() {

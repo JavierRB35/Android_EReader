@@ -5,4 +5,8 @@
     <string name="reader_font_increase">Letra más grande</string>
     <string name="reader_font_decrease">Letra más pequeña</string>
     <string name="reader_settings_done">Cerrar</string>
+    <plurals name="reader_search_results">
+        <item quantity="one">%1$d resultado</item>
+        <item quantity="other">%1$d resultados</item>
+    </plurals>
 </resources>

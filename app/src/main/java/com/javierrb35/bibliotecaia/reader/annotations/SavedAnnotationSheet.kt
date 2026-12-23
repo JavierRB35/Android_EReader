@@ -49,7 +49,7 @@ object SavedAnnotationSheet {
             val preview = mark.body.ifBlank { mark.quote }.replace('\n', ' ')
             (index + 1).toString() + ". " + type + " · " + preview.take(70)
         }
-        MaterialAlertDialogBuilder(activity)
+        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(activity)
             .setTitle("Anotaciones de este fragmento")
             .setItems(labels.toTypedArray()) { _, index ->
                 detail(activity, repository, available[index])
@@ -108,7 +108,7 @@ object SavedAnnotationSheet {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         val isUnderline = mark.kind == "HIGHLIGHT"
-        MaterialAlertDialogBuilder(activity)
+        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(activity)
             .setTitle(if (isUnderline && hasNote) "Subrayado con nota"
                 else if (isUnderline) "Subrayado" else "Nota")
             .setView(scroll)
@@ -120,7 +120,7 @@ object SavedAnnotationSheet {
                 AnnotationEditor.edit(activity, mark)
             }
             .setPositiveButton(if (isUnderline) "Quitar subrayado" else "Eliminar anotación") { _, _ ->
-                MaterialAlertDialogBuilder(activity)
+                com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(activity)
                     .setTitle(if (isUnderline) "Quitar subrayado" else "Eliminar anotación")
                     .setMessage(if (isUnderline)
                         "¿Quitar el subrayado? El texto del libro no se modifica."

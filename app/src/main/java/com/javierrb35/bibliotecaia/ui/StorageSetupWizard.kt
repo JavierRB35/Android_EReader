@@ -69,7 +69,7 @@ internal class StorageSetupWizard(
                 locatingDrive = false
                 showLocationChoice("No se ha elegido ninguna carpeta. Si Drive sale al buscar libros pero no al elegir carpetas, " +
                     "puede que este móvil no permita abrir carpetas enteras de Drive. Inténtalo otra vez o elige otra carpeta.")
-            } else showLocationChoice()
+            } else showLocationChoice("No se ha elegido ninguna carpeta. No ha cambiado nada.")
             return@registerForActivityResult
         }
         locatingDrive = false
@@ -172,7 +172,7 @@ internal class StorageSetupWizard(
     }
 
     private fun showUnifiedResult() {
-        show("Biblioteca preparada en este dispositivo",
+        show("Biblioteca conectada",
             "Ya ves toda la biblioteca. ${PcCatalogue.status(activity)}\n\n" +
                 "Toca un libro para leerlo o pulsa el botón de descarga para tenerlo sin conexión. " +
                 "Tus notas y posiciones se quedan en este móvil.",
@@ -190,18 +190,44 @@ internal class StorageSetupWizard(
                      secondary: Pair<String, () -> Unit>? = null, closeLabel: String? = "Continuar más tarde") {
         if (!active || activity.isFinishing || activity.isDestroyed) return
         prompt?.dismiss()
-        val builder = AlertDialog.Builder(activity).setTitle(title).setMessage(message)
-            .setPositiveButton(primary.first) { _, _ -> primary.second() }
-            .setOnCancelListener { pause() }
-        if (closeLabel != null) builder.setNegativeButton(closeLabel) { _, _ -> pause() }
-        if (secondary != null) builder.setNeutralButton(secondary.first) { _, _ -> secondary.second() }
-        prompt = builder.show()
+        // One filled main action; the rest are visibly secondary (three equal text
+        // buttons stacked on the right gave no clue about which one to press).
+        val dp = activity.resources.displayMetrics.density
+        val column = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (12 * dp).toInt(), (24 * dp).toInt(), (8 * dp).toInt())
+        }
+        column.addView(android.widget.TextView(activity).apply {
+            text = message
+            textSize = 15f
+            setLineSpacing(3 * dp, 1f)
+            setPadding(0, 0, 0, (14 * dp).toInt())
+        })
+        fun button(label: String, style: Int, action: () -> Unit) =
+            com.google.android.material.button.MaterialButton(activity, null, style).apply {
+                text = label
+                isAllCaps = false
+                letterSpacing = 0f
+                minHeight = (48 * dp).toInt()
+                setOnClickListener { prompt?.dismiss(); action() }
+                column.addView(this, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+        button(primary.first, com.google.android.material.R.attr.materialButtonStyle, primary.second)
+        if (secondary != null)
+            button(secondary.first, com.google.android.material.R.attr.materialButtonOutlinedStyle, secondary.second)
+        if (closeLabel != null)
+            button(closeLabel, com.google.android.material.R.attr.borderlessButtonStyle) { pause() }
+        prompt = AlertDialog.Builder(activity).setTitle(title)
+            .setView(android.widget.ScrollView(activity).apply { addView(column) })
+            .setOnCancelListener { pause() }.show()
     }
     private fun launchPicker(action: () -> Unit) {
         waiting = true
         try { action() } catch (e: Exception) {
             waiting = false
-            show("No se pudo abrir la ubicación", e.message ?: "Prueba otra ubicación.",
+            show("No se pudo abrir la ubicación", com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "Prueba otra ubicación."),
                 "Volver al asistente" to { showLocationChoice() })
         }
     }
@@ -235,8 +261,7 @@ internal class StorageSetupWizard(
         val message = diagnosed?.userMessage() ?: (
             (if (access) "No se han podido conservar los permisos de la carpeta."
             else "No se ha completado la comprobación de la biblioteca.") +
-                "\n\nDetalle: " + (error.message?.take(600)?.takeIf { it.isNotBlank() }
-                    ?: error.javaClass.simpleName))
+                " " + UserMessage.of(error, "Comprueba la conexión y que la carpeta sigue en su sitio, y vuelve a intentarlo."))
         show(if (access) "No se ha comprobado el acceso a la carpeta" else "No se ha completado la biblioteca",
             message + "\n\nNo borres los libros ni la ubicación anterior.",
             "Reintentar" to { retryCheck() },

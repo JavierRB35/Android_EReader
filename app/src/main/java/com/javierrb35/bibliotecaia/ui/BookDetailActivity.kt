@@ -526,7 +526,7 @@ class BookDetailActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 Toast.makeText(this@BookDetailActivity,
-                    getString(R.string.detail_link_error, e.message ?: ""), Toast.LENGTH_LONG).show()
+                    getString(R.string.detail_link_error, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "")), Toast.LENGTH_LONG).show()
             } finally {
                 temp.delete()
             }
@@ -567,7 +567,7 @@ class BookDetailActivity : AppCompatActivity() {
                     } catch (e: Exception) {
                         load(current.id)
                         Toast.makeText(this@BookDetailActivity,
-                            getString(R.string.detail_remove_local_failed) + " " + (e.message ?: ""), Toast.LENGTH_LONG).show()
+                            getString(R.string.detail_remove_local_failed) + " " + (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "")), Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -600,7 +600,7 @@ class BookDetailActivity : AppCompatActivity() {
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) {
-                        Toast.makeText(this@BookDetailActivity, e.message ?: "No se pudo eliminar.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@BookDetailActivity, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo eliminar."), Toast.LENGTH_LONG).show()
                     }
                 }
             }.show()
@@ -647,7 +647,7 @@ class BookDetailActivity : AppCompatActivity() {
                 findViewById<View>(R.id.btnLink).visibility = View.VISIBLE
                 AlertDialog.Builder(this@BookDetailActivity)
                     .setTitle("No se pudo descargar")
-                    .setMessage(e.message ?: "Comprueba la conexión y vuelve a intentarlo.")
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "Comprueba la conexión y vuelve a intentarlo."))
                     .setPositiveButton(android.R.string.ok, null).show()
             } finally {
                 progress.dismiss()
@@ -963,7 +963,7 @@ class BookDetailActivity : AppCompatActivity() {
                         save.isEnabled = true
                         Toast.makeText(this@BookDetailActivity,
                             getString(R.string.detail_assignment_failed,
-                                e.message ?: getString(R.string.ai_generic_error)),
+                                com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.ai_generic_error))),
                             Toast.LENGTH_LONG).show()
                     }
                 }

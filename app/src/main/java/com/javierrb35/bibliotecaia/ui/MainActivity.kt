@@ -100,6 +100,18 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.recentBookCard).visibility = View.GONE
         }
     }
+    /** The welcome already offers «Conectar mi biblioteca» as its main action. */
+    private var welcomeShown = false
+    /** Whether the library folder was connected when this screen was last left. */
+    private var connectedOnPause: Boolean? = null
+    override fun onPause() {
+        connectedOnPause = SharedLibrary.configured(applicationContext)
+        super.onPause()
+    }
+    private fun renderStorageLink() {
+        findViewById<View>(R.id.btnStorageSetup).visibility =
+            if (!welcomeShown && StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
+    }
     private fun openDetail(id: String) = detailLauncher.launch(
         Intent(this, BookDetailActivity::class.java).putExtra("book_id", id))
     private fun openEdition(id: String) {
@@ -122,7 +134,7 @@ class MainActivity : AppCompatActivity() {
                 BackupRoutine.connectCentral(applicationContext, db, BuildConfig.VERSION_NAME, uri)
                 setCentralMode(true)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Toast.makeText(this@MainActivity, e.message ?: "No se pudo abrir la carpeta de la biblioteca.", Toast.LENGTH_LONG).show() }
+            catch (e: Exception) { Toast.makeText(this@MainActivity, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo abrir la carpeta de la biblioteca."), Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -204,7 +216,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (centralFlow.value.first) Toast.makeText(this@MainActivity,
-                    "Catálogo guardado. " + (e.message ?: "Actualización no disponible."),
+                    "Catálogo guardado. " + (com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "Actualización no disponible.")),
                     Toast.LENGTH_LONG).show()
             }
         }
@@ -522,9 +534,12 @@ class MainActivity : AppCompatActivity() {
         // ADR-010: read the library catalogue (throttled; first time at once).
         com.javierrb35.bibliotecaia.sync.PcCatalogue.refreshAsync(applicationContext,
             force = com.javierrb35.bibliotecaia.sync.PcCatalogue.pointer(applicationContext) == null)
-        findViewById<View>(R.id.btnStorageSetup).visibility =
-            if (StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
-        setCentralMode(centralFlow.value.first)
+        renderStorageLink()
+        // Just connected (from the welcome or from Ajustes): show where the books are,
+        // not an empty «En mi dispositivo».
+        val justConnected = connectedOnPause == false && SharedLibrary.configured(applicationContext)
+        connectedOnPause = null
+        setCentralMode(centralFlow.value.first || (justConnected && collectionFlow.value.isEmpty()))
         // «Mi lectura»: stars on rated cards; only REVIEW rows, read off the main thread.
         lifecycleScope.launch {
             val ratings = withContext(Dispatchers.IO) {
@@ -540,6 +555,14 @@ class MainActivity : AppCompatActivity() {
         // only without a library folder (as before step 3); a manual backup is in Settings.
         if (!SharedLibrary.configured(applicationContext))
             BackupRoutine.refreshOnLibraryOpen(applicationContext, BuildConfig.VERSION_NAME)
+        refreshRecentCard()
+    }
+
+    /**
+     * «Continuar leyendo». Also refreshed when a download or an import ends: the
+     * card kept saying «sin descargar» for a book that was already on the device.
+     */
+    private fun refreshRecentCard() {
         // Retomar lectura is local UI; it must not await a remote pull.
         lifecycleScope.launch {
             val recent = recentBook()
@@ -777,6 +800,8 @@ class MainActivity : AppCompatActivity() {
                         onlyFavorites -> R.string.bia_ux_no_favorites
                         filters -> R.string.bia_no_results
                         collection -> R.string.bia_ux_empty_collection
+                        // Connected, nothing downloaded yet: the books are one tab away.
+                        !req.mode.first && SharedLibrary.configured(applicationContext) -> R.string.bia_empty_device_detail
                         else -> R.string.bia_empty_detail
                     }
                     findViewById<TextView>(R.id.txtEmptyHeading).setText(emptyTitle)
@@ -785,6 +810,10 @@ class MainActivity : AppCompatActivity() {
                         if (filters) View.VISIBLE else View.GONE
                     findViewById<View>(R.id.btnEmptyConnect).visibility =
                         if (welcome && StorageSetupWizard.pending(applicationContext)) View.VISIBLE else View.GONE
+                    welcomeShown = welcome && books.isEmpty()
+                    renderStorageLink()
+                    // Nothing to filter yet: the room goes to the two welcome buttons (small screens, large fonts).
+                    renderShelves()
                     findViewById<View>(R.id.btnEmptyImport).visibility =
                         if (welcome) View.VISIBLE else View.GONE
                     emptyState.visibility = if (books.isEmpty()) View.VISIBLE else View.GONE
@@ -912,7 +941,10 @@ class MainActivity : AppCompatActivity() {
         val decade = choice("Época", listOf("" to "Todas") + LibrarySearch.periods(
             sqlNames?.years ?: scope.mapNotNull { LibrarySearch.year(it.book) }), old.decade)
         val availability = choice("Disponibilidad",listOf("" to "Todos","local" to "Descargados","remote" to "No descargados"),old.availability)
-        val sort = choice("Ordenar por", LibrarySearch.SORT_LABELS.toList(), old.sort)
+        // «Relevancia» only means something while searching.
+        val sortLabels = LibrarySearch.SORT_LABELS.toList().map { (key, label) ->
+            key to if (key == "relevance" && currentSearch().query.isEmpty()) "Por defecto" else label }
+        val sort = choice("Ordenar por", sortLabels, old.sort)
         val favorite = android.widget.CheckBox(this).apply { text = "Solo favoritos"; isChecked = old.favorite }
         container.addView(favorite)
         val scroll = android.widget.ScrollView(this).apply { addView(container) }
@@ -956,7 +988,16 @@ class MainActivity : AppCompatActivity() {
 
     // Hide parent groups, not individual asynchronously updated views. This
     // preserves recent-book/setup/missing visibility when selection ends.
+    /** While books are selected the shelves stay: they filter what the selection acts on. */
+    private var selectionChrome = false
+    private fun renderShelves() {
+        findViewById<View>(R.id.scrollShelves).visibility =
+            if ((welcomeShown && !selectionChrome) || searchCompact) View.GONE else View.VISIBLE
+    }
+
     internal fun renderSelectionChrome(count: Int, visibleCount: Int, active: Boolean) {
+        selectionChrome = active
+        renderShelves()
         val normal = if (active) View.GONE else View.VISIBLE
         val contextual = if (active) View.VISIBLE else View.GONE
         findViewById<View>(R.id.libraryNormalHeader).visibility = normal
@@ -1106,7 +1147,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (!isDestroyed) Toast.makeText(this@MainActivity,
-                    e.message ?: getString(R.string.catalog_auto_enqueue_failed), Toast.LENGTH_LONG).show()
+                    com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.catalog_auto_enqueue_failed)), Toast.LENGTH_LONG).show()
             } finally { catalogSubmitting = false }
         }
     }
@@ -1206,7 +1247,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     if (!isDestroyed) Toast.makeText(this@MainActivity,
-                        e.message ?: "No se pudo guardar la operación. Reintenta.", Toast.LENGTH_LONG).show()
+                        com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo guardar la operación. Reintenta."), Toast.LENGTH_LONG).show()
                 } finally { queueSubmitting = false }
             }
             return
@@ -1309,10 +1350,11 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 if (!isDestroyed) com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle(action.label)
-                    .setMessage(e.message ?: "No se pudo completar la operación. Puedes reintentar.")
+                    .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se pudo completar la operación. Puedes reintentar."))
                     .setPositiveButton("Aceptar", null).show()
             } finally {
                 batchRunning = false
+                refreshRecentCard()
                 batchJob = null
                 batchAction = null
                 progress.visibility = View.GONE
@@ -1499,9 +1541,10 @@ class MainActivity : AppCompatActivity() {
                 setCentralMode(centralFlow.value.first)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                Toast.makeText(this@MainActivity, e.message ?: getString(R.string.import_error_generic), Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, com.javierrb35.bibliotecaia.ui.UserMessage.of(e, getString(R.string.import_error_generic)), Toast.LENGTH_LONG).show()
             } finally {
                 importing = false
+                refreshRecentCard()
                 button.isEnabled = true
                 findViewById<View>(R.id.btnCentralLibrary).isEnabled = true
                 label.setText(R.string.premium_import)

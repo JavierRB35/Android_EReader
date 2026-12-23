@@ -108,7 +108,7 @@ internal object UpdateInstaller {
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     AlertDialog.Builder(activity)
                         .setTitle("No se puede instalar la actualización")
-                        .setMessage(e.message ?: "No se ha podido verificar la APK oficial.")
+                        .setMessage(com.javierrb35.bibliotecaia.ui.UserMessage.of(e, "No se ha podido verificar la APK oficial."))
                         .setPositiveButton(R.string.dialog_ok, null).show()
                 }
             } finally {

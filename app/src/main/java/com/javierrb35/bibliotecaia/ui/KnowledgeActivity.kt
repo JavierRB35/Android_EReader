@@ -216,7 +216,7 @@ class KnowledgeActivity : AppCompatActivity() {
         val bookIndex = button("Todas las obras", "Filtrar notas por libro") {
             val choices = availableBookChoices
             val labels = choices.map { choice ->
-                choice.title + " · " + choice.count + if (choice.count == 1) " apunte" else " apuntes"
+                choice.title + " · " + choice.count + if (choice.count == 1) " nota" else " notas"
             }.toTypedArray()
             val selected = choices.indexOfFirst { it.id == bookFilter.value }.coerceAtLeast(0)
             MaterialAlertDialogBuilder(this)
@@ -365,7 +365,7 @@ class KnowledgeActivity : AppCompatActivity() {
                     bookIndex.text = "Libro: " + (choices.firstOrNull {
                         it.id == bookFilter.value
                     }?.title ?: "Todas las obras")
-                    status.text = (if (trash.value) "Papelera · " else "") + "${notes.size} apuntes"
+                    status.text = (if (trash.value) "Papelera · " else "") + (if (notes.size == 1) "1 nota" else "${notes.size} notas")
                     sortButton.contentDescription = "Ordenar: " + sortFilter.value.title
                     clearButton.visibility = if (query.value.isNotBlank() || bookFilter.value != KnowledgeBookIndex.ALL ||
                         kindFilter.value != "ALL" || sortFilter.value != KnowledgeBookIndex.Sort.MODIFIED || savedAuthor.isNotBlank()) View.VISIBLE else View.GONE

@@ -183,9 +183,15 @@ class LibraryHomeUxDeviceTest {
                     adapter.onBindViewHolder(holder, 2)
                     // An unknown year takes no room: the line starts with what is known.
                     assertEquals(availability.removePrefix(" · "), holder.format.text.toString())
-                    adapter.submit(listOf(dated, edition, unknown.copy(publicationYear = 1900)))
+                    assertEquals("Sin empezar", holder.progressText.text.toString())
+                    // Revisión UX 1.0: a book already opened without downloading it is not «Sin empezar».
+                    adapter.submit(listOf(dated, edition, unknown.copy(publicationYear = 1900, lastOpenedAt = 5L),
+                        unknown.copy(id = "year-d", progress = 0.42f, lastOpenedAt = 5L)))
                     adapter.onBindViewHolder(holder, 2)
                     assertEquals("1900" + availability, holder.format.text.toString())
+                    assertEquals("Empezado", holder.progressText.text.toString())
+                    adapter.onBindViewHolder(holder, 3)
+                    assertEquals("42 % leído", holder.progressText.text.toString())
                     adapter.onViewRecycled(holder)
                 }
             }

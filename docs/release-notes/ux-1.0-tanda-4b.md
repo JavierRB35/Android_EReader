@@ -1,0 +1,8 @@
+- Primera vez: la bienvenida cabe entera en pantallas pequeñas y con letra grande, y al conectar tu biblioteca llegas directamente a «Toda la biblioteca» con tus libros.
+- Configurar la IA: la pantalla empieza solo con Gemini y tres pasos para conseguir la clave gratuita. Los demás servicios quedan plegados bajo «Más proveedores», con textos más claros.
+- Errores: cuando algo falla, la app dice qué ha pasado y qué puedes hacer, sin mensajes técnicos.
+- Biblioteca: un libro que ya has abierto aparece como «Empezado» aunque no esté descargado, y «Continuar leyendo» deja de decir «sin descargar» en cuanto el libro está en el dispositivo.
+- Ajustes: «Avisos automáticos de actualización» es ahora un interruptor que muestra si están activados; las herramientas de diagnóstico pasan a «Opciones avanzadas», y las opciones que te llevan a la biblioteca lo avisan antes.
+- Lector MOBI: flecha de volver, tamaño de letra en porcentaje y «Marcador» de un toque (mantén pulsado para añadirle una nota), como en EPUB. El tema de lectura es el mismo para todos tus libros.
+- Lector: con los temas Sepia y Claro, los cuadros de diálogo (ajustes, índice, notas, búsqueda) usan los colores del tema en lugar de seguir oscuros.
+- Lector EPUB: los resultados de buscar en el libro salen separados, con el capítulo debajo de cada uno.

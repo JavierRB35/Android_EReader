@@ -412,7 +412,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 }
                 loading.visibility = View.VISIBLE
                 activityCapture.stateChanged()
-                loading.text = failure.message ?: "No se ha podido abrir este EPUB. El original se conserva."
+                loading.text = com.javierrb35.bibliotecaia.ui.UserMessage.of(failure, "No se ha podido abrir este EPUB. El original se conserva.")
             }
         }
     }
@@ -1190,7 +1190,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
 
     private fun settings() {
         val anchor = if (nativeMode && !nativeRestoring) visibleNativeOffset() else null
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this)
             .setTitle(getString(R.string.reader_font_percent, kotlin.math.round(fontScale * 100).toInt()))
             .setItems(listOfNotNull(
                 "Tema: ${arrayOf("OLED", "Oscuro", "Sepia", "Claro")[themeIndex]}",
@@ -1206,7 +1206,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             when (which) {
                 0 -> {
                     dialog.dismiss()
-                    MaterialAlertDialogBuilder(this).setTitle("Tema de lectura")
+                    com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle("Tema de lectura")
                         .setSingleChoiceItems(arrayOf("OLED · negro puro", "Oscuro suave", "Sepia", "Claro"), themeIndex) { themeDialog, index ->
                             themeIndex = index; savePreferences(); themeDialog.dismiss()
                         }.show()
@@ -1271,7 +1271,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             }
         }
         add(pub.tableOfContents.ifEmpty { pub.readingOrder })
-        MaterialAlertDialogBuilder(this).setTitle(R.string.epub_contents).setItems(links.map { it.second }.toTypedArray()) {
+        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle(R.string.epub_contents).setItems(links.map { it.second }.toTypedArray()) {
             _, index ->
             val selected = links[index].first
             val selectedHref = selected.url().toString().substringBefore('#')
@@ -1289,7 +1289,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
 
     private fun showAnnotations() {
         if (annotations.isEmpty()) { toast("Aún no tienes notas ni marcadores en este libro."); return }
-        MaterialAlertDialogBuilder(this).setTitle("Mis subrayados y anotaciones")
+        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle("Mis subrayados y anotaciones")
             .setItems(annotations.map { note ->
                 val kind = when (note.kind) {
                     "HIGHLIGHT" -> "Subrayado"
@@ -1305,7 +1305,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                     "NOTE" -> arrayOf("Leer anotación", "Ir al texto", "Editar nota", "Eliminar anotación")
                     else -> arrayOf("Ir al texto", "Editar nota", "Eliminar anotación")
                 }
-                MaterialAlertDialogBuilder(this).setTitle(note.quote.ifBlank { "Anotación" })
+                com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle(note.quote.ifBlank { "Anotación" })
                     .setItems(choices) { _, selected ->
                         // The notebook itself MUST provide an unbreakable
                         // read-only entry point independent of the TouchView
@@ -1342,7 +1342,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                                     catch (_: Exception) { toast("No se pudo quitar el subrayado.") }
                                 }
                             } else AnnotationEditor.edit(this, note)
-                            2 -> MaterialAlertDialogBuilder(this)
+                            2 -> com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this)
                                 .setTitle("Eliminar anotación")
                                 .setMessage("¿Quieres eliminar esta anotación? El libro original no cambiará.")
                                 .setNegativeButton("Cancelar", null)
@@ -1358,7 +1358,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     }
 
     /** Revisión UX 1.0: the words around a match, and its chapter, tell the results apart. */
-    private fun searchResultLabel(locator: Locator): String {
+    private fun searchResultLabel(locator: Locator): CharSequence {
         fun clean(text: String?) = text.orEmpty().replace(Regex("\\s+"), " ")
         val before = clean(locator.text.before).takeLast(45)
         val after = clean(locator.text.after).take(45)
@@ -1366,18 +1366,23 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val phrase = (if (before.isNotEmpty()) "…$before" else "") + "«" + match + "»" +
             (if (after.isNotEmpty()) "$after…" else "")
         val chapter = locator.title?.trim().orEmpty().take(50)
-        return if (chapter.isEmpty()) phrase else "$phrase\n$chapter"
+        if (chapter.isEmpty()) return phrase
+        // The chapter reads as a caption of its phrase, not as one more line of it.
+        return android.text.SpannableString("$phrase\n$chapter").apply {
+            setSpan(android.text.style.RelativeSizeSpan(0.82f), phrase.length + 1, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(0x99FFFFFF.toInt()), phrase.length + 1, length, 0)
+        }
     }
 
     private fun search() {
         val pub = publication ?: return
         val input = EditText(this).apply { hint = "Palabra o frase"; maxLines = 2 }
-        MaterialAlertDialogBuilder(this).setTitle("Buscar en el libro").setView(input)
+        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle("Buscar en el libro").setView(input)
             .setPositiveButton("Buscar") { _, _ ->
                 val query = input.text.toString().trim().take(200)
                 if (query.isEmpty()) return@setPositiveButton
                 searchJob?.cancel()
-                val progress = MaterialAlertDialogBuilder(this).setMessage("Buscando…")
+                val progress = com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setMessage("Buscando…")
                     .setNegativeButton("Cancelar") { _, _ -> searchJob?.cancel() }.create()
                 progress.setOnCancelListener { searchJob?.cancel() }; progress.show()
                 searchJob = lifecycleScope.launch {
@@ -1396,8 +1401,19 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                         }
                         progress.dismiss()
                         if (results.isEmpty()) toast("No se han encontrado coincidencias.")
-                        else MaterialAlertDialogBuilder(this@EpubReaderActivity).setTitle("Resultados (máximo 100)")
-                            .setItems(results.map { searchResultLabel(it) }.toTypedArray()) { _, i ->
+                        else com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this@EpubReaderActivity)
+                            .setTitle(if (results.size >= 100) "Primeros 100 resultados"
+                                else resources.getQuantityString(R.plurals.reader_search_results, results.size, results.size))
+                            .setAdapter(object : android.widget.ArrayAdapter<CharSequence>(this@EpubReaderActivity,
+                                android.R.layout.simple_list_item_1, results.map { searchResultLabel(it) }) {
+                                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                                    (super.getView(position, convertView, parent) as TextView).apply {
+                                        // Room between results: they ran together as one paragraph.
+                                        val v = (10 * resources.displayMetrics.density).toInt()
+                                        setPadding(paddingLeft, v, paddingRight, v)
+                                        textSize = 15f
+                                    }
+                            }) { _, i ->
                                 val result = results[i]
                                 val chapter = pub.readingOrder.indexOfFirst {
                                     it.url().toString().substringBefore('#') ==
@@ -1412,7 +1428,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                                 }
                             }.setNegativeButton("Cerrar", null).show()
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (error: Exception) { toast(error.message ?: "La búsqueda no se ha podido completar.") }
+                    catch (error: Exception) { toast(com.javierrb35.bibliotecaia.ui.UserMessage.of(error, "La búsqueda no se ha podido completar.")) }
                     finally { progress.dismiss() }
                 }
             }.setNegativeButton("Cancelar", null).show()

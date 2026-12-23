@@ -32,6 +32,7 @@ import com.javierrb35.bibliotecaia.data.BookFormat
 import com.javierrb35.bibliotecaia.data.ReadingRepository
 import com.javierrb35.bibliotecaia.ui.AnnotationEditor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -261,6 +262,61 @@ class MobiReadingJourneyDeviceTest {
                 } })
         } finally {
             activity?.let { if (!it.isFinishing) finish(it) }
+            file.delete()
+        }
+    }
+
+    /** Revisión UX 1.0: the MOBI reader behaves like the EPUB one in what the reader sees first. */
+    @Test fun readerChromeMatchesEpubBackArrowPercentSharedThemeAndOneTapBookmark() {
+        val id = UUID.randomUUID().toString()
+        val file = fixture("Lector equiparable")
+        val prefs = context.getSharedPreferences("mobi_reader", android.content.Context.MODE_PRIVATE)
+        val shared = context.getSharedPreferences("epub_reader", android.content.Context.MODE_PRIVATE)
+        val size = prefs.all["size"] as? Float
+        val ownTheme = prefs.all["theme"] as? Int
+        val sharedTheme = shared.all["theme"] as? Int
+        prefs.edit().putFloat("size", 22f).putInt("theme", 0).commit()
+        // The theme chosen in the EPUB reader is inherited, whatever MOBI had stored.
+        shared.edit().putInt("theme", 3).commit()
+        setup(id, file)
+        var activity: MobiReaderActivity? = null
+        try {
+            val opened = open(id)
+            activity = opened
+            val reader = requireNotNull(findScroll(opened)).getChildAt(0) as TextView
+            assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.LIGHT.foreground, reader.currentTextColor)
+            onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription("Volver a la biblioteca"))
+                .check(matches(isDisplayed()))
+            onView(withText("Volver")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+            onView(withText("Aa")).perform(click())
+            // 22 sp is shown as a percentage of the default 20 sp, as in EPUB.
+            onView(withText("Tu lectura · letra 110 %")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Sepia")).inRoot(isDialog()).perform(click())
+            instrumentation.waitForIdleSync()
+            assertEquals(2, shared.getInt("theme", -1))
+            assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground, reader.currentTextColor)
+            // Dialogs follow the reading theme instead of staying dark.
+            onView(withText("Aa")).perform(click())
+            onView(withText("Tu lectura · letra 110 %")).inRoot(isDialog()).check { view, _ ->
+                assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground,
+                    (view as TextView).currentTextColor)
+            }
+            onView(withText("Sepia")).inRoot(isDialog()).check { view, _ ->
+                assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground,
+                    (view as TextView).currentTextColor)
+            }
+            onView(withText(R.string.reader_settings_done)).inRoot(isDialog()).perform(click())
+            onView(withText("Marcador")).perform(click())
+            waitUntil("One tap must save a bookmark without opening an editor") {
+                runBlocking { database.readingDao().observeAnnotations(id).first() }.any { it.kind == "BOOKMARK" }
+            }
+        } finally {
+            activity?.let { if (!it.isFinishing) finish(it) }
+            prefs.edit().apply {
+                if (size == null) remove("size") else putFloat("size", size)
+                if (ownTheme == null) remove("theme") else putInt("theme", ownTheme)
+            }.commit()
+            shared.edit().apply { if (sharedTheme == null) remove("theme") else putInt("theme", sharedTheme) }.commit()
             file.delete()
         }
     }
