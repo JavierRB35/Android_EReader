@@ -130,7 +130,7 @@ internal class SpokenPassage(private val text: TextView, private val scroll: Scr
      * Turns the page when the voice runs past the last visible line. Someone who has scrolled
      * further away to look at something is left where they are.
      */
-    fun word(offset: Int, coveredBottom: Int) {
+    fun word(offset: Int, coveredTop: Int, coveredBottom: Int) {
         val layout = text.layout ?: return
         if (text.isLayoutRequested || text.hasSelection()) return
         val line = layout.getLineForOffset(offset.coerceIn(0, text.length()))
@@ -140,12 +140,17 @@ internal class SpokenPassage(private val text: TextView, private val scroll: Scr
         val wentBack = offset < last
         last = offset
         val visibleBottom = scroll.scrollY + scroll.height - coveredBottom
+        // Text runs underneath the reader's bars, so a line can be on the page and yet not be seen.
+        val target = (top - coveredTop).coerceAtLeast(0)
         val above = top < scroll.scrollY
-        if (if (above) !wentBack else bottom <= visibleBottom || top > scroll.scrollY + 2 * scroll.height) return
+        val behindTopBar = !above && top < scroll.scrollY + coveredTop
+        if (if (above) !wentBack else !behindTopBar &&
+                (bottom <= visibleBottom || top > scroll.scrollY + 2 * scroll.height)) return
+        if (target == scroll.scrollY) return
         following = true
         try {
             (text.text as? Spannable)?.let(android.text.Selection::removeSelection)
-            scroll.scrollTo(0, top)
+            scroll.scrollTo(0, target)
         } finally { following = false }
     }
 }

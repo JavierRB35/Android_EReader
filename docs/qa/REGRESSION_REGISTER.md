@@ -637,3 +637,9 @@ Estado: Implementado; verificado en emulador; pendiente comprobar en la tablet t
 - Corrección: `DictionaryLookup.resolve` sigue la remisión (máximo tres saltos y dos palabras base) hasta una ficha con significado. Si no puede leer la palabra base, conserva el texto literal. El panel indica «Viene de: …» y enlaza a la ficha mostrada.
 - Pruebas permanentes: `DictionaryLookupTest` (JVM) y `DictionaryLiveServiceTest.inflectedFormsReachTheMeaningOfTheirBaseWord` (Wikcionario real, solo en su flujo de CI).
 - Límite conocido: las palabras sin ficha propia en el Wikcionario siguen sin definición. Comprobación en el teléfono pendiente.
+## 26/12/2026 · Lector: la voz dejaba la línea que suena bajo la barra superior
+- Causa: `SpokenPassage.word` solo descontaba la barra inferior. Con los controles visibles, al avanzar sola, la página colocaba la línea en el borde superior del texto, que queda debajo de la barra.
+- Corrección: se descuentan las dos barras (EPUB y MOBI), y una línea tapada por la barra superior se trae a la vista.
+- Prueba permanente: `SpokenPassageDeviceTest`. Sin la corrección fallan 2 de 4; con ella pasan las 4 (emulador API 34).
+- En la misma revisión, sin prueba propia (aspecto visual, vistos en el emulador): margen del campo «Buscar en el libro», colores del interruptor de los botones de volumen y separación entre «Marcador» y «Nota» en MOBI.
+- Límite conocido: al principio de un capítulo no hay página por encima, así que las primeras líneas siguen tapadas mientras se ven los controles. Comprobación en el teléfono pendiente.

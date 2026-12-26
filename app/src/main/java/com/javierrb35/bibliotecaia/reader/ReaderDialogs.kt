@@ -33,6 +33,13 @@ object ReaderDialogs {
         }
     }
 
+    /** A dialog's text field, lined up with its title instead of touching the dialog's sides. */
+    fun field(input: EditText): View = android.widget.FrameLayout(input.context).apply {
+        val side = (20 * resources.displayMetrics.density).toInt()
+        setPadding(side, 0, side, 0)
+        addView(input)
+    }
+
     /** For a dialog that sets its own show listener (which replaces the builder's). */
     @JvmStatic
     fun applyTo(dialog: AlertDialog, context: Context) {

@@ -241,7 +241,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             if (nativeMode && !nativeRestoring) spoken.segment(start, end, ReaderPalette.at(themeIndex))
         }
         override fun onWord(offset: Int) {
-            if (nativeMode && !nativeRestoring) spoken.word(offset, if (controlsHidden) 0 else footer.height)
+            if (nativeMode && !nativeRestoring) spoken.word(offset,
+                if (controlsHidden) 0 else controls.height, if (controlsHidden) 0 else footer.height)
         }
         override fun onError(message: String) { toast(message) }
         override fun onFinished() {
@@ -1606,7 +1607,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     private fun search() {
         val pub = publication ?: return
         val input = EditText(this).apply { hint = "Palabra o frase"; maxLines = 2 }
-        ReaderDialogs.builder(this).setTitle("Buscar en el libro").setView(input)
+        ReaderDialogs.builder(this).setTitle("Buscar en el libro").setView(ReaderDialogs.field(input))
             .setPositiveButton("Buscar") { _, _ ->
                 val query = input.text.toString().trim().take(200)
                 if (query.isEmpty()) return@setPositiveButton

@@ -189,7 +189,15 @@ internal object ReaderSettingsPanel {
             textSize = 14f
             minHeight = dp(48)
             isChecked = ReaderLook.read(activity).volumeKeys
-            painters += { setTextColor(it.palette.foreground) }
+            // Its own colours are the app's dark ones, out of place on Sepia and Claro.
+            painters += { look ->
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                fun tint(on: Int, off: Int) = android.content.res.ColorStateList(states, intArrayOf(on, off))
+                setTextColor(look.palette.foreground)
+                thumbTintList = tint(look.palette.background, look.palette.secondary)
+                trackTintList = tint(look.palette.accent, look.palette.background)
+                trackDecorationTintList = tint(look.palette.accent, look.palette.secondary)
+            }
             setOnCheckedChangeListener { _, checked -> store(relayout = false) { putBoolean("volume_keys", checked) } }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         for (action in actions) {

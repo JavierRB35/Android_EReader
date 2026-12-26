@@ -153,7 +153,8 @@ class MobiReaderActivity : AppCompatActivity(),
         }
         override fun onSegment(start: Int, end: Int) = spoken.segment(start, end, look.palette)
         override fun onWord(offset: Int) {
-            if (fontReflowAnchor == null) spoken.word(offset, if (controlsHidden) 0 else noteRow.height)
+            if (fontReflowAnchor == null) spoken.word(offset,
+                if (controlsHidden) 0 else top.height, if (controlsHidden) 0 else noteRow.height)
         }
         override fun onError(message: String) {
             Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
@@ -334,7 +335,7 @@ class MobiReaderActivity : AppCompatActivity(),
             addView(button("Nota") {
                 if (loaded) AnnotationEditor.show(this@MobiReaderActivity,
                     bookId, locator(visibleOffset()), "", "NOTE")
-            })
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         }
         speechBar = ReaderSpeechBar(this, speech)
         noteRow = LinearLayout(this).apply {
@@ -618,7 +619,8 @@ class MobiReaderActivity : AppCompatActivity(),
     private fun search() {
         if (!loaded) return
         val query = EditText(this).apply { hint = "Texto del libro"; setSingleLine() }
-        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle("Buscar en el libro").setView(query)
+        com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle("Buscar en el libro")
+            .setView(com.javierrb35.bibliotecaia.reader.ReaderDialogs.field(query))
             .setPositiveButton("Buscar") { _, _ ->
                 val term = query.text.toString().trim()
                 if (term.isEmpty()) return@setPositiveButton
