@@ -142,6 +142,7 @@ class BookAdapter(
         val progressText: TextView = view.findViewById(R.id.txtBookProgress)
         val progress: LinearProgressIndicator = view.findViewById(R.id.bookProgress)
         val coverTitle: TextView = view.findViewById(R.id.txtCoverTitle)
+        val coverAuthor: TextView? = view.findViewById(R.id.txtCoverAuthor)
         val fallback: View = view.findViewById(R.id.coverFallback)
         val cover: ImageView = view.findViewById(R.id.imgBookCover)
         val download: View? = view.findViewById(R.id.btnBookDownload)
@@ -174,6 +175,8 @@ class BookAdapter(
         // The compact row has a tiny cover: its initial reads, a title would not.
         holder.coverTitle.text = if (mode == LibraryViewMode.COMPACT)
             book.title.trim().take(1).uppercase() else book.title
+        holder.coverAuthor?.text = book.authors.orEmpty()
+        holder.fallback.background = CoverArt.binding(context, book, framed = mode != LibraryViewMode.COMPACT)
         holder.cover.setImageDrawable(null)
         holder.fallback.visibility = View.VISIBLE
         bindMeta(holder, book, variants)

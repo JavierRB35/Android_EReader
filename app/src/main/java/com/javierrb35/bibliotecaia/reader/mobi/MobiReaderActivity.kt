@@ -1,7 +1,14 @@
 package com.javierrb35.bibliotecaia.reader.mobi
 
 import com.javierrb35.bibliotecaia.R
+import com.javierrb35.bibliotecaia.reader.ReaderControl
+import com.javierrb35.bibliotecaia.reader.ReaderLook
 import com.javierrb35.bibliotecaia.reader.ReaderPalette
+import com.javierrb35.bibliotecaia.reader.ReaderSettingsPanel
+import com.javierrb35.bibliotecaia.reader.ReadingTimeLeft
+import com.javierrb35.bibliotecaia.reader.ReturnChip
+import com.javierrb35.bibliotecaia.reader.speech.ReaderSpeechBar
+import com.javierrb35.bibliotecaia.reader.speech.SpokenPassage
 import com.javierrb35.bibliotecaia.ui.EditorialTypeface
 
 import android.content.Context
@@ -84,7 +91,13 @@ class MobiReaderActivity : AppCompatActivity(),
     private var endOffset = 0
     private var loaded = false
     private val speech = ReaderSpeech()
-    private lateinit var speechButton: com.google.android.material.button.MaterialButton
+    private lateinit var speechButton: ReaderControl
+    private lateinit var speechBar: ReaderSpeechBar
+    private lateinit var spoken: SpokenPassage
+    private lateinit var returnChip: ReturnChip<Int>
+    private lateinit var heading: TextView
+    private var actionControls = emptyList<ReaderControl>()
+    private var look = ReaderLook(0, true, 1, 1, ReaderLook.SYSTEM_BRIGHTNESS, false)
     private var audioReading = false
     private val activityCapture by lazy {
         com.javierrb35.bibliotecaia.analytics.ReaderActivityCapture(this, visibleContent = {
@@ -117,18 +130,30 @@ class MobiReaderActivity : AppCompatActivity(),
         if (!loaded || !::content.isInitialized || !content.isShown ||
             content.layout == null || fontReflowAnchor != null || selectionActive) return null
         if (audioReading) return "LISTENING"
-        return if (!speech.active()) "VISUAL_ESTIMATED" else null
+        return if (!speech.active() || speech.paused()) "VISUAL_ESTIMATED" else null
     }
 
     private var automaticSpeechAdvance = false
     private val speechListener = object : ReaderSpeech.Listener {
         override fun onSpeaking(active: Boolean) {
-            if (::speechButton.isInitialized) speechButton.text = if (active) "Detener" else "Escuchar"
+            if (::speechButton.isInitialized) {
+                speechButton.text = if (active) "Detener" else "Escuchar"
+                speechBar.speaking(active)
+                if (!active) spoken.clear()
+            }
             activityCapture.stateChanged()
         }
         override fun onAudioActivity(active: Boolean) {
             audioReading = active
             activityCapture.stateChanged()
+        }
+        override fun onPaused(paused: Boolean) {
+            speechBar.paused(paused)
+            activityCapture.stateChanged()
+        }
+        override fun onSegment(start: Int, end: Int) = spoken.segment(start, end, look.palette)
+        override fun onWord(offset: Int) {
+            if (fontReflowAnchor == null) spoken.word(offset, if (controlsHidden) 0 else noteRow.height)
         }
         override fun onError(message: String) {
             Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
@@ -136,8 +161,7 @@ class MobiReaderActivity : AppCompatActivity(),
         override fun onFinished() {
             if (loaded && endOffset < text.length) {
                 automaticSpeechAdvance = true
-                showChunk(endOffset)
-                automaticSpeechAdvance = false
+                try { showChunk(endOffset) } finally { automaticSpeechAdvance = false }
                 speech.continueWith(content.text.toString())
             } else speech.stop()
         }
@@ -168,24 +192,31 @@ class MobiReaderActivity : AppCompatActivity(),
             setPadding(0, 0, 0, 0)
             contentDescription = "Volver a la biblioteca"
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        toolbar.addView(button("Buscar") { search() })
-        toolbar.addView(button("Aa") { settings() })
-        toolbar.addView(button("Notas") { showAnnotations() })
-        speechButton = button("Escuchar") { toggleSpeech() }
-        toolbar.addView(speechButton)
-        top.addView(HorizontalScrollView(this).apply {
-            isFillViewport = true
-            isHorizontalScrollBarEnabled = false
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(28))
-            addView(toolbar)
-        })
-        status = TextView(this).apply { text = "Abriendo MOBI…"; setPadding(dp(20), dp(8), dp(20), dp(8)) }
-        top.addView(status)
-        content = TextView(this).apply {
-            setPadding(dp(24), dp(16), dp(24), dp(32))
+        toolbar.gravity = android.view.Gravity.CENTER_VERTICAL
+        toolbar.setPadding(dp(14), dp(8), dp(16), dp(3))
+        heading = TextView(this).apply {
+            textSize = 19f
             typeface = EditorialTypeface.serif(context)
-            setLineSpacing(dp(5).toFloat(), 1.15f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(13), 0, 0, 0)
+        }
+        toolbar.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(toolbar)
+        // The same row of actions as the EPUB reader; MOBI has no table of contents.
+        speechButton = ReaderControl(this, R.drawable.ic_reader_listen, "Escuchar") { toggleSpeech() }
+        actionControls = listOf(
+            ReaderControl(this, R.drawable.ic_premium_search, "Buscar") { search() },
+            ReaderControl(this, R.drawable.ic_reader_text, "Aa") { settings() },
+            ReaderControl(this, R.drawable.ic_note, "Notas") { showAnnotations() },
+            speechButton)
+        top.addView(ReaderControl.row(this, actionControls).apply { setPadding(dp(8), 0, dp(8), dp(6)) })
+        status = TextView(this).apply {
+            text = "Abriendo MOBI…"
+            textSize = 13f
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        content = TextView(this).apply {
             setTextIsSelectable(true)
 
         }
@@ -248,6 +279,7 @@ class MobiReaderActivity : AppCompatActivity(),
             }
         })
         scroll = SavedMarkScrollView(this).apply { addView(content) }
+        spoken = SpokenPassage(content, scroll)
         scroll.attach(content, marksAt = { textOffset ->
             // Validated absolute range is the same ground truth paintMarks()
             // uses. Do NOT depend on AnnotationHitSpan surviving TextView's
@@ -274,8 +306,11 @@ class MobiReaderActivity : AppCompatActivity(),
         }, maySwipe = { !selectionActive }, onNavigationGesture = activityCapture::navigationGesture)
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
             if (loaded && fontReflowAnchor == null) {
-                if (!controlsHidden) setControlsHidden(true)
-                activityCapture.movement()
+                if (!spoken.following) {
+                    if (!controlsHidden) setControlsHidden(true)
+                    activityCapture.movement()
+                }
+                updateStatus()
                 pendingPosition?.cancel()
                 pendingPosition = lifecycleScope.launch {
                     delay(850)
@@ -285,8 +320,8 @@ class MobiReaderActivity : AppCompatActivity(),
         }
         // The text always fills the screen: showing or hiding the controls never re-lays it out.
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        noteRow = LinearLayout(this).apply {
-            isClickable = true
+        val marks = LinearLayout(this).apply {
+            setPadding(dp(12), dp(4), dp(12), dp(8))
             // One tap saves the bookmark, as in EPUB; a long press adds a note to it.
             addView(button("Marcador") { if (loaded) saveBookmark(locator(visibleOffset())) }.apply {
                 contentDescription = "Guardar marcador en esta posición. Mantén pulsado para añadirle una nota"
@@ -301,8 +336,22 @@ class MobiReaderActivity : AppCompatActivity(),
                     bookId, locator(visibleOffset()), "", "NOTE")
             })
         }
+        speechBar = ReaderSpeechBar(this, speech)
+        noteRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            addView(speechBar, LinearLayout.LayoutParams(-1, -2))
+            addView(status)
+            addView(marks)
+        }
         root.addView(top, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.TOP))
         root.addView(noteRow, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+        returnChip = ReturnChip(this, { if (loaded) visibleOffset() else null }) { showAt(it) }
+        root.addView(returnChip, FrameLayout.LayoutParams(-2, -2,
+            android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(16) })
+        noteRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (!controlsHidden) returnChip.post { returnChip.controlsShown(!controlsHidden, noteRow.height) }
+        }
         setContentView(root)
         applySettings()
         lifecycleScope.launch {
@@ -325,6 +374,7 @@ class MobiReaderActivity : AppCompatActivity(),
                 }
                 if (text.isBlank()) error("No se encontró texto legible en este MOBI.")
                 title = book.title
+                heading.text = book.title
                 activityCapture.bind(book.contentHash)
                 loaded = true
                 repository.markOpened(bookId)
@@ -375,7 +425,9 @@ class MobiReaderActivity : AppCompatActivity(),
 
     /** One screen at a time; the neighbouring block of text only at its end or start. */
     private fun turnPage(direction: Int) {
-        if (!loaded || direction == 0 || scroll.pageBy(direction)) return
+        if (!loaded || direction == 0) return
+        returnChip.turned()
+        if (scroll.pageBy(direction)) return
         if (direction < 0 && offset > 0) showChunk((offset - CHUNK).coerceAtLeast(0))
         if (direction > 0 && endOffset < text.length) showChunk(endOffset)
     }
@@ -386,6 +438,46 @@ class MobiReaderActivity : AppCompatActivity(),
         val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
         top.visibility = visibility
         noteRow.visibility = visibility
+        returnChip.controlsShown(!hidden, noteRow.height)
+    }
+
+    /** Volume keys turn the page when the reader has asked for it, as in EPUB. */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        val direction = volumeTurn(keyCode) ?: return super.onKeyDown(keyCode, event)
+        if (!controlsHidden) setControlsHidden(true) else turnPage(direction)
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent?): Boolean =
+        volumeTurn(keyCode) != null || super.onKeyUp(keyCode, event)
+
+    private fun volumeTurn(keyCode: Int): Int? = when {
+        !look.volumeKeys || !loaded || speech.active() -> null
+        keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+        keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP -> -1
+        else -> null
+    }
+
+    /** What is left of the book, from the first line on screen. */
+    private fun updateStatus() {
+        if (!loaded || text.isEmpty()) return
+        val at = visibleOffset()
+        status.text = "${at * 100L / text.length} % · quedan ${ReadingTimeLeft.label(text.length - at)}"
+    }
+
+    /** That character at the top of the screen, inside a block with text before it whenever there is any. */
+    private fun showAt(at: Int) {
+        val target = at.coerceIn(0, text.lastIndex)
+        showChunk(target / CHUNK * CHUNK, recordPosition = false)
+        val block = offset
+        content.post {
+            val layout = content.layout ?: return@post
+            if (!loaded || offset != block) return@post
+            scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(
+                (target - block).coerceIn(0, content.length()))) + content.totalPaddingTop)
+            savePosition(target)
+            updateStatus()
+        }
     }
 
     private fun toggleSpeech() {
@@ -394,7 +486,8 @@ class MobiReaderActivity : AppCompatActivity(),
             Toast.makeText(this, "El texto MOBI todavía se está preparando.", Toast.LENGTH_SHORT).show()
             return
         }
-        speech.toggle(this, content.text.toString(), speechListener)
+        // From the first line on screen, not from the start of the block. MOBI text carries no language.
+        speech.toggle(this, content.text.toString(), visibleOffset() - offset, null, speechListener)
     }
 
     private fun showChunk(at: Int, recordPosition: Boolean = true) {
@@ -412,7 +505,7 @@ class MobiReaderActivity : AppCompatActivity(),
         content.text = text.substring(offset, endOffset)
         scroll.scrollTo(0, 0)
         paintMarks()
-        status.text = "${title} · ${(offset * 100L / text.length)} %"
+        updateStatus()
         if (recordPosition) savePosition(offset)
         content.post { activityCapture.stateChanged() }
     }
@@ -431,6 +524,8 @@ class MobiReaderActivity : AppCompatActivity(),
             val start = range.first
             val end = range.last + 1
             if (mark.kind == "HIGHLIGHT") {
+                rendered.setSpan(BackgroundColorSpan(look.palette.highlight), start, end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 rendered.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             } else if (mark.kind == "NOTE") {
                 rendered.setSpan(BackgroundColorSpan(0x66b59b62),
@@ -529,7 +624,7 @@ class MobiReaderActivity : AppCompatActivity(),
                 if (term.isEmpty()) return@setPositiveButton
                 val index = text.indexOf(term, (visibleOffset() + 1).coerceAtMost(text.length), true)
                     .takeIf { it >= 0 } ?: text.indexOf(term, 0, true)
-                if (index >= 0) showChunk(index)
+                if (index >= 0) { returnChip.jumped(); showChunk(index) }
                 else Toast.makeText(this, "No se encontró el texto.", Toast.LENGTH_SHORT).show()
             }.setNegativeButton("Cancelar", null).show()
     }
@@ -556,7 +651,10 @@ class MobiReaderActivity : AppCompatActivity(),
                             SavedAnnotationSheet.show(this, repository, listOf(note))
                         } else when (if (hasTextMark) selected - 1 else selected) {
                             // A visit: it shows the passage without rewriting the reading position.
-                            0 -> if (loaded) showChunk(parseOffset(note.locator), recordPosition = false)
+                            0 -> if (loaded) {
+                                returnChip.jumped()
+                                showChunk(parseOffset(note.locator), recordPosition = false)
+                            }
                             1 -> if (note.kind == "HIGHLIGHT") removeAnnotation(note, "No se pudo quitar el subrayado.")
                                 else AnnotationEditor.edit(this, note)
                             2 -> dialogs.builder(this).setTitle("Eliminar anotación")
@@ -580,30 +678,23 @@ class MobiReaderActivity : AppCompatActivity(),
 
     private fun settings() {
         val at = visibleOffset()
-        val options = arrayOf(getString(R.string.reader_font_increase), getString(R.string.reader_font_decrease),
-            "OLED", "Oscuro", "Sepia", "Claro")
-        // Shown as a percentage like the EPUB reader (20 sp is 100 %).
-        fun sizeTitle() = getString(R.string.reader_font_percent,
-            kotlin.math.round(preferences.getFloat("size", 20f) * 5f).toInt())
-        val dialog = com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(this).setTitle(sizeTitle())
-            .setItems(options, null).setNegativeButton(R.string.reader_settings_done, null).show()
-        dialog.listView?.setOnItemClickListener { _, _, which, _ ->
-            if (which < 2) {
+        ReaderSettingsPanel.show(this, object : ReaderSettingsPanel.Host {
+            // Shown as a percentage like the EPUB reader (20 sp is 100 %).
+            override fun fontPercent() = kotlin.math.round(preferences.getFloat("size", 20f) * 5f).toInt()
+            override fun stepFont(larger: Boolean) {
                 val old = preferences.getFloat("size", 20f)
-                val next = (old + if (which == 0) 2 else -2).coerceIn(14f, 36f)
-                if (next != old) {
-                    preferences.edit().putFloat("size", next).apply()
-                    applyFontSizeAt(at)
-                }
-                dialog.setTitle(sizeTitle())
-            } else {
-                dialog.dismiss()
-                preferences.edit().putInt("theme", which - 2).apply()
-                // One reading theme for every book, whatever its format.
-                getSharedPreferences("epub_reader", MODE_PRIVATE).edit().putInt("theme", which - 2).apply()
-                applySettings()
+                val next = (old + if (larger) 2 else -2).coerceIn(14f, 36f)
+                if (next == old) return
+                preferences.edit().putFloat("size", next).apply()
+                applyFontSizeAt(at)
             }
-        }
+            override fun lookChanged(relayout: Boolean) {
+                val theme = look.theme
+                if (relayout) applyFontSizeAt(at) else applySettings()
+                // The wash of the underlined passages belongs to the theme.
+                if (look.theme != theme) paintMarks()
+            }
+        })
     }
     /** Resize the current chunk in place: annotations, speech and absolute text offsets survive. */
     private fun applyFontSizeAt(anchor: Int) {
@@ -626,9 +717,11 @@ class MobiReaderActivity : AppCompatActivity(),
                     scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(local)) + content.totalPaddingTop)
                     fontReflowAnchor = null
                     activityCapture.stateChanged()
+                    updateStatus()
                     return true
                 }
             })
+            scroll.invalidate()
         }
         applySettings()
     }
@@ -645,18 +738,19 @@ class MobiReaderActivity : AppCompatActivity(),
                 android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    /** The theme chosen in the EPUB reader is inherited; before, MOBI kept its own. */
-    private fun readingTheme() = com.javierrb35.bibliotecaia.reader.ReaderDialogs.themeIndex(this)
     private fun applySettings() {
-        val theme = readingTheme()
-        val palette = ReaderPalette.at(theme)
+        look = ReaderLook.read(this)
+        val palette = look.palette
         root.setBackgroundColor(palette.background)
-        content.setTextColor(palette.foreground)
-        status.setTextColor(palette.foreground)
+        look.applyTo(content, topDp = 16, bottomDp = 32)
         palette.applyChrome(top)
         palette.applyChrome(noteRow)
-        content.setHighlightColor(if (theme < 2) 0x66D4B483 else 0x55C7A264)
+        actionControls.forEach { it.paint(palette) }
+        speechBar.paint(palette)
+        returnChip.paint(palette)
+        status.setTextColor(palette.secondary)
         content.textSize = preferences.getFloat("size", 20f)
+        look.applyBrightness(window)
         palette.applySystemBars(window)
     }
     private fun button(label: String, action: () -> Unit) =

@@ -29,7 +29,7 @@ La biblioteca principal reutiliza **Material Components / Material 3**, sin aña
 - Encabezado editorial, aviso claro de almacenamiento local, búsqueda Material 3, estantes horizontales y contador de resultados.
 - Cuadrícula por defecto; preferencia anterior de lista/cuadrícula conservada. Entre 2 y 6 columnas según ancho útil, con presentación de lista independiente.
 - Portadas EPUB reales declaradas por EPUB2 (`meta name=cover`) o EPUB3 (`cover-image`). Escalado contenido para no recortar la portada.
-- Cuando no hay portada compatible, ficha tipográfica con rótulo **SIN PORTADA**, sin imágenes ficticias. PDF/MOBI conservan esta presentación hasta incorporar un extractor específico.
+- Cuando no hay portada compatible, encuadernación lisa con título y autor (`CoverArt`, un color por autor), sin imágenes ficticias. PDF/MOBI conservan esta presentación hasta incorporar un extractor específico.
 - Título, autor, formato, favorito y progreso real. El catálogo continúa abriendo la ficha; el coordinador integra el acceso a motores de lectura.
 - Estados de biblioteca vacía, filtros sin coincidencias e importación en curso; cancelar el selector no modifica datos. La importación bloquea un segundo toque mientras está activa.
 

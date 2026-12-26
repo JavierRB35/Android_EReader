@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.shape.MaterialShapeDrawable
+import com.javierrb35.bibliotecaia.R
 import com.javierrb35.bibliotecaia.reader.epub.EpubReaderActivity
 import com.javierrb35.bibliotecaia.reader.mobi.MobiReaderActivity
 
@@ -77,6 +78,20 @@ object ReaderDialogs {
             setSpan(android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), first.length + 1, length, 0)
         }
     }
+
+    /** Same painting for the four themes, for a panel that changes the theme while it is open. */
+    internal fun repaint(dialog: AlertDialog, palette: ReaderPalette) = tint(dialog, palette)
+
+    /**
+     * Chrome, text, accent and secondary colours of the screen that opens a panel: the reading
+     * theme inside a reader, the app's own colours anywhere else.
+     */
+    @JvmStatic
+    fun panelColors(context: Context): IntArray =
+        if (context is EpubReaderActivity || context is MobiReaderActivity)
+            palette(themeIndex(context)).let { intArrayOf(it.chrome, it.foreground, it.accent, it.secondary) }
+        else intArrayOf(context.getColor(R.color.bia_surface), context.getColor(R.color.bia_text),
+            context.getColor(R.color.bia_accent), context.getColor(R.color.bia_text_secondary))
 
     private fun tint(dialog: AlertDialog, palette: ReaderPalette) {
         val decor = dialog.window?.decorView ?: return

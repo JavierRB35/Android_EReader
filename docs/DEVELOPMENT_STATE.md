@@ -1,3 +1,13 @@
+# Revisión visual y de lectura (26/12/2026)
+
+- Petición del propietario: revisar la experiencia visual, la de lectura y las utilidades, proponer mejoras e implementarlas. Rama `claude/project-thread-9tvaka`. Sustituye, en lo que toca, las exclusiones del 28/11 (brillo, márgenes, orden de controles, aspecto de los subrayados).
+- **Aspecto de la página:** `reader/ReaderLook` (preferencias comunes EPUB/MOBI en `epub_reader`: `theme`, `serif`, `line_spacing`, `margins`, `brightness`, `volume_keys`) y `ReaderSettingsPanel` («Aa»). El tamaño sigue en cada lector. Todo cambio que recoloca líneas pasa por `holdNativePoint` (EPUB) o `applyFontSizeAt` (MOBI) y conserva el carácter de arriba.
+- **Voz:** `ReaderSpeech` lee por fragmentos con posición conocida; `ReaderSpeechBar` (controles) y `SpokenPassage` (marca y avance de página). El manifiesto declara `TTS_SERVICE` en `<queries>`, necesario desde Android 11. La voz se detiene al salir del lector o apagar la pantalla, como antes: escuchar con la pantalla apagada necesitaría un servicio en primer plano.
+- **Saltos:** `ReturnPoint`/`ReturnChip`. Búsqueda: `EpubSearchMatch` elige la aparición por su contexto. Índice: `NativeEpubText.Chapter.anchors` sitúa cada `id` en el texto sin cambiar ningún carácter.
+- **Portadas:** `ui/CoverArt` (encuadernación sin imagen inventada y matiz de la ficha); se retira el rótulo «SIN PORTADA», la descripción accesible sigue diciendo «portada no disponible».
+- **Tiempo restante:** `ReadingTimeLeft`, 230 palabras por minuto fijas; no mide ni guarda nada.
+- **Verificación:** pruebas JVM, emulador API 34 y CI del PR; el detalle figura en el PR
+
 # Revisión de UX para la 1.0: tanda 5, la última (23/12/2026)
 
 - Rama `claude/project-thread-86jxff`. **Verificado localmente:** 421 pruebas JVM sin fallos. En emulador (AVD Pixel 6, variante QA), solo las clases afectadas, por indicación del propietario de no repetir pruebas innecesarias: `EpubReaderLaunchTest` (8), `MobiReadingJourneyDeviceTest` (5, dos pasadas seguidas en la misma instalación), `EpubReadingJourneyDeviceTest` (2), `EpubAnnotationMarksDeviceTest` (11), `SavedAnnotationModalDeviceTest` (3) y `DefinitionSelectionDeviceTest` (4). **Pendiente:** prueba física en el teléfono; el resto de suites queda al CI.

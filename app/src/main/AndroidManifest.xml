@@ -12,6 +12,10 @@
 
     <!-- «Enviar a Kindle»: saber si hay una aplicación de correo instalada (Android 11+). -->
     <queries>
+        <!-- «Escuchar»: since Android 11 the voice engines are invisible unless declared. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="mailto" />

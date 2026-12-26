@@ -18,6 +18,9 @@ internal enum class ReaderPalette(
     SEPIA(0xfff1e5cc.toInt(), 0xff332b20.toInt(), 0xff6b5d49.toInt(), 0xff7a4a12.toInt(), 0xffe8dabc.toInt(), true),
     LIGHT(0xfffaf8f2.toInt(), 0xff24221f.toInt(), 0xff6a655c.toInt(), 0xff8a5a12.toInt(), 0xfff0ede4.toInt(), true);
 
+    /** Behind an underlined passage: visible, but quieter than the tint of a written note. */
+    val highlight get() = accent and 0x00ffffff or if (light) 0x2e000000 else 0x33000000
+
     fun applySystemBars(window: Window) {
         window.statusBarColor = background
         window.navigationBarColor = background

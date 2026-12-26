@@ -3,7 +3,6 @@ package com.javierrb35.bibliotecaia.study;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.ActionMode;
@@ -59,9 +58,6 @@ public final class DefinitionUi {
     public static boolean isStudyAction(int itemId){
         return isDefinition(itemId)||isAnnotate(itemId)||isUnderline(itemId)||isExplain(itemId);
     }
-    private static final int NAVY=Color.rgb(13,35,56);
-    private static final int GOLD=Color.rgb(149,100,44);
-    private static final int MUTED=Color.rgb(71,89,105);
     private DefinitionUi(){}
 
     public interface Delegate {
@@ -289,18 +285,20 @@ public final class DefinitionUi {
             delegate.showError("Selecciona una palabra o expresión breve para consultar su significado.");
             return;
         }
+        // The reading theme in a reader, the app's colours elsewhere: it was always white.
+        final int[] colors=com.javierrb35.bibliotecaia.reader.ReaderDialogs.panelColors(activity);
+        final int SURFACE=colors[0],TEXT=colors[1],GOLD=colors[2],MUTED=colors[3];
         int pad=dp(activity,16);
         int maxHeight=(int)(activity.getResources().getDisplayMetrics().heightPixels*.68f);
         LinearLayout content=new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(pad,pad,pad,pad);
-        content.setBackgroundColor(Color.WHITE);
-        addText(activity,content,query,22,NAVY,true,0);
+        addText(activity,content,query,22,TEXT,true,0);
         addText(activity,content,"Definición en este contexto · IA",16,GOLD,true,12);
         final TextView aiResult=addText(activity,content,
             geminiEnabled?"Consultando el significado en el pasaje…":
                 "Configura Gemini o Groq en Ajustes para obtener una definición contextual.",
-            16,NAVY,false,8);
+            16,TEXT,false,8);
         aiResult.setTextIsSelectable(true);
         final TextView aiSource=addText(activity,content,
             passage.getHasContext()?
@@ -310,6 +308,8 @@ public final class DefinitionUi {
         final Button addNote=new Button(activity);
         addNote.setText("Añadir como anotación");
         addNote.setAllCaps(false);
+        addNote.setTextColor(SURFACE);
+        addNote.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
         addNote.setMinHeight(dp(activity,48));
         addNote.setVisibility(View.GONE);
         addNote.setEnabled(false);
@@ -323,7 +323,7 @@ public final class DefinitionUi {
         String local=WordMeaning.oneWord(query)?WordMeaning.local(query):null;
         if(local!=null){
             addText(activity,content,"Glosario local · orientativo",14,GOLD,true,16);
-            addText(activity,content,local,15,NAVY,false,5);
+            addText(activity,content,local,15,TEXT,false,5);
         }
         addText(activity,content,"Fuentes de consulta",16,GOLD,true,16);
         addText(activity,content,"Wikipedia y Wikcionario reciben solo la expresión seleccionada.",12,MUTED,false,5);
@@ -392,14 +392,14 @@ public final class DefinitionUi {
         dialog.setOnDismissListener(ignored->{if(cancellation[0]!=null)cancellation[0].run();});
         String catholic=WordMeaning.oneWord(query)?WordMeaning.catholicArticleUrl(query):null;
         if(catholic!=null){
-            addLink(activity,content,"Enciclopedia Católica · Abrir artículo",catholic,dialog,delegate);
+            addLink(activity,content,"Enciclopedia Católica · Abrir artículo",catholic,dialog,delegate,GOLD);
         } else {
             addText(activity,content,"Enciclopedia Católica: no hay un artículo verificado para este término.",12,MUTED,false,10);
         }
         addLink(activity,content,"Wikipedia · Buscar «"+query+"»",
-            WordMeaning.wikipediaSearchUrl(query),dialog,delegate);
+            WordMeaning.wikipediaSearchUrl(query),dialog,delegate,GOLD);
         addLink(activity,content,"Wikcionario · Buscar «"+query+"»",
-            WordMeaning.wiktionarySearchUrl(query),dialog,delegate);
+            WordMeaning.wiktionarySearchUrl(query),dialog,delegate,GOLD);
         if(geminiEnabled){
             TextView ai=addText(activity,content,"✦ Explicar esta expresión en su pasaje con IA",14,GOLD,true,12);
             ai.setMinHeight(dp(activity,48));
@@ -411,6 +411,7 @@ public final class DefinitionUi {
         // una fracción de la altura del teléfono.
         dialog.setOnShowListener(ignored->{
             try{
+                paint(activity,dialog,SURFACE,TEXT,GOLD);
                 int width=(int)(activity.getResources().getDisplayMetrics().widthPixels*.91f);
                 android.view.ViewGroup.LayoutParams lp=scroll.getLayoutParams();
                 if(lp!=null){
@@ -439,9 +440,23 @@ public final class DefinitionUi {
         dest.addView(label,lp);
         return label;
     }
+    /** Window, title and button: the parts that belong to the system dialog. */
+    private static void paint(Activity activity,AlertDialog dialog,int surface,int text,int accent){
+        if(dialog.getWindow()!=null){
+            android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+            shape.setColor(surface);
+            shape.setCornerRadius(dp(activity,20));
+            dialog.getWindow().setBackgroundDrawable(shape);
+        }
+        int id=activity.getResources().getIdentifier("alertTitle","id","android");
+        android.view.View title=id==0?null:dialog.findViewById(id);
+        if(title instanceof TextView)((TextView)title).setTextColor(text);
+        Button close=dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
+        if(close!=null)close.setTextColor(accent);
+    }
     private static void addLink(Activity activity,LinearLayout content,String label,String uri,
-                                AlertDialog dialog,Delegate delegate){
-        TextView link=addText(activity,content,label,15,GOLD,true,12);
+                                AlertDialog dialog,Delegate delegate,int accent){
+        TextView link=addText(activity,content,label,15,accent,true,12);
         link.setMinHeight(dp(activity,48));
         link.setGravity(Gravity.CENTER_VERTICAL);
         link.setContentDescription(label);

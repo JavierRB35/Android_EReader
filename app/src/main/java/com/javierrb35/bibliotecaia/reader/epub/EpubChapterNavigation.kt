@@ -16,7 +16,9 @@ internal object EpubChapterNavigation {
      * before it in reading order. Null when it cannot be told.
      */
     fun currentTocIndex(
-        tocHrefs: List<String>, readingOrderUrls: List<String>, currentHref: String?
+        tocHrefs: List<String>, readingOrderUrls: List<String>, currentHref: String?,
+        /** Where an entry of the current resource starts in its text, when that is known. */
+        startOf: ((String) -> Int?)? = null, offset: Int = 0
     ): Int? {
         val current = chapterIndex(readingOrderUrls, currentHref) ?: return null
         var best: Int? = null
@@ -25,7 +27,13 @@ internal object EpubChapterNavigation {
             val chapter = chapterIndex(readingOrderUrls, href) ?: return@forEachIndexed
             if (chapter <= current && chapter >= bestChapter) { best = index; bestChapter = chapter }
         }
-        // Several entries inside the current resource (sections): the first is the chapter itself.
+        // Several entries inside the current resource: the last one already begun or, when their
+        // places are unknown, the first, which is the chapter itself.
+        if (bestChapter == current && startOf != null) {
+            val begun = tocHrefs.withIndex().filter { chapterIndex(readingOrderUrls, it.value) == current }
+                .mapNotNull { entry -> startOf(entry.value)?.takeIf { it <= offset }?.let { entry.index to it } }
+            if (begun.isNotEmpty()) return begun.maxWith(compareBy({ it.second }, { it.first })).first
+        }
         if (bestChapter == current) return tocHrefs.indexOfFirst { chapterIndex(readingOrderUrls, it) == current }
         return best
     }

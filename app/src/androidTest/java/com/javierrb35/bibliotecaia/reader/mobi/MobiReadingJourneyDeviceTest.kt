@@ -322,6 +322,7 @@ class MobiReadingJourneyDeviceTest {
         val size = prefs.all["size"] as? Float
         val ownTheme = prefs.all["theme"] as? Int
         val sharedTheme = shared.all["theme"] as? Int
+        shared.edit().remove("margins").commit()
         prefs.edit().putFloat("size", 22f).putInt("theme", 0).commit()
         // The theme chosen in the EPUB reader is inherited, whatever MOBI had stored.
         shared.edit().putInt("theme", 3).commit()
@@ -345,9 +346,7 @@ class MobiReadingJourneyDeviceTest {
             instrumentation.waitForIdleSync()
             assertEquals(2, shared.getInt("theme", -1))
             assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground, reader.currentTextColor)
-            // Dialogs follow the reading theme instead of staying dark.
-            showControls(opened)
-            onView(withText("Aa")).perform(click())
+            // The panel stays open and takes the theme just chosen, like every reader dialog.
             onView(withText("Tu lectura · letra 110 %")).inRoot(isDialog()).check { view, _ ->
                 assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground,
                     (view as TextView).currentTextColor)
@@ -356,6 +355,13 @@ class MobiReadingJourneyDeviceTest {
                 assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.SEPIA.foreground,
                     (view as TextView).currentTextColor)
             }
+            // Same page options as EPUB: one tap each, seen at once behind the panel.
+            val narrow = reader.paddingLeft
+            onView(withText("Anchos")).inRoot(isDialog())
+                .perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            instrumentation.waitForIdleSync()
+            assertTrue("Wider margins must reach the page at once", reader.paddingLeft > narrow)
+            assertEquals(2, shared.getInt("margins", -1))
             onView(withText(R.string.reader_settings_done)).inRoot(isDialog()).perform(click())
             showControls(opened)
             onView(withText("Marcador")).perform(click())
@@ -373,7 +379,7 @@ class MobiReadingJourneyDeviceTest {
                 if (size == null) remove("size") else putFloat("size", size)
                 if (ownTheme == null) remove("theme") else putInt("theme", ownTheme)
             }.commit()
-            shared.edit().apply { if (sharedTheme == null) remove("theme") else putInt("theme", sharedTheme) }.commit()
+            shared.edit().remove("margins").apply { if (sharedTheme == null) remove("theme") else putInt("theme", sharedTheme) }.commit()
             file.delete()
         }
     }
