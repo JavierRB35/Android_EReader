@@ -28,6 +28,7 @@ import android.view.ViewTreeObserver
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import com.javierrb35.bibliotecaia.reader.ReaderControl
+import com.javierrb35.bibliotecaia.reader.clearTopBar
 import com.javierrb35.bibliotecaia.reader.ReaderDialogs
 import com.javierrb35.bibliotecaia.reader.ReaderLook
 import com.javierrb35.bibliotecaia.reader.ReaderPalette
@@ -224,6 +225,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         override fun onSpeaking(active: Boolean) {
             if (::speechButton.isInitialized) {
                 speechButton.text = if (active) "Detener" else "Escuchar"
+                speechButton.setIconResource(if (active) R.drawable.ic_reader_stop else R.drawable.ic_reader_listen)
                 speechBar.speaking(active)
                 if (!active) spoken.clear()
             }
@@ -242,7 +244,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }
         override fun onWord(offset: Int) {
             if (nativeMode && !nativeRestoring) spoken.word(offset,
-                if (controlsHidden) 0 else controls.height, if (controlsHidden) 0 else footer.height)
+                if (controlsHidden) 0 else controls.height, if (controlsHidden) 0 else footer.height + nativeScroll.translationY.toInt())
         }
         override fun onError(message: String) { toast(message) }
         override fun onFinished() {
@@ -406,8 +408,16 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                             refreshNativeReadiumMarks(fragment)
                             sectionLabel.text = locator.title.orEmpty()
                             sectionLabel.visibility = if (locator.title.isNullOrBlank()) View.GONE else View.VISIBLE
+                            // Same words as «Texto adaptable»; without the text there is no time left to estimate.
+                            val chapters = publication?.readingOrder.orEmpty()
+                            val chapter = chapters.indexOfFirst {
+                                it.url().toString().substringBefore('#') == locator.href.toString().substringBefore('#')
+                            }
+                            val percent = (100 * if (chapter >= 0)
+                                (chapter + (locator.locations.progression ?: 0.0)) / chapters.size
+                                else locator.locations.totalProgression ?: 0.0).toInt().coerceIn(0, 100)
                             positionLabel.contentDescription = null
-                            positionLabel.text = "${((locator.locations.totalProgression ?: 0.0) * 100).toInt()} %"
+                            positionLabel.text = if (chapter >= 0) "$percent % · ${chapter + 1}/${chapters.size}" else "$percent %"
                             // Do not manufacture a newer position merely by opening
                             // a book on another screen. Save subsequent navigation.
                             if (readiumNavigationArmed && previous != null && previous != locator) readiumMoved = true
@@ -702,6 +712,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             if (nativeMode && nativeChapter != null && !nativeRestoring) {
                 // Reading on by dragging puts the controls away; the bar that moves the text does not.
                 if (!controlsHidden && !seeking && !spoken.following) setControlsHidden(true)
+                else clearTopBar(nativeScroll, nativeText, controls, controlsHidden)
                 if (!spoken.following) activityCapture.movement()
                 nativeMoved = true
                 updateNativeProgress()
@@ -933,7 +944,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                         nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
                         nativeScroll.scrollTo(0,
                             (layout.getLineTop(layout.getLineForOffset(offset)) +
-                                nativeText.totalPaddingTop).coerceAtLeast(0))
+                                nativeText.totalPaddingTop -
+                                // A search result needs the lines before it to be understood.
+                                (if (searchOffset != null) nativeScroll.height / 4 else 0)).coerceAtLeast(0))
                         // The first visible frame already contains the target line.
                         showReadingSurface()
                         loading.visibility = View.GONE
@@ -1211,6 +1224,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         footer.visibility = visibility
         chapterSeek.visibility = if (nativeMode) View.VISIBLE else View.GONE
         returnChip.controlsShown(!hidden, footer.height)
+        clearTopBar(nativeScroll, nativeText, controls, hidden)
     }
 
     private fun toggleReadingControls() = setControlsHidden(!controlsHidden)

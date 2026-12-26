@@ -61,6 +61,8 @@ internal class ReaderSpeechBar(context: Context, private val speech: ReaderSpeec
     }
 
     fun paused(paused: Boolean) {
+        // Any pause ends the countdown; the minutes on the button say whether it is running.
+        if (!speech.timed()) timer.text = ""
         play.setIconResource(if (paused) R.drawable.ic_reader_play else R.drawable.ic_reader_pause)
         play.contentDescription = context.getString(if (paused) R.string.speech_resume else R.string.speech_pause)
     }
@@ -87,6 +89,7 @@ internal class ReaderSpeechBar(context: Context, private val speech: ReaderSpeec
             .setItems((minutes.map { "Pausar dentro de $it minutos" } + "Sin apagado automático").toTypedArray()) { _, index ->
                 val chosen = minutes.getOrElse(index) { 0 }
                 speech.pauseAfter(chosen)
+                timer.text = if (chosen > 0) "$chosen′" else ""
                 if (chosen > 0) Toast.makeText(context,
                     context.getString(R.string.speech_timer_set, chosen), Toast.LENGTH_SHORT).show()
             }.setNegativeButton(R.string.reader_settings_done, null).show()
@@ -116,7 +119,7 @@ internal class SpokenPassage(private val text: TextView, private val scroll: Scr
         clear()
         val shown = text.text as? Spannable ?: return
         if (start < 0 || end > shown.length || start >= end) return
-        mark = Mark(palette.accent and 0x00ffffff or 0x26000000).also {
+        mark = Mark(palette.accent and 0x00ffffff or (if (palette.light) 0x38000000 else 0x4d000000)).also {
             shown.setSpan(it, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }

@@ -2,6 +2,7 @@ package com.javierrb35.bibliotecaia.reader.mobi
 
 import com.javierrb35.bibliotecaia.R
 import com.javierrb35.bibliotecaia.reader.ReaderControl
+import com.javierrb35.bibliotecaia.reader.clearTopBar
 import com.javierrb35.bibliotecaia.reader.ReaderLook
 import com.javierrb35.bibliotecaia.reader.ReaderPalette
 import com.javierrb35.bibliotecaia.reader.ReaderSettingsPanel
@@ -138,6 +139,7 @@ class MobiReaderActivity : AppCompatActivity(),
         override fun onSpeaking(active: Boolean) {
             if (::speechButton.isInitialized) {
                 speechButton.text = if (active) "Detener" else "Escuchar"
+                speechButton.setIconResource(if (active) R.drawable.ic_reader_stop else R.drawable.ic_reader_listen)
                 speechBar.speaking(active)
                 if (!active) spoken.clear()
             }
@@ -154,7 +156,7 @@ class MobiReaderActivity : AppCompatActivity(),
         override fun onSegment(start: Int, end: Int) = spoken.segment(start, end, look.palette)
         override fun onWord(offset: Int) {
             if (fontReflowAnchor == null) spoken.word(offset,
-                if (controlsHidden) 0 else top.height, if (controlsHidden) 0 else noteRow.height)
+                if (controlsHidden) 0 else top.height, if (controlsHidden) 0 else noteRow.height + scroll.translationY.toInt())
         }
         override fun onError(message: String) {
             Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
@@ -310,7 +312,7 @@ class MobiReaderActivity : AppCompatActivity(),
                 if (!spoken.following) {
                     if (!controlsHidden) setControlsHidden(true)
                     activityCapture.movement()
-                }
+                } else clearTopBar(scroll, content, top, controlsHidden)
                 updateStatus()
                 pendingPosition?.cancel()
                 pendingPosition = lifecycleScope.launch {
@@ -440,6 +442,7 @@ class MobiReaderActivity : AppCompatActivity(),
         top.visibility = visibility
         noteRow.visibility = visibility
         returnChip.controlsShown(!hidden, noteRow.height)
+        clearTopBar(scroll, content, top, hidden)
     }
 
     /** Volume keys turn the page when the reader has asked for it, as in EPUB. */

@@ -47,7 +47,8 @@ public final class ReaderSpeech {
     private float rate=1f;
     private Listener listener;
     private String playingUtterance="";
-    private final Runnable timer=this::pause;
+    private boolean timed;
+    private final Runnable timer=()->{timed=false;pause();};
 
     /** Incluye el breve periodo de inicialización, la pausa y el tránsito entre capítulos. */
     public boolean active(){return wanted;}
@@ -234,6 +235,7 @@ public final class ReaderSpeech {
         if(tts!=null)tts.stop();
         silence();
         main.removeCallbacks(timer);
+        timed=false;
         if(listener!=null)listener.onPaused(true);
     }
 
@@ -262,9 +264,12 @@ public final class ReaderSpeech {
         if(wanted&&!paused&&ready&&tts!=null)speakFrom(position);
     }
 
+    /** Si el apagado automático sigue contando. */
+    public boolean timed(){return timed;}
     /** Pausa la voz pasado ese tiempo; 0 lo anula. */
     public void pauseAfter(int minutes){
         main.removeCallbacks(timer);
+        timed=minutes>0;
         if(minutes>0)main.postDelayed(timer,minutes*60_000L);
     }
 
@@ -280,6 +285,7 @@ public final class ReaderSpeech {
         segments=new ArrayList<>();
         position=0;
         main.removeCallbacks(timer);
+        timed=false;
         if(tts!=null)tts.stop();
         if(wasWanted&&listener!=null)listener.onSpeaking(false);
     }

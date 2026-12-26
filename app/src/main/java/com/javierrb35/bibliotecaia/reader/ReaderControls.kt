@@ -7,6 +7,15 @@ import android.text.TextUtils
 import android.widget.LinearLayout
 import com.google.android.material.button.MaterialButton
 
+/**
+ * At the very start of a text there is nothing left to scroll, so the bar would hide the first lines.
+ * While it is on screen the page is drawn lower: no layout, no scroll, the reading point stays.
+ */
+internal fun clearTopBar(scroll: android.view.View, text: android.view.View, bar: android.view.View, hidden: Boolean) {
+    scroll.translationY = if (hidden) 0f
+        else (bar.height - text.paddingTop / 2 - scroll.scrollY).coerceAtLeast(0).toFloat()
+}
+
 /** One reader action: icon over label. Five of them share the width, so none is cut on a narrow phone. */
 internal class ReaderControl(context: Context, icon: Int, label: String, action: () -> Unit) :
     MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle) {

@@ -5,7 +5,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="8dp" android:gravity="center_vertical">
         <com.javierrb35.bibliotecaia.ui.BookCoverFrame android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:background="@drawable/bg_premium_cover" android:clipToOutline="true">
             <LinearLayout android:id="@+id/coverFallback" android:layout_width="match_parent" android:layout_height="match_parent"
-                android:orientation="vertical" android:gravity="center" android:padding="10dp" android:importantForAccessibility="noHideDescendants">
+                android:orientation="vertical" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="8dp" android:paddingBottom="40dp" android:importantForAccessibility="noHideDescendants">
                 <com.javierrb35.bibliotecaia.ui.EditorialTextView android:id="@+id/txtCoverTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:fontFamily="serif" android:textSize="17sp" android:textColor="@color/bia_text" android:gravity="center" android:maxLines="4" android:ellipsize="end"/>
                 <TextView android:id="@+id/txtCoverAuthor" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"

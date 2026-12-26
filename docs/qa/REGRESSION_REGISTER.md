@@ -642,4 +642,4 @@ Estado: Implementado; verificado en emulador; pendiente comprobar en la tablet t
 - Corrección: se descuentan las dos barras (EPUB y MOBI), y una línea tapada por la barra superior se trae a la vista.
 - Prueba permanente: `SpokenPassageDeviceTest`. Sin la corrección fallan 2 de 4; con ella pasan las 4 (emulador API 34).
 - En la misma revisión, sin prueba propia (aspecto visual, vistos en el emulador): margen del campo «Buscar en el libro», colores del interruptor de los botones de volumen y separación entre «Marcador» y «Nota» en MOBI.
-- Límite conocido: al principio de un capítulo no hay página por encima, así que las primeras líneas siguen tapadas mientras se ven los controles. Comprobación en el teléfono pendiente.
+- Al principio de un capítulo no hay página por encima: mientras se ven los controles, el texto se dibuja más abajo (`clearTopBar`, solo `translationY`; ni layout ni desplazamiento). Comprobación en el teléfono pendiente.
