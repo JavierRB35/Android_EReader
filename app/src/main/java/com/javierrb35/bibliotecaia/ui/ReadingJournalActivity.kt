@@ -112,7 +112,7 @@ class ReadingJournalActivity : AppCompatActivity() {
             setIsIndicator(false)
             progressTintList = ColorStateList.valueOf(getColor(R.color.bia_accent))
             secondaryProgressTintList = ColorStateList.valueOf(getColor(R.color.bia_accent))
-            progressBackgroundTintList = ColorStateList.valueOf(getColor(R.color.bia_text_secondary))
+            progressBackgroundTintList = ColorStateList.valueOf(getColor(R.color.bia_outline))
             contentDescription = "Estrellas de tu valoración"
             setOnRatingBarChangeListener { _, value, _ ->
                 updateRatingLabel(BookReview.halfStarsOf(value))
@@ -528,7 +528,7 @@ class ReadingJournalActivity : AppCompatActivity() {
         row.addView(TextView(this).apply {
             text = "Mi lectura"
             textSize = 20f
-            setTypeface(Typeface.DEFAULT_BOLD)
+            setTypeface(EditorialTypeface.serif(context), Typeface.BOLD)
             setTextColor(getColor(R.color.bia_text))
             setPadding(dp(12), 0, 0, 0)
         })

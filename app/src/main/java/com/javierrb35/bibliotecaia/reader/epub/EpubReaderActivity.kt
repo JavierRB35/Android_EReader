@@ -1385,7 +1385,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         loading.setTextColor(text)
         nativeScroll.setBackgroundColor(background)
         nativeText.setBackgroundColor(background)
-        look.applyTo(nativeText, topDp = 24, bottomDp = 40)
+        look.applyTo(nativeText, topDp = 36, bottomDp = 40)
         nativeText.textSize = 20f * fontScale
         val palette = ReaderPalette.at(themeIndex)
         palette.applyChrome(controls)

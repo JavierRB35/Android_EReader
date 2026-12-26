@@ -22,6 +22,12 @@
         <item name="colorSecondaryContainer">@color/bia_secondary_container</item>
         <item name="colorOnSecondaryContainer">@color/bia_text</item>
         <item name="colorSurface">@color/bia_surface</item>
+        <!-- Menus and dialogs take these; left out, they fall back to Material's bluish greys. -->
+        <item name="colorSurfaceContainerLowest">@color/bia_background</item>
+        <item name="colorSurfaceContainerLow">@color/bia_surface</item>
+        <item name="colorSurfaceContainer">@color/bia_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/bia_surface_container</item>
+        <item name="colorSurfaceContainerHighest">@color/bia_surface_high</item>
         <item name="colorSurfaceVariant">@color/bia_surface_high</item>
         <item name="colorOnSurface">@color/bia_text</item>
         <item name="colorOnSurfaceVariant">@color/bia_text_secondary</item>

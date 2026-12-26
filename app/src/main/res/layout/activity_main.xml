@@ -33,7 +33,7 @@
         <ImageView android:layout_width="28dp" android:layout_height="28dp"
             android:src="@drawable/ic_read" android:contentDescription="@null"/>
         <!-- One editorial title row instead of a repeated brand + heading. -->
-        <TextView android:id="@+id/txtTitle"
+        <com.javierrb35.bibliotecaia.ui.EditorialTextView android:id="@+id/txtTitle"
             android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:layout_marginStart="10dp"
             android:text="@string/library_title" android:fontFamily="serif"
@@ -166,6 +166,7 @@
                         android:layout_marginTop="3dp"
                         android:max="100"
                         app:trackThickness="2dp"
+                        app:trackStopIndicatorSize="0dp"
                         app:indicatorColor="@color/bia_accent"
                         app:trackColor="@color/bia_outline"/>
                 </LinearLayout>
@@ -192,6 +193,7 @@
         <!-- UX mejora 6: two fixed tabs; the checked one is where you are. -->
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/libraryScope" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             app:singleSelection="true" app:selectionRequired="true" app:checkedButton="@+id/btnDeviceLibrary">
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDeviceLibrary" style="@style/Widget.BibliotecaIA.ScopeTab"
@@ -237,7 +239,8 @@
 
         <HorizontalScrollView android:id="@+id/scrollShelves"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="-4dp" android:scrollbars="none">
+            android:layout_marginTop="2dp" android:scrollbars="none"
+            android:requiresFadingEdge="horizontal" android:fadingEdgeLength="24dp">
             <com.google.android.material.chip.ChipGroup android:id="@+id/chipShelves"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 app:singleSelection="true" app:selectionRequired="true" app:singleLine="true"
@@ -330,7 +333,7 @@
             <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
                 android:orientation="vertical" android:gravity="center" android:paddingStart="16dp"
                 android:paddingEnd="16dp" android:paddingTop="2dp" android:paddingBottom="2dp">
-                <TextView android:id="@+id/txtEmptyHeading" android:layout_width="match_parent"
+                <com.javierrb35.bibliotecaia.ui.EditorialTextView android:id="@+id/txtEmptyHeading" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:text="@string/bia_empty"
                     android:textSize="22sp" android:fontFamily="serif"
                     android:textColor="@color/bia_text" android:gravity="center"

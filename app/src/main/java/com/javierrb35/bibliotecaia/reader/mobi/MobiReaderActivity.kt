@@ -742,7 +742,7 @@ class MobiReaderActivity : AppCompatActivity(),
         look = ReaderLook.read(this)
         val palette = look.palette
         root.setBackgroundColor(palette.background)
-        look.applyTo(content, topDp = 16, bottomDp = 32)
+        look.applyTo(content, topDp = 28, bottomDp = 32)
         palette.applyChrome(top)
         palette.applyChrome(noteRow)
         actionControls.forEach { it.paint(palette) }

@@ -14,7 +14,7 @@
             <ImageView android:id="@+id/imgBookCover" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
         </FrameLayout>
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:paddingStart="16dp" android:orientation="vertical">
-            <TextView android:id="@+id/txtBookFormat" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.BibliotecaIA.Overline" android:textColor="@color/bia_accent"/>
+            <TextView android:id="@+id/txtBookFormat" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.BibliotecaIA.Overline" android:textStyle="normal" android:letterSpacing="0.02" android:textColor="@color/bia_text_secondary"/>
             <TextView android:id="@+id/txtBookTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
                 android:textAppearance="@style/TextAppearance.BibliotecaIA.BookTitle" android:textColor="@color/bia_text" android:maxLines="2" android:ellipsize="end"/>
             <TextView android:id="@+id/txtBookAuthors" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
@@ -22,7 +22,7 @@
             <TextView android:id="@+id/txtBookProgress" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
                 android:textSize="11sp" android:textColor="@color/bia_text_secondary"/>
             <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/bookProgress" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="6dp" android:indeterminate="false" android:max="100" app:trackThickness="3dp" app:trackColor="@color/bia_outline"/>
+                android:layout_marginTop="6dp" android:indeterminate="false" android:max="100" app:trackThickness="3dp" app:trackStopIndicatorSize="0dp" app:trackColor="@color/bia_outline"/>
         </LinearLayout>
         <ImageButton android:id="@+id/btnBookDownload" android:layout_width="48dp" android:layout_height="48dp"
             android:padding="12dp" android:src="@drawable/ic_ux_download" android:scaleType="fitCenter"

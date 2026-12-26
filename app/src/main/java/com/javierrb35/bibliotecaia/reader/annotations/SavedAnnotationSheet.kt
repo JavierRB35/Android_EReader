@@ -113,13 +113,14 @@ object SavedAnnotationSheet {
                 else if (isUnderline) "Subrayado" else "Nota")
             .setView(scroll)
             .setNegativeButton("Cerrar", null)
-            .setNeutralButton(if (isUnderline && !hasNote) "Añadir nota"
+            // The harmless action first: with long labels the buttons stack and the first one is on top.
+            .setPositiveButton(if (isUnderline && !hasNote) "Añadir nota"
                 else "Editar anotación") { _, _ ->
                 // Preserve the original mark ID/range; editing its body must not
                 // turn the painted underline into a second orphaned annotation.
                 AnnotationEditor.edit(activity, mark)
             }
-            .setPositiveButton(if (isUnderline) "Quitar subrayado" else "Eliminar anotación") { _, _ ->
+            .setNeutralButton(if (isUnderline) "Quitar subrayado" else "Eliminar anotación") { _, _ ->
                 com.javierrb35.bibliotecaia.reader.ReaderDialogs.builder(activity)
                     .setTitle(if (isUnderline) "Quitar subrayado" else "Eliminar anotación")
                     .setMessage(if (isUnderline)

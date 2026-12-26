@@ -7,7 +7,11 @@
 - El pie del lector dice cuánto queda, aproximadamente, del capítulo (EPUB) o del libro (MOBI).
 - Opción para pasar página con los botones de volumen, en el panel «Aa».
 - Los subrayados se ven mejor: llevan un fondo suave además de la línea.
-- El panel de definiciones usa los colores del tema de lectura.
+- Los paneles de definiciones usan los colores del tema de lectura.
 - Biblioteca: los libros sin portada muestran una encuadernación lisa con su título y su autor; los de un mismo autor comparten color.
 - Ficha del libro: la parte de arriba toma un matiz del color de la portada.
+- Biblioteca: el botón de descarga ya no tapa el título de la portada, los filtros respiran bajo el buscador y los datos del libro pesan menos que su título.
+- Conocimiento: solo «Nueva nota» es un botón dorado; los filtros pasan a un segundo plano.
+- Menús y diálogos con los tonos cálidos de la app, y títulos con la misma letra en todas las pantallas.
+- Al tocar una nota del texto, editar va antes que eliminar.
 - En tabletas y en horizontal, las líneas del lector ya no ocupan todo el ancho.

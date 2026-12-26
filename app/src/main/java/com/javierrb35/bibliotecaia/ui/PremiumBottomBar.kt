@@ -43,6 +43,9 @@ internal object PremiumBottomBar {
             val label = item.getChildAt(1) as TextView
             label.setTextColor(ContextCompat.getColor(activity,
                 if (id == selected) R.color.bia_accent else R.color.bia_text_secondary))
+            // The layout marks «Biblioteca» in bold; only the current section should be.
+            label.setTypeface(android.graphics.Typeface.create(label.typeface, android.graphics.Typeface.NORMAL),
+                if (id == selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             item.isSelected = id == selected
             if (item.isSelected) item.setBackgroundResource(R.drawable.bg_premium_nav_selected)
         }
