@@ -244,7 +244,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }
         override fun onWord(offset: Int) {
             if (nativeMode && !nativeRestoring) spoken.word(offset,
-                if (controlsHidden) 0 else controls.height, if (controlsHidden) 0 else footer.height + nativeScroll.translationY.toInt())
+                if (controlsHidden) 0 else controls.height, if (controlsHidden) 0 else footer.height)
         }
         override fun onError(message: String) { toast(message) }
         override fun onFinished() {
@@ -952,6 +952,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                         loading.visibility = View.GONE
                         nativeRestoring = false
                         nativeRestoreTarget = null
+                        clearTopBar(nativeScroll, nativeText, controls, controlsHidden)
                         activityCapture.stateChanged()
                         nativeMoved = recordPosition
                         updateNativeProgress()
@@ -1484,6 +1485,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 nativeRestoring = false
                 nativeFontReflowOffset = null
                 nativeRestoreTarget = null
+                clearTopBar(nativeScroll, nativeText, controls, controlsHidden)
                 activityCapture.stateChanged()
                 updateNativeProgress()
                 if (nativeMoved) scheduleNativeSave()

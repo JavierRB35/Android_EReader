@@ -142,11 +142,13 @@ internal class SpokenPassage(private val text: TextView, private val scroll: Scr
         // «Párrafo anterior» or a new chapter: the voice itself went back, so the page does too.
         val wentBack = offset < last
         last = offset
-        val visibleBottom = scroll.scrollY + scroll.height - coveredBottom
+        // At the start of a chapter the page is drawn lower while the bars are shown (clearTopBar).
+        val lowered = text.translationY.toInt()
+        val visibleBottom = scroll.scrollY + scroll.height - coveredBottom - lowered
         // Text runs underneath the reader's bars, so a line can be on the page and yet not be seen.
         val target = (top - coveredTop).coerceAtLeast(0)
         val above = top < scroll.scrollY
-        val behindTopBar = !above && top < scroll.scrollY + coveredTop
+        val behindTopBar = !above && top < scroll.scrollY + coveredTop - lowered
         if (if (above) !wentBack else !behindTopBar &&
                 (bottom <= visibleBottom || top > scroll.scrollY + 2 * scroll.height)) return
         if (target == scroll.scrollY) return

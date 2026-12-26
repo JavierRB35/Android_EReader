@@ -156,7 +156,7 @@ class MobiReaderActivity : AppCompatActivity(),
         override fun onSegment(start: Int, end: Int) = spoken.segment(start, end, look.palette)
         override fun onWord(offset: Int) {
             if (fontReflowAnchor == null) spoken.word(offset,
-                if (controlsHidden) 0 else top.height, if (controlsHidden) 0 else noteRow.height + scroll.translationY.toInt())
+                if (controlsHidden) 0 else top.height, if (controlsHidden) 0 else noteRow.height)
         }
         override fun onError(message: String) {
             Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
@@ -721,6 +721,7 @@ class MobiReaderActivity : AppCompatActivity(),
                     val local = (anchor - chunkStart).coerceIn(0, content.length())
                     scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(local)) + content.totalPaddingTop)
                     fontReflowAnchor = null
+                    clearTopBar(scroll, content, top, controlsHidden)
                     activityCapture.stateChanged()
                     updateStatus()
                     return true

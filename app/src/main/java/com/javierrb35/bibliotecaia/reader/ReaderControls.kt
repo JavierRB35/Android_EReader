@@ -10,10 +10,14 @@ import com.google.android.material.button.MaterialButton
 /**
  * At the very start of a text there is nothing left to scroll, so the bar would hide the first lines.
  * While it is on screen the page is drawn lower: no layout, no scroll, the reading point stays.
+ * A chapter opens either at the top or, from the index, with its first line at the edge (scrolled
+ * by the padding): in both cases that line ends up right below the bar.
+ * The text moves, not the scroll: a drag puts the bar away, and a scroll that moves under the
+ * finger takes that for a drag backwards.
  */
 internal fun clearTopBar(scroll: android.view.View, text: android.view.View, bar: android.view.View, hidden: Boolean) {
-    scroll.translationY = if (hidden) 0f
-        else (bar.height - text.paddingTop / 2 - scroll.scrollY).coerceAtLeast(0).toFloat()
+    text.translationY = if (hidden) 0f
+        else (bar.height - kotlin.math.abs(scroll.scrollY - text.paddingTop)).coerceAtLeast(0).toFloat()
 }
 
 /** One reader action: icon over label. Five of them share the width, so none is cut on a narrow phone. */
