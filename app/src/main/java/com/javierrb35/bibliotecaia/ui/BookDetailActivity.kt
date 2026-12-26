@@ -676,16 +676,28 @@ class BookDetailActivity : AppCompatActivity() {
         }
     }
 
+    /** The status bar joins the hint of colour, or it would end in a black edge. */
+    private fun showAmbient(color: Int) {
+        (findViewById<View>(R.id.bookDetailScroll).parent as View).background = CoverArt.ambient(this, color)
+        window.statusBarColor = CoverArt.ambientColor(color)
+    }
+
     /** The cover never blocks the screen: it arrives after the data, or the initial stays. */
     private fun showCover(b: BookEntity) {
+        findViewById<View>(R.id.txtDetailCoverFallback).background = CoverArt.binding(this, b, framed = false)
+        if (findViewById<android.widget.ImageView>(R.id.imgDetailCover).drawable == null)
+            showAmbient(CoverArt.cloth(b.authors, b.title))
         lifecycleScope.launch {
             val bitmap = try {
                 BookCoverLoader.load(applicationContext, b)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) { null }
-            if (bitmap != null && book?.id == b.id)
+            if (bitmap != null && book?.id == b.id) {
                 findViewById<android.widget.ImageView>(R.id.imgDetailCover).setImageBitmap(bitmap)
+                findViewById<View>(R.id.txtDetailCoverFallback).visibility = View.INVISIBLE
+                showAmbient(CoverArt.averageColor(bitmap))
+            }
         }
     }
 

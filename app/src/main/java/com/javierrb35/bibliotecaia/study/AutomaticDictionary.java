@@ -2,7 +2,6 @@ package com.javierrb35.bibliotecaia.study;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Handler;
@@ -31,6 +30,17 @@ public final class AutomaticDictionary {
     private Runnable pending;
     private Future<?> running;
     private long generation;
+    /** The reading theme, not the phone's; read on every lookup because it can change meanwhile. */
+    private void paint() {
+        int[] colors=com.javierrb35.bibliotecaia.reader.ReaderDialogs.panelColors(activity);
+        GradientDrawable bg=new GradientDrawable();
+        bg.setColor(colors[0]);
+        bg.setCornerRadii(new float[]{dp(18),dp(18),dp(18),dp(18),0,0,0,0});
+        panel.setBackground(bg);
+        title.setTextColor(colors[1]);
+        result.setTextColor(colors[1]);
+        source.setTextColor(colors[3]);
+    }
     interface Lookup { DictionaryLookup.Entry find(String word) throws Exception; }
 
     public AutomaticDictionary(Activity activity) { this(activity,DictionaryLookup::lookup); }
@@ -43,21 +53,15 @@ public final class AutomaticDictionary {
         panel.setTag("automatic-dictionary-panel");
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(18),dp(12),dp(18),dp(12));
-        boolean dark=(activity.getResources().getConfiguration().uiMode & 48)==32;
-        int fg=dark?Color.WHITE:Color.rgb(32,32,32);
-        GradientDrawable bg=new GradientDrawable();
-        bg.setColor(dark?Color.rgb(35,35,35):Color.rgb(250,250,250));
-        bg.setCornerRadii(new float[]{dp(18),dp(18),dp(18),dp(18),0,0,0,0});
-        panel.setBackground(bg);
         panel.setElevation(dp(12));
         panel.setFocusable(false);
         panel.setClickable(false);
         title=new TextView(activity);
-        title.setTextSize(19); title.setTextColor(fg);
+        title.setTextSize(19);
         title.setTypeface(null,android.graphics.Typeface.BOLD);
         panel.addView(title);
         result=new TextView(activity);
-        result.setTextSize(15); result.setTextColor(fg);
+        result.setTextSize(15);
         ScrollView scroll=new ScrollView(activity);
         scroll.setFocusable(false);
         scroll.addView(result);
@@ -67,7 +71,7 @@ public final class AutomaticDictionary {
         result.setVerticalScrollBarEnabled(true);
         result.setMovementMethod(new android.text.method.ScrollingMovementMethod());
         source=new TextView(activity);
-        source.setTextSize(12); source.setTextColor(fg);
+        source.setTextSize(12);
         panel.addView(source);
         source.setVisibility(View.GONE);
         source.setFocusable(false);
@@ -81,6 +85,7 @@ public final class AutomaticDictionary {
         clear();
         selected=word;
         final long token=generation;
+        paint();
         title.setText(word);
         result.setText("Buscando definición…");
         source.setVisibility(View.GONE);

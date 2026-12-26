@@ -114,11 +114,15 @@ class KnowledgeActivity : AppCompatActivity() {
         brand.addView(TextView(this).apply {
             text = "Conocimiento"
             textSize = 26f
-            typeface = Typeface.SERIF
+            setTypeface(EditorialTypeface.serif(context), Typeface.BOLD)
             setTextColor(getColor(R.color.bia_text))
             androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        val menuButton = button("⋮", "Opciones de conocimiento") {}
+        val menuButton = button("⋮", "Opciones de conocimiento") {}.apply {
+            quiet()
+            textSize = 20f
+            setPadding(0, 0, 0, 0)
+        }
         menuButton.setOnClickListener {
             PopupMenu(this, menuButton).apply {
                 menu.add("Nueva idea")
@@ -227,12 +231,7 @@ class KnowledgeActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Cerrar", null)
                 .show()
-        }.apply {
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.bia_surface))
-            setTextColor(getColor(R.color.bia_text))
-            strokeWidth = dp(1)
-            strokeColor = ColorStateList.valueOf(getColor(R.color.bia_outline))
-        }
+        }.apply { secondary() }
         actionsRow.addView(bookIndex, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = dp(4)
         })
@@ -251,7 +250,7 @@ class KnowledgeActivity : AppCompatActivity() {
                     authorFilter.value = if (index == 0) "" else authors[index - 1]
                     dialog.dismiss()
                 }.setNegativeButton("Cerrar", null).show()
-        }
+        }.apply { secondary() }
         controls.addView(authorButton, LinearLayout.LayoutParams(-1, -2))
         val filterTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         filterTools.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
@@ -262,7 +261,7 @@ class KnowledgeActivity : AppCompatActivity() {
                     sortFilter.value = options[index]
                     dialog.dismiss()
                 }.setNegativeButton("Cerrar", null).show()
-        }.apply { textSize = 12f }
+        }.apply { quiet(); textSize = 12f }
         filterTools.addView(sortButton, LinearLayout.LayoutParams(-2, -2))
         val clearButton = button("Limpiar", "Limpiar filtros de conocimiento") {
             searchInput.setText("")
@@ -271,7 +270,7 @@ class KnowledgeActivity : AppCompatActivity() {
             sortFilter.value = KnowledgeBookIndex.Sort.MODIFIED
             authorFilter.value = ""
             updateTabs("ALL")
-        }.apply { textSize = 12f }
+        }.apply { quiet(); textSize = 12f }
         filterTools.addView(clearButton, LinearLayout.LayoutParams(-2, -2))
         controls.addView(filterTools)
         root.addView(controls)
@@ -515,6 +514,17 @@ class KnowledgeActivity : AppCompatActivity() {
         text = title; contentDescription = description; minHeight = dp(48)
         isAllCaps = false; cornerRadius = dp(16)
         setOnClickListener { action() }
+    }
+    /** «Nueva nota» is the one gold button of the screen; the filters step back. */
+    private fun MaterialButton.secondary() {
+        backgroundTintList = ColorStateList.valueOf(getColor(R.color.bia_surface))
+        setTextColor(getColor(R.color.bia_text))
+        strokeWidth = dp(1)
+        strokeColor = ColorStateList.valueOf(getColor(R.color.bia_outline))
+    }
+    private fun MaterialButton.quiet() {
+        backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+        setTextColor(getColor(R.color.bia_accent))
     }
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

@@ -5,19 +5,19 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="8dp" android:gravity="center_vertical">
         <com.javierrb35.bibliotecaia.ui.BookCoverFrame android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:background="@drawable/bg_premium_cover" android:clipToOutline="true">
             <LinearLayout android:id="@+id/coverFallback" android:layout_width="match_parent" android:layout_height="match_parent"
-                android:orientation="vertical" android:gravity="center" android:padding="10dp" android:importantForAccessibility="noHideDescendants">
+                android:orientation="vertical" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="8dp" android:paddingBottom="40dp" android:importantForAccessibility="noHideDescendants">
                 <com.javierrb35.bibliotecaia.ui.EditorialTextView android:id="@+id/txtCoverTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:fontFamily="serif" android:textSize="17sp" android:textColor="@color/bia_text" android:gravity="center" android:maxLines="4" android:ellipsize="end"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                    android:text="@string/bia_no_cover" android:textColor="@color/bia_text_secondary" android:textAppearance="@style/TextAppearance.BibliotecaIA.Overline"/>
+                <TextView android:id="@+id/txtCoverAuthor" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:textSize="11sp" android:textColor="@color/bia_accent" android:gravity="center" android:maxLines="2" android:ellipsize="end"/>
             </LinearLayout>
             <ImageView android:id="@+id/imgBookCover" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
             <ImageButton android:id="@+id/btnBookDownload" android:layout_width="48dp" android:layout_height="48dp"
-                android:layout_gravity="top|end" android:padding="14dp" android:src="@drawable/ic_ux_download"
+                android:layout_gravity="bottom|end" android:padding="14dp" android:src="@drawable/ic_ux_download"
                 android:scaleType="fitCenter" android:background="@drawable/bg_download_badge" android:visibility="gone"/>
         </com.javierrb35.bibliotecaia.ui.BookCoverFrame>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"  android:paddingTop="8dp" android:orientation="vertical">
-            <TextView android:id="@+id/txtBookFormat" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.BibliotecaIA.Overline" android:textColor="@color/bia_accent"/>
+            <TextView android:id="@+id/txtBookFormat" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.BibliotecaIA.Overline" android:textStyle="normal" android:letterSpacing="0.02" android:textColor="@color/bia_text_secondary"/>
             <TextView android:id="@+id/txtBookTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
                 android:textAppearance="@style/TextAppearance.BibliotecaIA.CardTitle" android:textColor="@color/bia_text" android:maxLines="2" android:ellipsize="end"/>
             <TextView android:id="@+id/txtBookAuthors" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
@@ -25,7 +25,7 @@
             <TextView android:id="@+id/txtBookProgress" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
                 android:textSize="11sp" android:textColor="@color/bia_text_secondary"/>
             <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/bookProgress" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="4dp" android:indeterminate="false" android:max="100" app:trackThickness="3dp" app:trackColor="@color/bia_outline"/>
+                android:layout_marginTop="4dp" android:indeterminate="false" android:max="100" app:trackThickness="3dp" app:trackStopIndicatorSize="0dp" app:trackColor="@color/bia_outline"/>
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

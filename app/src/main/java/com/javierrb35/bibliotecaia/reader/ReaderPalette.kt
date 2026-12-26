@@ -13,10 +13,13 @@ internal enum class ReaderPalette(
     val background: Int, val foreground: Int, val secondary: Int,
     val accent: Int, val chrome: Int, val light: Boolean
 ) {
-    OLED(0xff000000.toInt(), 0xffddd4c2.toInt(), 0xff9a9387.toInt(), 0xffe9c282.toInt(), 0xff0a0a09.toInt(), false),
+    OLED(0xff000000.toInt(), 0xffddd4c2.toInt(), 0xff9a9387.toInt(), 0xffe9c282.toInt(), 0xff171614.toInt(), false),
     NIGHT(0xff181a1b.toInt(), 0xffe0d8c8.toInt(), 0xff9c9588.toInt(), 0xffe9c282.toInt(), 0xff202325.toInt(), false),
     SEPIA(0xfff1e5cc.toInt(), 0xff332b20.toInt(), 0xff6b5d49.toInt(), 0xff7a4a12.toInt(), 0xffe8dabc.toInt(), true),
     LIGHT(0xfffaf8f2.toInt(), 0xff24221f.toInt(), 0xff6a655c.toInt(), 0xff8a5a12.toInt(), 0xfff0ede4.toInt(), true);
+
+    /** Behind an underlined passage: visible, but quieter than the tint of a written note. */
+    val highlight get() = accent and 0x00ffffff or if (light) 0x2e000000 else 0x33000000
 
     fun applySystemBars(window: Window) {
         window.statusBarColor = background

@@ -1,0 +1,18 @@
+- Lector: «Aa» es ahora un panel que se queda abierto y deja ver la página detrás. Además del tema y el tamaño, permite elegir el tipo de letra, el espacio entre líneas, los márgenes y el brillo al leer. Vale igual para EPUB y MOBI.
+- Lector: los botones caben siempre en la pantalla, con icono y nombre. «Diseño original» y «Texto adaptable» pasan al panel «Aa», y al cambiar de uno a otro ya no vuelves al principio del capítulo.
+- «Escuchar» empieza por lo que tienes en pantalla, no por el principio del capítulo. Puedes pausar, saltar de párrafo, cambiar la velocidad y programar el apagado. El párrafo que suena se marca y la página avanza sola.
+- «Volver a donde leías»: aparece después de saltar desde el índice, la búsqueda, una nota o la barra del capítulo.
+- Búsqueda dentro del libro: cada resultado abre su propio pasaje y lo marca unos segundos. Antes podía llevar a otra aparición de la misma palabra en el capítulo.
+- Índice: en los libros con varios capítulos en un mismo archivo, cada entrada abre su capítulo y no el principio del archivo.
+- El pie del lector dice cuánto queda, aproximadamente, del capítulo (EPUB) o del libro (MOBI).
+- Opción para pasar página con los botones de volumen, en el panel «Aa».
+- Los subrayados se ven mejor: llevan un fondo suave además de la línea.
+- Los paneles de definiciones usan los colores del tema de lectura.
+- Biblioteca: los libros sin portada muestran una encuadernación lisa con su título y su autor; los de un mismo autor comparten color.
+- Ficha del libro: la parte de arriba toma un matiz del color de la portada.
+- Biblioteca: el botón de descarga ya no tapa el título de la portada, los filtros respiran bajo el buscador y los datos del libro pesan menos que su título.
+- Conocimiento: solo «Nueva nota» es un botón dorado; los filtros pasan a un segundo plano.
+- Menús y diálogos con los tonos cálidos de la app, y títulos con la misma letra en todas las pantallas.
+- Al tocar una nota del texto, editar va antes que eliminar.
+- En tabletas y en horizontal, las líneas del lector ya no ocupan todo el ancho.
+- Al mostrar los controles al principio de un capítulo, las primeras líneas del «Texto adaptable» ya no quedan tapadas por la barra.

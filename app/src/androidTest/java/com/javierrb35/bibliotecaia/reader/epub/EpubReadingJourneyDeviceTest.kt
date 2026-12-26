@@ -101,13 +101,19 @@ class EpubReadingJourneyDeviceTest {
         }
     }
 
-    private fun findToggle(root: View): TextView? {
-        if (root is TextView && root.text in listOf("Diseño original", "Texto adaptable")) return root
-        if (root is ViewGroup) for (i in 0 until root.childCount) {
-            findToggle(root.getChildAt(i))?.let { return it }
+    /** «Aa» offers the other layout: the one named here is the layout NOT in use. */
+    private fun switchLayout(activity: EpubReaderActivity, to: String) {
+        instrumentation.runOnMainSync {
+            EpubReaderActivity::class.java.getDeclaredMethod("settings")
+                .apply { isAccessible = true }.invoke(activity)
         }
-        return null
+        onView(withText(to)).inRoot(isDialog())
+            .perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
     }
+
+    private fun adaptable(activity: EpubReaderActivity): Boolean =
+        EpubReaderActivity::class.java.getDeclaredField("nativeMode")
+            .apply { isAccessible = true }.getBoolean(activity)
 
     @Test fun historyPersistsInBothEpubSurfacesAndExcludesStoppedActivity() {
         val id = UUID.randomUUID().toString()
@@ -161,11 +167,11 @@ class EpubReadingJourneyDeviceTest {
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
                 scenario.onActivity { reader = it }
                 waitUntil("EPUB must regain foreground focus after stop") { reader.hasWindowFocus() }
-                scenario.onActivity { requireNotNull(findToggle(it.window.decorView)).performClick() }
+                switchLayout(reader, "Diseño original")
                 waitUntil("Original layout must actually be visible and focused") {
                     reader.hasWindowFocus() && chapterLoader(reader).visibility == View.GONE &&
                         reader.findViewById<View>(R.id.epub_navigator).isShown &&
-                        findToggle(reader.window.decorView)?.text == "Texto adaptable"
+                        !adaptable(reader)
                 }
                 val originalStart = System.currentTimeMillis()
                 scenario.onActivity { it.onUserInteraction() }
@@ -181,7 +187,7 @@ class EpubReadingJourneyDeviceTest {
                 waitUntil("Original layout must recover after recreation") {
                     reader.hasWindowFocus() && chapterLoader(reader).visibility == View.GONE &&
                         reader.findViewById<View>(R.id.epub_navigator).isShown &&
-                        findToggle(reader.window.decorView)?.text == "Texto adaptable"
+                        !adaptable(reader)
                 }
                 val recreatedStart = System.currentTimeMillis()
                 scenario.onActivity { it.onUserInteraction() }
@@ -300,16 +306,15 @@ class EpubReadingJourneyDeviceTest {
             onView(withText("Leer anotación")).inRoot(isDialog()).perform(click())
             onView(withText("Nota EPUB real")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Cerrar")).inRoot(isDialog()).perform(click())
-            val switch = requireNotNull(findToggle(reopened.window.decorView))
-            instrumentation.runOnMainSync { switch.performClick() }
+            switchLayout(reopened, "Diseño original")
             waitUntil("Maquetación Readium was not shown after switching modes") {
                 reopened.findViewById<View>(R.id.epub_navigator).visibility == View.VISIBLE &&
-                    switch.text == "Texto adaptable"
+                    !adaptable(reopened)
             }
-            instrumentation.runOnMainSync { switch.performClick() }
+            switchLayout(reopened, "Texto adaptable")
             waitUntil("Native EPUB mode must be really visible and ready before a touch") {
                 val text = reopened.findViewById<TextView>(R.id.epub_native_text)
-                switch.text == "Diseño original" && text.isShown &&
+                adaptable(reopened) && text.isShown &&
                     chapterLoader(reopened).visibility == View.GONE &&
                     reopened.hasWindowFocus() && marked(text.text, quote)
             }

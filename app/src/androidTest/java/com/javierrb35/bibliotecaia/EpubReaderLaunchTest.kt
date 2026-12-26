@@ -265,10 +265,11 @@ class EpubReaderLaunchTest {
             instrumentation.runOnMainSync {
                 val method = EpubReaderActivity::class.java.getDeclaredMethod(
                     "showNativeChapter", Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType, String::class.java,
+                    Int::class.javaPrimitiveType, org.readium.r2.shared.publication.Locator::class.java,
+                    String::class.java,
                     Double::class.javaObjectType, Boolean::class.javaPrimitiveType)
                 method.isAccessible = true
-                method.invoke(opened, bookmarkChapterIdx, bookmarkOffset, null, null, false)
+                method.invoke(opened, bookmarkChapterIdx, bookmarkOffset, null, null, null, false)
             }
             var visited = false
             for (step in 0 until 150) {
@@ -421,7 +422,8 @@ class EpubReaderLaunchTest {
             Thread.sleep(500)
             val show = EpubReaderActivity::class.java.getDeclaredMethod(
                 "showNativeChapter", Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType, String::class.java,
+                Int::class.javaPrimitiveType, org.readium.r2.shared.publication.Locator::class.java,
+                String::class.java,
                 Double::class.javaObjectType, Boolean::class.javaPrimitiveType)
             show.isAccessible = true
             val index = EpubReaderActivity::class.java.getDeclaredField("nativeIndex")
@@ -431,7 +433,7 @@ class EpubReaderLaunchTest {
                 // superficie en el mismo instante, ya no se vuelve a dibujar.
                 opened.findViewById<android.widget.TextView>(R.id.epub_native_text).invalidate()
                 // El mismo capítulo: mismo texto, misma altura, ningún layout nuevo.
-                show.invoke(opened, index.getInt(opened), 0, null, null, false)
+                show.invoke(opened, index.getInt(opened), 0, null, null, null, false)
             }
             assertTrue("El capítulo debe volver a mostrarse sin esperar a otro gesto", awaitShown())
         } finally {
@@ -474,7 +476,8 @@ class EpubReaderLaunchTest {
             val restoringField = EpubReaderActivity::class.java.getDeclaredField("nativeRestoring").apply { isAccessible = true }
             val show = EpubReaderActivity::class.java.getDeclaredMethod(
                 "showNativeChapter", Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType, String::class.java,
+                Int::class.javaPrimitiveType, org.readium.r2.shared.publication.Locator::class.java,
+                String::class.java,
                 Double::class.javaObjectType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
             val turn = EpubReaderActivity::class.java.getDeclaredMethod(
                 "turnNativePage", Int::class.javaPrimitiveType).apply { isAccessible = true }
@@ -493,7 +496,7 @@ class EpubReaderLaunchTest {
                 return false
             }
             assertTrue("El lector debe abrir", awaitChapter(0))
-            instrumentation.runOnMainSync { show.invoke(opened, longChapter, 0, null, null, false) }
+            instrumentation.runOnMainSync { show.invoke(opened, longChapter, 0, null, null, null, false) }
             assertTrue("El capítulo largo debe mostrarse", awaitChapter(longChapter))
             instrumentation.waitForIdleSync()
 

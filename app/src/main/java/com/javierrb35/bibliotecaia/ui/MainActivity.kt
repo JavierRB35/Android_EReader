@@ -586,6 +586,8 @@ class MainActivity : AppCompatActivity() {
                 // Without a cover, the initial (the title is already beside it at a readable size).
                 findViewById<TextView>(R.id.txtRecentCoverFallback).text =
                     latest.title.trim().take(1).uppercase()
+                findViewById<View>(R.id.txtRecentCoverFallback).background =
+                    CoverArt.binding(this@MainActivity, latest, framed = false)
                 val coverView = findViewById<ImageView>(R.id.imgRecentCover)
                 coverView.setImageDrawable(null)
                 card.contentDescription = getString(
@@ -601,7 +603,11 @@ class MainActivity : AppCompatActivity() {
                     // A missing/corrupt original cannot crash the home screen.
                     null
                 }
-                if (bitmap != null && !isDestroyed) coverView.setImageBitmap(bitmap)
+                if (bitmap != null && !isDestroyed) {
+                    coverView.setImageBitmap(bitmap)
+                    findViewById<View>(R.id.txtRecentCoverFallback).background = null
+                    findViewById<TextView>(R.id.txtRecentCoverFallback).text = ""
+                }
             }
         }
     }

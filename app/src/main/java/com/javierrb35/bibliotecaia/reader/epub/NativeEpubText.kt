@@ -32,7 +32,14 @@ internal object NativeEpubText {
      * recorded: [headings] only says which of its lines were h1..h6 in the book.
      */
     data class Chapter(val href: String, val title: String, val text: String,
-                       val headings: List<Heading> = emptyList())
+                       val headings: List<Heading> = emptyList(),
+                       /** Where each element with an id starts: many books keep several chapters in one file. */
+                       val anchors: Map<String, Int> = emptyMap()) {
+        fun anchorOffset(href: String): Int? =
+            href.substringAfter('#', "").takeIf(String::isNotEmpty)?.let(anchors::get)
+    }
+
+    internal class Parsed(val text: String, val headings: List<Heading>, val anchors: Map<String, Int>)
 
     private const val MAX_SOURCE_BYTES = 4 * 1024 * 1024
     private const val MAX_TEXT_CHARS = 700_000
@@ -87,11 +94,12 @@ internal object NativeEpubText {
             val title = link.title?.takeIf(String::isNotBlank)
                 ?: document.title().takeIf(String::isNotBlank)
                 ?: "Capítulo"
-            val (text, headings) = readable(body)
+            val parsed = parse(body)
+            val text = parsed.text
             require(text.isNotBlank()) {
                 "Este capítulo no tiene texto seleccionable. Usa «Diseño original»."
             }
-            Chapter(link.url().toString(), title, text, headings).also { remember(publication, it) }
+            Chapter(link.url().toString(), title, text, parsed.headings, parsed.anchors).also { remember(publication, it) }
         }
 
     /** Deterministic normalization: offsets remain stable after reopening. */
@@ -105,7 +113,11 @@ internal object NativeEpubText {
      * located in it (a whole line, at or before where the traversal saw them), so a title
      * that cannot be placed with certainty is simply left unstyled.
      */
-    internal fun readable(root: Element): Pair<String, List<Heading>> {
+    internal fun readable(root: Element): Pair<String, List<Heading>> =
+        parse(root).let { it.text to it.headings }
+
+    internal fun parse(root: Element): Parsed {
+        val ids = LinkedHashMap<String, Int>()
         val result = StringBuilder()
         // level, start and end in the raw builder
         val seen = ArrayList<IntArray>()
@@ -122,7 +134,10 @@ internal object NativeEpubText {
                             result.append(value)
                         }
                     }
-                    is Element -> when (node.normalName()) {
+                    is Element -> {
+                      val id = node.id().ifEmpty { if (node.normalName() == "a") node.attr("name") else "" }
+                      if (id.isNotEmpty() && ids.size < MAX_ANCHORS) ids.putIfAbsent(id, result.length)
+                      when (node.normalName()) {
                         "br" -> result.append('\n')
                         "hr" -> result.append("\n\n")
                         "li" -> result.append("\n• ")
@@ -131,6 +146,7 @@ internal object NativeEpubText {
                                 result.last() != '\n') result.append("\n\n")
                             headingLevel(node)?.let { open.addLast(intArrayOf(it, result.length, -1)) }
                         }
+                      }
                     }
                 }
             }
@@ -147,10 +163,36 @@ internal object NativeEpubText {
         require(result.length <= MAX_TEXT_CHARS) { "El capítulo supera el límite de texto nativo." }
         val raw = result.toString()
         val text = normalized(raw).trim()
-        return text to locateHeadings(raw, text, seen)
+        return Parsed(text, locateHeadings(raw, text, seen), locateAnchors(raw, text, ids))
     }
 
     private const val MAX_HEADINGS = 200
+    private const val MAX_ANCHORS = 20_000
+
+    /**
+     * Normalization only touches white space, so the n-th visible character is the same in
+     * [raw] and in [text]: one pass over both turns every raw position into a text offset.
+     */
+    private fun locateAnchors(raw: String, text: String, ids: Map<String, Int>): Map<String, Int> {
+        if (ids.isEmpty()) return emptyMap()
+        val located = HashMap<String, Int>(ids.size * 2)
+        var rawAt = 0
+        var at = 0
+        // The traversal records them in document order, so their positions only grow.
+        for ((id, position) in ids) {
+            while (rawAt < position && rawAt < raw.length) {
+                if (!raw[rawAt].isWhitespace()) {
+                    while (at < text.length && text[at].isWhitespace()) at++
+                    at++
+                }
+                rawAt++
+            }
+            var start = at.coerceAtMost(text.length)
+            while (start < text.length && text[start].isWhitespace()) start++
+            located[id] = start.coerceAtMost(text.length)
+        }
+        return located
+    }
 
     private fun headingLevel(node: Element): Int? = node.normalName().let { name ->
         if (name.length == 2 && name[0] == 'h' && name[1] in '1'..'6') name[1] - '0' else null
