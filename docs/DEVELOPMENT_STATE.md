@@ -6,7 +6,8 @@
 - **Saltos:** `ReturnPoint`/`ReturnChip`. Búsqueda: `EpubSearchMatch` elige la aparición por su contexto. Índice: `NativeEpubText.Chapter.anchors` sitúa cada `id` en el texto sin cambiar ningún carácter.
 - **Portadas:** `ui/CoverArt` (encuadernación sin imagen inventada y matiz de la ficha); se retira el rótulo «SIN PORTADA», la descripción accesible sigue diciendo «portada no disponible».
 - **Tiempo restante:** `ReadingTimeLeft`, 230 palabras por minuto fijas; no mide ni guarda nada.
-- **Verificación:** pruebas JVM, emulador API 34 y CI del PR; el detalle figura en el PR
+- **Pendiente conocido:** en «Diseño original», la barra tapa el título al principio del capítulo mientras se ven los controles.
+- **Verificación:** 433 pruebas JVM y las clases de lector, anotación y biblioteca en emulador API 34 sin fallos; CI del PR 257. Pendiente: teléfono, y oír la voz (el emulador no tiene sonido)
 
 # Revisión de UX para la 1.0: tanda 5, la última (23/12/2026)
 

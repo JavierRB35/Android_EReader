@@ -15,3 +15,4 @@
 - Menús y diálogos con los tonos cálidos de la app, y títulos con la misma letra en todas las pantallas.
 - Al tocar una nota del texto, editar va antes que eliminar.
 - En tabletas y en horizontal, las líneas del lector ya no ocupan todo el ancho.
+- Al mostrar los controles al principio de un capítulo, las primeras líneas del «Texto adaptable» ya no quedan tapadas por la barra.
