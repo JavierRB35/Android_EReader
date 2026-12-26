@@ -88,6 +88,8 @@ internal object ReaderSettingsPanel {
             setStroke(dp(if (strong) 2 else 1), stroke)
         }
         fun row(views: List<View>) = LinearLayout(activity).apply {
+            // With baselines, a repaint measured the options taller than their row and cut them.
+            isBaselineAligned = false
             views.forEachIndexed { index, view ->
                 addView(view, LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(8) })
             }
