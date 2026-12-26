@@ -207,14 +207,19 @@ internal object ReaderSettingsPanel {
 
         val tallest = (activity.resources.displayMetrics.heightPixels * .5f).toInt()
         val scroll = object : ScrollView(activity) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(tallest, View.MeasureSpec.AT_MOST))
+            // Never more than the dialog has left: past that, a small screen cut the last rows.
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val room = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED) tallest
+                    else minOf(tallest, View.MeasureSpec.getSize(heightMeasureSpec))
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.AT_MOST))
+            }
         }.apply {
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(20))
             addView(column)
         }
         dialog = MaterialAlertDialogBuilder(activity).setTitle(title()).setView(scroll)
+            .setBackgroundInsetTop(dp(16)).setBackgroundInsetBottom(dp(16))
             .setNegativeButton(R.string.reader_settings_done, null).create()
         dialog.window?.apply {
             setGravity(Gravity.BOTTOM)
