@@ -20,6 +20,7 @@
     <string name="reader_brightness_system">El del teléfono</string>
     <string name="reader_volume_keys">Pasar página con los botones de volumen</string>
     <string name="reader_return">Volver a donde leías</string>
+    <string name="reader_plate">Esta parte no tiene texto. Tócala para verla en «Diseño original».</string>
     <string name="reader_layout_original">Diseño original</string>
     <string name="reader_layout_original_detail">Muestra imágenes, tablas y la maquetación del libro.</string>
     <string name="reader_layout_adaptable">Texto adaptable</string>
@@ -27,7 +28,7 @@
     <string name="reader_pages">Cambiar a páginas</string>
     <string name="reader_pages_detail">Pasa página de lado, sin desplazamiento.</string>
     <string name="reader_scroll">Desplazamiento vertical</string>
-    <string name="reader_scroll_detail">El capítulo se lee de arriba abajo, sin cortes.</string>
+    <string name="reader_scroll_detail">Todo el libro de corrido, de arriba abajo. Deslizar de lado cambia de capítulo.</string>
     <string name="speech_pause">Pausar la lectura en voz alta</string>
     <string name="speech_resume">Seguir leyendo en voz alta</string>
     <string name="speech_previous">Párrafo anterior</string>

@@ -15,9 +15,11 @@ import com.google.android.material.button.MaterialButton
  * The text moves, not the scroll: a drag puts the bar away, and a scroll that moves under the
  * finger takes that for a drag backwards.
  */
-internal fun clearTopBar(scroll: android.view.View, text: android.view.View, bar: android.view.View, hidden: Boolean) {
+internal fun clearTopBar(scroll: android.view.View, text: android.view.View, bar: android.view.View, hidden: Boolean,
+                         /** Where the first line starts: in a column of chapters, that of the visible one. */
+                         firstLine: Int = text.paddingTop) {
     text.translationY = if (hidden) 0f
-        else (bar.height - kotlin.math.abs(scroll.scrollY - text.paddingTop)).coerceAtLeast(0).toFloat()
+        else (bar.height - kotlin.math.abs(scroll.scrollY - firstLine)).coerceAtLeast(0).toFloat()
 }
 
 /** One reader action: icon over label. Five of them share the width, so none is cut on a narrow phone. */

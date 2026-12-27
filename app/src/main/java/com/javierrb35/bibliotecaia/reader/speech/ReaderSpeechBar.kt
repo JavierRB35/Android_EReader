@@ -106,7 +106,7 @@ internal class ReaderSpeechBar(context: Context, private val speech: ReaderSpeec
 }
 
 /** Marks the paragraph being read aloud and keeps it on screen. Changes no character of the text. */
-internal class SpokenPassage(private val text: TextView, private val scroll: ScrollView) {
+internal class SpokenPassage(private var text: TextView, private val scroll: ScrollView) {
     private class Mark(color: Int) : BackgroundColorSpan(color)
     private var mark: Mark? = null
 
@@ -114,6 +114,25 @@ internal class SpokenPassage(private val text: TextView, private val scroll: Scr
     var following = false
         private set
     private var last = 0
+
+    /** The voice goes on in another text of the same scroll. */
+    fun follow(next: TextView) {
+        if (next === text) return
+        clear()
+        text = next
+        last = 0
+    }
+
+    /** Adds up [of] for the text and everything around it inside the scroll. */
+    private fun inScroll(of: (View) -> Int): Int {
+        var total = 0
+        var at: View = text
+        while (at !== scroll) {
+            total += of(at)
+            at = at.parent as? View ?: return total
+        }
+        return total
+    }
 
     fun segment(start: Int, end: Int, palette: ReaderPalette) {
         clear()
@@ -137,13 +156,14 @@ internal class SpokenPassage(private val text: TextView, private val scroll: Scr
         val layout = text.layout ?: return
         if (text.isLayoutRequested || text.hasSelection()) return
         val line = layout.getLineForOffset(offset.coerceIn(0, text.length()))
-        val top = layout.getLineTop(line) + text.totalPaddingTop
-        val bottom = layout.getLineBottom(line) + text.totalPaddingTop
+        val start = inScroll { it.top } + text.totalPaddingTop
+        val top = layout.getLineTop(line) + start
+        val bottom = layout.getLineBottom(line) + start
         // «Párrafo anterior» or a new chapter: the voice itself went back, so the page does too.
         val wentBack = offset < last
         last = offset
         // At the start of a chapter the page is drawn lower while the bars are shown (clearTopBar).
-        val lowered = text.translationY.toInt()
+        val lowered = inScroll { it.translationY.toInt() }
         val visibleBottom = scroll.scrollY + scroll.height - coveredBottom - lowered
         // Text runs underneath the reader's bars, so a line can be on the page and yet not be seen.
         val target = (top - coveredTop).coerceAtLeast(0)

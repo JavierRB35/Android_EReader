@@ -2,9 +2,12 @@ package com.javierrb35.bibliotecaia.reader.annotations
 
 import android.content.Context
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.os.SystemClock
+import com.javierrb35.bibliotecaia.reader.gestures.ColumnLines
 import com.javierrb35.bibliotecaia.reader.gestures.HorizontalSwipeGesture
+import com.javierrb35.bibliotecaia.reader.gestures.ReaderPaging
 import android.widget.ScrollView
 import android.widget.TextView
 import com.javierrb35.bibliotecaia.data.AnnotationEntity
@@ -29,12 +32,13 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
     // remains Android's own selection gesture at its configured timeout.
     private val shortTapMs = ViewConfiguration.getLongPressTimeout()
     private val horizontalTolerance = 5f * resources.displayMetrics.density
-    private var textView: TextView? = null
-    private var edgeSelection: EdgeSelectionController? = null
+    /** One text of the column with its own marks and its own selection handles. */
+    private class Attached(val text: TextView, val marksAt: (Int) -> List<AnnotationEntity>,
+                           val edge: EdgeSelectionController)
+    private val texts = ArrayList<Attached>()
     private var selectionGesture = false
     internal fun selectionGripCenterOnScreen(leading: Boolean): Pair<Float, Float>? =
-        edgeSelection?.gripCenterOnScreen(leading)
-    private var marksAt: ((Int) -> List<AnnotationEntity>)? = null
+        texts.firstNotNullOfOrNull { it.edge.gripCenterOnScreen(leading) }
     private var onMarkTap: ((List<AnnotationEntity>) -> Unit)? = null
     private var onUnmarkedTap: (() -> Unit)? = null
     private var onMarkedLongPress: ((List<AnnotationEntity>) -> Unit)? = null
@@ -61,26 +65,147 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         else -> 0
     }
 
+    /** Whether the last short tap fell on [view], which may be any descendant. */
+    internal fun tappedOn(view: View): Boolean {
+        if (!view.isShown) return false
+        val here = IntArray(2)
+        val there = IntArray(2)
+        getLocationOnScreen(here)
+        view.getLocationOnScreen(there)
+        return startY + here[1] >= there[1] && startY + here[1] < there[1] + view.height
+    }
+
+    /** Separators between chapters: a page turn never cuts one nor passes over it. */
+    internal var separators: () -> List<View> = { emptyList() }
+
+    /** Where [view], any descendant, starts in the scrolled content. */
+    internal fun topInContent(view: View): Int {
+        var top = 0
+        var at: View = view
+        while (at !== this) {
+            top += at.top
+            at = at.parent as? View ?: return top
+        }
+        return top
+    }
+
+    internal val maxScroll: Int
+        get() = ((getChildAt(0)?.height ?: 0) - (height - paddingTop - paddingBottom)).coerceAtLeast(0)
+
+    // A chapter added or removed above the reader must not move what is on screen.
+    private var steady: View? = null
+    private var steadyTop = 0
+
+    /** True while a layout corrects the scroll: nobody has moved, the content above has changed. */
+    internal var adjusting = false
+        private set
+
+    /** Until the next layout is done, [view] stays exactly where it is seen now. */
+    internal fun keepInPlace(view: View) {
+        if (steady != null) return
+        steady = view
+        steadyTop = topInContent(view)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val anchor = steady
+        steady = null
+        if (anchor == null) {
+            super.onLayout(changed, l, t, r, b)
+            return
+        }
+        // The layout itself may first clamp the scroll to the new height: start from the old value.
+        val before = scrollY
+        adjusting = true
+        try {
+            super.onLayout(changed, l, t, r, b)
+            if (anchor.isAttachedToWindow) scrollTo(0, before + topInContent(anchor) - steadyTop)
+            // Under a resting finger the text has not moved either: it is still a tap.
+            startScrollY += scrollY - before
+        } finally { adjusting = false }
+    }
+
+    /** A chapter may have just joined: what is asked now must not wait for the next frame. */
+    private fun layoutNow() {
+        if (!isLayoutRequested || isInLayout || width <= 0 || height <= 0) return
+        measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        layout(left, top, right, bottom)
+    }
+
+    private var touching = false
+    private var lastMove = 0L
+
+    /** Neither a finger nor a fling is moving the text. */
+    internal val still: Boolean
+        get() = !touching && SystemClock.uptimeMillis() - lastMove >= SETTLE_MS
+
+    /** Called on the main thread a moment after the text stops moving. */
+    internal var onSettled: (() -> Unit)? = null
+    private val settle = object : Runnable {
+        override fun run() {
+            if (touching) return // The release asks again.
+            if (still) onSettled?.invoke() else postDelayed(this, SETTLE_MS)
+        }
+    }
+
+    internal fun settleSoon() {
+        removeCallbacks(settle)
+        postDelayed(settle, SETTLE_MS)
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (adjusting) return
+        lastMove = SystemClock.uptimeMillis()
+        settleSoon()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(settle)
+        super.onDetachedFromWindow()
+    }
+
+    /** A cursor left by a tap is scrolled back into view by TextView's next pre-draw. Ranges stay. */
+    internal fun clearCursors() = texts.forEach { entry ->
+        val shown = entry.text.text as? android.text.Spannable ?: return@forEach
+        if (entry.text.selectionStart >= 0 && entry.text.selectionStart == entry.text.selectionEnd)
+            android.text.Selection.removeSelection(shown)
+    }
+
     /**
-     * Moves one screen forwards (1) or backwards (-1) inside the current text, on a line
-     * boundary. Returns false at the end or start, where the caller changes chapter.
+     * Moves one screen forwards (1) or backwards (-1) on a line boundary, across the chapters
+     * of the column. Returns false at its end or start, where the caller loads more.
      */
     fun pageBy(direction: Int): Boolean {
-        val text = textView ?: return false
-        val layout = text.layout ?: return false
-        val padTop = text.totalPaddingTop
-        val viewport = height - paddingTop - paddingBottom
-        val maxScroll = ((getChildAt(0)?.height ?: 0) - viewport).coerceAtLeast(0)
-        val target = if (direction > 0) com.javierrb35.bibliotecaia.reader.gestures.ReaderPaging.next(
-                scrollY, viewport, padTop, maxScroll, layout.lineCount,
+        layoutNow()
+        val parts = ArrayList<ColumnLines.Part>()
+        for (entry in texts.sortedBy { topInContent(it.text) }) {
+            val text = entry.text
+            val layout = text.layout ?: continue
+            parts += ColumnLines.Part(topInContent(text) + text.totalPaddingTop, layout.lineCount,
                 layout::getLineTop, layout::getLineBottom, layout::getLineForVertical)
-            else com.javierrb35.bibliotecaia.reader.gestures.ReaderPaging.previous(
-                scrollY, viewport, padTop, layout.lineCount,
-                layout::getLineTop, layout::getLineForVertical)
+        }
+        if (parts.isEmpty()) return false
+        val start = parts.first().top
+        for (line in separators()) {
+            val top = topInContent(line) + line.paddingTop
+            // The one above the first text opens nothing that could be read before it.
+            if (line.visibility == View.VISIBLE && line.height > 0 && top > start)
+                parts += ColumnLines.Part.single(top, line.height - line.paddingTop - line.paddingBottom)
+        }
+        val lines = ColumnLines(parts.sortedBy { it.top })
+        val viewport = height - paddingTop - paddingBottom
+        val target = if (direction > 0) ReaderPaging.next(
+                scrollY, viewport, lines.origin, maxScroll, lines.lineCount,
+                lines::lineTop, lines::lineBottom, lines::lineForVertical)
+            else ReaderPaging.previous(
+                scrollY, viewport, lines.origin, lines.lineCount,
+                lines::lineTop, lines::lineForVertical)
         target ?: return false
         // An edge tap leaves TextView's cursor on the tapped line, and its next pre-draw
         // scrolls that line back into view, undoing most of the turn. No range is selected here.
-        (text.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
+        texts.forEach { (it.text.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection) }
         scrollTo(0, target)
         return true
     }
@@ -95,10 +220,9 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         maySwipe: (() -> Boolean)? = null,
         onNavigationGesture: ((Boolean) -> Unit)? = null
     ) {
-        edgeSelection?.dispose()
-        textView = text
-        edgeSelection = EdgeSelectionController(this, text)
-        this.marksAt = marksAt
+        texts.forEach { it.edge.dispose() }
+        texts.clear()
+        add(text, marksAt)
         onMarkTap = onMarks
         this.onUnmarkedTap = onUnmarkedTap
         this.onMarkedLongPress = onMarkedLongPress
@@ -107,10 +231,25 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         this.onNavigationGesture = onNavigationGesture
     }
 
-    private fun at(x: Float, y: Float): List<AnnotationEntity> {
-        val text = textView ?: return emptyList()
-        val resolve = marksAt ?: return emptyList()
-        if (!text.isShown || text.width <= 0 || text.height <= 0) return emptyList()
+    /** One more text in the same column; the gestures given to [attach] serve all of them. */
+    fun add(text: TextView, marksAt: (Int) -> List<AnnotationEntity>) {
+        remove(text)
+        texts += Attached(text, marksAt, EdgeSelectionController(this, text))
+    }
+
+    fun remove(text: TextView) {
+        texts.filter { it.text === text }.forEach { it.edge.dispose() }
+        texts.removeAll { it.text === text }
+    }
+
+    private fun at(x: Float, y: Float): List<AnnotationEntity> =
+        texts.firstNotNullOfOrNull { marksIn(it, x, y) } ?: emptyList()
+
+    /** Null when the point is outside this text, so that another one of the column may own it. */
+    private fun marksIn(entry: Attached, x: Float, y: Float): List<AnnotationEntity>? {
+        val text = entry.text
+        val resolve = entry.marksAt
+        if (!text.isShown || text.width <= 0 || text.height <= 0) return null
         // Convert through ALL nested descendants, not just a direct child.
         // PDF OCR uses ScrollView > padded LinearLayout > TextView; subtracting
         // only text.left/top used to hit a different word after scrolling.
@@ -123,7 +262,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         val localX = x + parentPosition[0] - textPosition[0]
         val localY = y + parentPosition[1] - textPosition[1]
         if (localX < 0f || localY < 0f || localX >= text.width || localY >= text.height)
-            return emptyList()
+            return null
         // getOffsetForPosition() clamps taps in blank margins to a character.
         // Require a real line hit, so only a painted passage itself is clickable.
         val layout = text.layout ?: return emptyList()
@@ -189,11 +328,15 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         // Selection handles live in their own windows; ordinary gestures in
         // the viewport must also never turn a chapter while a range is active.
-        val selecting = textView?.let {
-            it.selectionStart >= 0 && it.selectionEnd >= 0 && it.selectionStart != it.selectionEnd
-        } == true
+        val selecting = texts.map { it.text }.any { text ->
+            text.selectionStart >= 0 && text.selectionEnd >= 0 && text.selectionStart != text.selectionEnd
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> touching = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; settleSoon() }
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) selectionGesture = selecting
-        if (selectionGesture || selecting || edgeSelection?.isDragging == true) {
+        if (selectionGesture || selecting || texts.any { it.edge.isDragging }) {
             onNavigationGesture?.invoke(false)
             swipe.cancel()
             cancelMarkedHold()
@@ -317,5 +460,7 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
     private companion object {
         /** Share of the width at each side that turns the page on a short tap. */
         const val EDGE_ZONE = .22f
+        /** Quiet time after which the column may change above the reader. */
+        const val SETTLE_MS = 160L
     }
 }

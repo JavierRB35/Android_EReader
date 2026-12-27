@@ -1,0 +1,5 @@
+- Lectura continua: al acabar un capítulo, el siguiente aparece debajo sin tener que hacer ningún gesto, con un separador que muestra su título. Vale en «Texto adaptable», en «Diseño original» con desplazamiento vertical y en los MOBI.
+- Deslizar de lado cambia de capítulo desde cualquier punto. Si dejas uno a medias, «Volver a donde leías» te devuelve a tu línea.
+- Tocar un borde y los botones de volumen siguen avanzando una pantalla, ahora también de un capítulo al siguiente.
+- El título, el porcentaje y la posición guardada siguen al capítulo que tienes en pantalla.
+- Los capítulos repartidos en varios archivos se leen como uno solo, sin separadores en medio.
