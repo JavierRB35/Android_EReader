@@ -125,6 +125,14 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         } finally { adjusting = false }
     }
 
+    /** A chapter may have just joined: what is asked now must not wait for the next frame. */
+    private fun layoutNow() {
+        if (!isLayoutRequested || isInLayout || width <= 0 || height <= 0) return
+        measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        layout(left, top, right, bottom)
+    }
+
     private var touching = false
     private var lastMove = 0L
 
@@ -170,10 +178,11 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
      * of the column. Returns false at its end or start, where the caller loads more.
      */
     fun pageBy(direction: Int): Boolean {
+        layoutNow()
         val parts = ArrayList<ColumnLines.Part>()
         for (entry in texts.sortedBy { topInContent(it.text) }) {
             val text = entry.text
-            val layout = text.layout ?: return false
+            val layout = text.layout ?: continue
             parts += ColumnLines.Part(topInContent(text) + text.totalPaddingTop, layout.lineCount,
                 layout::getLineTop, layout::getLineBottom, layout::getLineForVertical)
         }

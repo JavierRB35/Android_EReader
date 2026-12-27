@@ -59,6 +59,17 @@ class ColumnTapDeviceTest {
                 touch(MotionEvent.ACTION_UP)
             }
             assertEquals("A finger that did not move is a tap", 1, taps)
+            // Pasar de pantalla en ese mismo instante: ni se pierde ni se toma por el final del libro.
+            scenario.onActivity { activity ->
+                val before = scroll.scrollY - reading.top
+                scroll.keepInPlace(reading)
+                val above = chapter(activity, "Prólogo")
+                scroll.add(above) { emptyList() }
+                column.addView(above, 0)
+                assertTrue("The page must turn although the new chapter has no layout yet", scroll.pageBy(1))
+                val moved = scroll.scrollY - reading.top - before
+                assertTrue("One screen, from where the reader was ($moved)", moved in scroll.height / 2..scroll.height)
+            }
         }
     }
 }
