@@ -120,6 +120,8 @@ class SavedMarkScrollView(context: Context) : ScrollView(context) {
         try {
             super.onLayout(changed, l, t, r, b)
             if (anchor.isAttachedToWindow) scrollTo(0, before + topInContent(anchor) - steadyTop)
+            // Under a resting finger the text has not moved either: it is still a tap.
+            startScrollY += scrollY - before
         } finally { adjusting = false }
     }
 

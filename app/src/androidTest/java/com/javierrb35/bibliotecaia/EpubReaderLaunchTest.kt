@@ -524,6 +524,7 @@ class EpubReaderLaunchTest {
                 instrumentation.sendPointerSync(event)
                 event.recycle()
             }
+            val held = android.os.SystemClock.uptimeMillis() - down
             instrumentation.waitForIdleSync()
             Thread.sleep(600) // los fotogramas en los que TextView recolocaría su cursor
             var after = 0
@@ -536,7 +537,7 @@ class EpubReaderLaunchTest {
                     layout.getLineTop(firstNew) + pad, after)
                 assertTrue("No se puede saltar ninguna línea ($lastSeen → $firstNew)", firstNew <= lastSeen + 1)
             }
-            assertTrue("Debe avanzar casi una pantalla, no menos de media (${after - before} de $viewport)",
+            assertTrue("Debe avanzar casi una pantalla, no menos de media (${after - before} de $viewport; toque de $held ms)",
                 after - before > viewport / 2 && after - before <= viewport)
 
             instrumentation.runOnMainSync { assertTrue(scroll().pageBy(-1)) }

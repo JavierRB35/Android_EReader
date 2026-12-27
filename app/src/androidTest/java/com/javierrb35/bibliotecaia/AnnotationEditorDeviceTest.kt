@@ -90,7 +90,8 @@ class AnnotationEditorDeviceTest {
             instrumentation.runOnMainSync {
                 AnnotationEditor.show(activity, null, null, phrase, "HIGHLIGHT")
             }
-            onView(withText("Guardar")).perform(click())
+            // Without the window, Espresso may look for the button in the screen under the dialog.
+            onView(withText("Guardar")).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click())
             id = runBlocking {
                 val dao = AppDatabase.get(context).readingDao()
                 var found = dao.allNotes().firstOrNull { it.quote == phrase }

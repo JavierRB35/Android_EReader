@@ -143,13 +143,15 @@ class MobiReadingJourneyDeviceTest {
         return visit(activity.window.decorView)
     }
 
-    private fun waitUntil(message: String, condition: () -> Boolean) {
+    private fun waitUntil(message: String, condition: () -> Boolean) = waitUntil({ message }, condition)
+
+    private fun waitUntil(message: () -> String, condition: () -> Boolean) {
         repeat(90) {
             instrumentation.waitForIdleSync()
             if (condition()) return
             Thread.sleep(90)
         }
-        fail(message)
+        fail(message())
     }
 
     private fun setup(id: String, file: File) = runBlocking {
@@ -365,8 +367,11 @@ class MobiReadingJourneyDeviceTest {
             assertEquals(2, shared.getInt("margins", -1))
             onView(withText(R.string.reader_settings_done)).inRoot(isDialog()).perform(click())
             showControls(opened)
+            val tapped = SystemClock.uptimeMillis()
             onView(withText("Marcador")).perform(click())
-            waitUntil("One tap must save a bookmark without opening an editor") {
+            val took = SystemClock.uptimeMillis() - tapped
+            waitUntil({ "One tap must save a bookmark without opening an editor " +
+                "(click took $took ms, reader focused: ${opened.hasWindowFocus()})" }) {
                 runBlocking { database.readingDao().observeAnnotations(id).first() }.any { it.kind == "BOOKMARK" }
             }
             // Tanda 5: MOBI has its own «Notas» list, as EPUB does.
