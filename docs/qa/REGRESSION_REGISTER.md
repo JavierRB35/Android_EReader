@@ -644,3 +644,9 @@ Estado: Implementado; verificado en emulador; pendiente comprobar en la tablet t
 - En la misma revisión, sin prueba propia (aspecto visual, vistos en el emulador): margen del campo «Buscar en el libro», colores del interruptor de los botones de volumen y separación entre «Marcador» y «Nota» en MOBI.
 - Al principio de un capítulo no hay página por encima: mientras se ven los controles, el texto se dibuja más abajo (`clearTopBar`, solo `translationY`; ni layout ni desplazamiento). Comprobación en el teléfono pendiente.
 - Revisión de `clearTopBar` en el emulador: al llegar desde el índice la página está desplazada lo que mide el margen superior, y el título seguía tapado; al empezar la voz, el texto saltaba; y al arrastrar con los controles visibles la página volvía al principio, porque se movía la vista que mide el dedo. Ahora se baja el texto, no el contenedor, y la primera línea queda justo bajo la barra en los dos casos. Pruebas permanentes en `SpokenPassageDeviceTest` (cuatro nuevas; las cuatro fallaban antes de cada corrección).
+
+## Lectura continua entre capítulos (27/12/2026)
+
+- Contrato: el final de un capítulo corre hacia el siguiente en los tres lectores, con el título del que empieza; volver hacia atrás entra por el final del anterior. Deslizar de lado abre el capítulo contiguo por su principio.
+- Contrato: añadir o quitar capítulos por encima no mueve las líneas en pantalla, y abrir un libro sin leer no cambia la posición guardada.
+- Prueba permanente: `ContinuousChaptersDeviceTest` (gestos reales y, en «Diseño original», comprobación de que las dos páginas se dibujan), `ChapterFlowTest`, `ColumnLinesTest`, `ChapterBreakTest`, `MobiBlocksTest`. `EpubReaderLaunchTest` mide ahora las posiciones dentro del capítulo, porque el desplazamiento es común.

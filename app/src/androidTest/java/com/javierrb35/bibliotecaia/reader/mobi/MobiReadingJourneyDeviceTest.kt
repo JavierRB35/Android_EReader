@@ -1,6 +1,7 @@
 package com.javierrb35.bibliotecaia.reader.mobi
 
 import com.javierrb35.bibliotecaia.R
+import com.javierrb35.bibliotecaia.reader.ColumnViews
 import android.content.Intent
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -126,14 +127,14 @@ class MobiReadingJourneyDeviceTest {
         ) as MobiReaderActivity
         waitUntil("MOBI text was never rendered") {
             val s = findScroll(activity)
-            s != null && (((s.getChildAt(0) as? TextView)?.text?.length ?: 0) > 100)
+            s != null && ((ColumnViews.texts(s).firstOrNull()?.text?.length ?: 0) > 100)
         }
         return activity
     }
 
     private fun findScroll(activity: MobiReaderActivity): ScrollView? {
         fun visit(view: View): ScrollView? {
-            if (view is ScrollView && view.getChildAt(0) is TextView) return view
+            if (view is com.javierrb35.bibliotecaia.reader.annotations.SavedMarkScrollView) return view
             if (view is ViewGroup) for (i in 0 until view.childCount) {
                 visit(view.getChildAt(i))?.let { return it }
             }
@@ -194,7 +195,7 @@ class MobiReadingJourneyDeviceTest {
             waitUntil("MOBI must be focused") { opened.hasWindowFocus() }
             instrumentation.runOnMainSync {
                 val scroller = requireNotNull(findScroll(opened))
-                val textView = scroller.getChildAt(0) as TextView
+                val textView = ColumnViews.texts(scroller).first()
                 val oldScroll = scroller.scrollY
                 val oldStart = textView.selectionStart
                 val oldEnd = textView.selectionEnd
@@ -241,7 +242,7 @@ class MobiReadingJourneyDeviceTest {
             waitUntil("Reader must have focus before opening editor") { reader.hasWindowFocus() }
             val scroll = requireNotNull(findScroll(reader))
             val quote = "anotaciones verificables"
-            val offset = (scroll.getChildAt(0) as TextView).text.indexOf(quote)
+            val offset = ColumnViews.texts(scroll).first().text.indexOf(quote)
             assertTrue(offset >= 0)
             val locator = JSONObject().put("format", "MOBI").put("textVersion", 1)
                 .put("offset", offset).toString()
@@ -331,7 +332,7 @@ class MobiReadingJourneyDeviceTest {
         try {
             val opened = open(id)
             activity = opened
-            val reader = requireNotNull(findScroll(opened)).getChildAt(0) as TextView
+            val reader = ColumnViews.texts(requireNotNull(findScroll(opened))).first()
             assertEquals(com.javierrb35.bibliotecaia.reader.ReaderPalette.LIGHT.foreground, reader.currentTextColor)
             // Full screen: once the text is on screen the controls are out of the way.
             onView(withText("Aa")).check(matches(org.hamcrest.Matchers.not(isDisplayed())))
@@ -395,7 +396,7 @@ class MobiReadingJourneyDeviceTest {
         try {
             val opened = open(id)
             activity = opened
-            val reader = requireNotNull(findScroll(opened)).getChildAt(0) as TextView
+            val reader = ColumnViews.texts(requireNotNull(findScroll(opened))).first()
             val before = reader.textSize
             val scroll = requireNotNull(findScroll(opened))
             val originalText = reader.text.toString()
@@ -443,7 +444,7 @@ class MobiReadingJourneyDeviceTest {
             val readingA = open(a)
             first = readingA
             val scroll = requireNotNull(findScroll(readingA))
-            val displayed = (scroll.getChildAt(0) as TextView).text.toString()
+            val displayed = ColumnViews.texts(scroll).first().text.toString()
             // The exact selected range is anchored to the real rendered text.
             val quoteOffset = displayed.indexOf("anotaciones verificables")
             assertTrue(quoteOffset > 0)
@@ -463,13 +464,13 @@ class MobiReadingJourneyDeviceTest {
                     it.bookId == a && it.quote == quote && it.deletedAt == null
                 } }
                 annotationId = saved?.id
-                saved != null && exactMark((scroll.getChildAt(0) as TextView).text, quote)
+                saved != null && exactMark(ColumnViews.texts(scroll).first().text, quote)
             }
 
             // Recreate v0.1.40 regression: after a TextView transformation,
             // painted underline/background remain while transient annotation
             // IDs can disappear. The saved absolute locator MUST still open.
-            val displayedText = scroll.getChildAt(0) as TextView
+            val displayedText = ColumnViews.texts(scroll).first()
             instrumentation.runOnMainSync {
                 val spanned = displayedText.text as Spannable
                 spanned.getSpans(0, spanned.length, AnnotationHitSpan::class.java)
@@ -520,7 +521,7 @@ class MobiReadingJourneyDeviceTest {
             reopened = readingRestored
             val fresh = requireNotNull(findScroll(readingRestored))
             assertTrue("Reopened MOBI reader must display text", 
-                (fresh.getChildAt(0) as TextView).text.isNotBlank())
+                ColumnViews.texts(fresh).first().text.isNotBlank())
             // Depending on which visible line was bookmarked, the annotated
             // phrase may lie above the current viewport. Jump to its exact
             // locator, just as Knowledge → Abrir origen does.
@@ -537,7 +538,7 @@ class MobiReadingJourneyDeviceTest {
             reopened = origin
             waitUntil("Opening from the saved note did not restore its highlight") {
                 val sc = findScroll(origin)
-                sc != null && exactMark((sc.getChildAt(0) as TextView).text, quote)
+                sc != null && exactMark(ColumnViews.texts(sc).first().text, quote)
             }
 
             // Editing preserves the anchor and saves a version; deletion
@@ -549,7 +550,7 @@ class MobiReadingJourneyDeviceTest {
             // Physical Android input after closing/reopening, not merely
             // dispatchTouchEvent() on a test view. Check the persisted note
             // before allowing any edit flow to mask a broken tap.
-            val reopenedText = requireNotNull(findScroll(origin)).getChildAt(0) as TextView
+            val reopenedText = ColumnViews.texts(requireNotNull(findScroll(origin))).first()
             val visibleQuoteAt = reopenedText.text.indexOf(quote)
             assertTrue("Reopened note's quote must be visible in this chunk",
                 visibleQuoteAt >= 0)
@@ -578,7 +579,7 @@ class MobiReadingJourneyDeviceTest {
             assertEquals(1, runBlocking { database.readingDao().versions(annotationId!!).size })
             runBlocking { notes.setDeleted(annotationId!!, true) }
             waitUntil("Deleted MOBI note remains visibly painted") {
-                !exactMark((requireNotNull(findScroll(origin)).getChildAt(0) as TextView).text, quote)
+                !exactMark(ColumnViews.texts(requireNotNull(findScroll(origin))).first().text, quote)
             }
         } finally {
             first?.let(::finish); second?.let(::finish); reopened?.let(::finish)

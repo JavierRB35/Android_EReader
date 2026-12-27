@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.data.AppDatabase
 import com.javierrb35.bibliotecaia.data.BookEntity
 import com.javierrb35.bibliotecaia.data.BookFormat
+import com.javierrb35.bibliotecaia.reader.ColumnViews
 import com.javierrb35.bibliotecaia.reader.epub.EpubReaderActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -150,16 +151,16 @@ class EpubReaderLaunchTest {
             val wrongFrame = java.util.concurrent.atomic.AtomicBoolean(false)
             val frames = java.util.concurrent.atomic.AtomicInteger(0)
             instrumentation.runOnMainSync {
-                val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
-                val scroll = text.parent as android.widget.ScrollView
+                val scroll = ColumnViews.scrollOf(opened.findViewById(R.id.epub_native_text))
                 fun inspectFrame() {
+                    val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
                     if (!scroll.isShown) return
                     val layout = text.layout
                     if (layout == null || text.text.length != chapter.text.length) {
                         wrongFrame.set(true)
                     } else {
                         val expected = layout.getLineTop(layout.getLineForOffset(offset)) + text.totalPaddingTop
-                        if (expected <= 0 || scroll.scrollY != expected) wrongFrame.set(true)
+                        if (expected <= 0 || ColumnViews.scrolledInto(text) != expected) wrongFrame.set(true)
                     }
                     frames.incrementAndGet()
                     first.countDown()
@@ -276,7 +277,7 @@ class EpubReaderLaunchTest {
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync {
                     val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
-                    val scroll = text.parent as android.widget.ScrollView
+                    val scroll = ColumnViews.scrollOf(text)
                     visited = text.text.length == bookmarkChapter.text.length && scroll.isShown &&
                         scroll.scrollY > 0
                 }
@@ -287,13 +288,13 @@ class EpubReaderLaunchTest {
             // La línea visible debe ser la del marcador, no una marca anterior.
             instrumentation.runOnMainSync {
                 val text = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
-                val scroll = text.parent as android.widget.ScrollView
+                val scroll = ColumnViews.scrollOf(text)
                 val layout = text.layout
                 org.junit.Assert.assertNotNull(layout)
                 val expected = layout.getLineTop(layout.getLineForOffset(bookmarkOffset)) +
                     text.totalPaddingTop
                 org.junit.Assert.assertEquals("La visita debe situarse en la línea exacta del marcador",
-                    expected.toLong(), scroll.scrollY.toLong())
+                    expected.toLong(), ColumnViews.scrolledInto(text).toLong())
             }
             // Esperar más que el debounce de guardado (850 ms): la posición del
             // usuario debe seguir intacta tras la visita.
@@ -482,7 +483,9 @@ class EpubReaderLaunchTest {
             val turn = EpubReaderActivity::class.java.getDeclaredMethod(
                 "turnNativePage", Int::class.javaPrimitiveType).apply { isAccessible = true }
             fun text() = opened.findViewById<android.widget.TextView>(R.id.epub_native_text)
-            fun scroll() = text().parent as com.javierrb35.bibliotecaia.reader.annotations.SavedMarkScrollView
+            fun scroll() = ColumnViews.scrollOf(text())
+            // The chapters above come and go: positions are measured inside the chapter being read.
+            fun inside() = ColumnViews.scrolledInto(text())
             fun awaitChapter(index: Int): Boolean {
                 var ready = false
                 for (step in 0 until 150) {
@@ -505,7 +508,7 @@ class EpubReaderLaunchTest {
             instrumentation.runOnMainSync {
                 val layout = text().layout
                 val pad = text().totalPaddingTop
-                before = scroll().scrollY
+                before = inside()
                 viewport = scroll().height
                 lastSeen = layout.getLineForVertical(before + viewport - pad - 1)
                 scroll().getLocationOnScreen(tapAt)
@@ -527,7 +530,7 @@ class EpubReaderLaunchTest {
             instrumentation.runOnMainSync {
                 val layout = text().layout
                 val pad = text().totalPaddingTop
-                after = scroll().scrollY
+                after = inside()
                 val firstNew = layout.getLineForVertical(after - pad)
                 org.junit.Assert.assertEquals("La pantalla debe empezar en un límite de línea",
                     layout.getLineTop(firstNew) + pad, after)
@@ -539,7 +542,7 @@ class EpubReaderLaunchTest {
             instrumentation.runOnMainSync { assertTrue(scroll().pageBy(-1)) }
             instrumentation.waitForIdleSync()
             instrumentation.runOnMainSync {
-                val back = scroll().scrollY
+                val back = inside()
                 assertTrue("Retroceder vuelve hacia la pantalla anterior ($back, $before, $after)",
                     back < after && back <= before && after - back <= viewport + text().totalPaddingTop)
             }
@@ -550,36 +553,40 @@ class EpubReaderLaunchTest {
             var reading = 0
             instrumentation.runOnMainSync {
                 assertTrue(scroll().pageBy(1))
-                reading = scroll().scrollY
+                reading = inside()
                 paint.invoke(opened)
             }
             instrumentation.waitForIdleSync()
             Thread.sleep(600)
             instrumentation.runOnMainSync {
                 org.junit.Assert.assertEquals("Repintar las marcas no debe mover la lectura",
-                    reading, scroll().scrollY)
+                    reading, inside())
             }
 
-            // Al final del capítulo, y solo allí, el gesto abre el siguiente por el principio.
+            // El final del capítulo corre hacia el siguiente: la pantalla que sigue empieza en él.
             instrumentation.runOnMainSync {
-                scroll().scrollTo(0, text().height)
-                turn.invoke(opened, 1)
+                scroll().scrollTo(0, ColumnViews.top(text()) + text().height - scroll().height)
             }
-            assertTrue("Al final debe abrir el capítulo siguiente", awaitChapter(longChapter + 1))
             instrumentation.waitForIdleSync()
+            Thread.sleep(1200) // the next chapter joins once the text rests
+            instrumentation.runOnMainSync { turn.invoke(opened, 1) }
+            assertTrue("Tras el final debe seguir el capítulo siguiente", awaitChapter(longChapter + 1))
+            instrumentation.waitForIdleSync()
+            Thread.sleep(600)
             instrumentation.runOnMainSync {
-                assertTrue("El capítulo siguiente se abre por su primera línea",
-                    scroll().scrollY <= text().totalPaddingTop)
-                // Un solo gesto hacia atrás desde el principio vuelve al capítulo anterior.
+                assertTrue("El capítulo siguiente se lee desde su primera línea",
+                    inside() <= text().totalPaddingTop)
+                // Una pantalla hacia atrás desde el principio vuelve al final del capítulo anterior.
                 turn.invoke(opened, -1)
             }
-            assertTrue("Al principio debe abrir el capítulo anterior", awaitChapter(longChapter))
+            assertTrue("Al principio debe volver al capítulo anterior", awaitChapter(longChapter))
             instrumentation.waitForIdleSync()
+            Thread.sleep(600)
             instrumentation.runOnMainSync {
-                val max = text().height - scroll().height
-                assertTrue("El capítulo largo debe ocupar varias pantallas", max > scroll().height)
-                org.junit.Assert.assertEquals("El capítulo anterior se abre por su última pantalla",
-                    max, scroll().scrollY)
+                val last = text().height - text().totalPaddingBottom
+                assertTrue("El capítulo largo debe ocupar varias pantallas", last > scroll().height * 2)
+                assertTrue("Retroceder muestra las últimas líneas del capítulo anterior",
+                    inside() < last && inside() + scroll().height >= last)
             }
         } finally {
             instrumentation.runOnMainSync { activity?.finish() }
@@ -656,7 +663,7 @@ class EpubReaderLaunchTest {
             fun chrome(name: String) = EpubReaderActivity::class.java.getDeclaredField(name)
                 .apply { isAccessible = true }.get(activity) as android.view.View
             val nativeText = activity.findViewById<android.widget.TextView>(R.id.epub_native_text)
-            val nativeScroll = nativeText.parent as android.widget.ScrollView
+            val nativeScroll = ColumnViews.scrollOf(nativeText)
             fun tapCentre() {
                 val bounds = android.graphics.Rect()
                 instrumentation.runOnMainSync { assertTrue(nativeScroll.getGlobalVisibleRect(bounds)) }

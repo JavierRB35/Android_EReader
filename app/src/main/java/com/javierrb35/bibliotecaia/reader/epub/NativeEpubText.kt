@@ -55,7 +55,7 @@ internal object NativeEpubText {
 
     // Los últimos capítulos preparados del libro abierto: volver atrás, cambiar
     // de letra o alternar el diseño no repite la lectura ni el análisis.
-    private const val REMEMBERED_CHAPTERS = 3
+    private const val REMEMBERED_CHAPTERS = 6
     private var rememberedFor = java.lang.ref.WeakReference<Publication>(null)
     private val remembered = object : LinkedHashMap<String, Chapter>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Chapter>?) =

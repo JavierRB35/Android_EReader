@@ -10,8 +10,8 @@ import java.util.zip.ZipOutputStream
  * Its document layout approximates the reporter's EPUB, but contains NO book text.
  */
 internal object Epub2RegressionFixture {
-    fun write(file: File) {
-        val chapters = (1..78).map { "Section%04d.xhtml".format(java.util.Locale.ROOT, it) }
+    fun write(file: File, count: Int = 78, paragraphsIn: (Int) -> Int = { if (it == 22) 3000 else 2 }) {
+        val chapters = (1..count).map { "Section%04d.xhtml".format(java.util.Locale.ROOT, it) }
         val items = chapters.mapIndexed { index, name ->
             """<item id="chapter${index + 1}" href="Text/$name" media-type="application/xhtml+xml"/>"""
         }.joinToString("\n")
@@ -75,7 +75,7 @@ internal object Epub2RegressionFixture {
             entry("OEBPS/toc.ncx", ncx)
             chapters.forEachIndexed { index, name ->
                 // An intentionally long chapter probes bounded sanitization.
-                val paragraphs = if (index == 22) 3000 else 2
+                val paragraphs = paragraphsIn(index)
                 val body = buildString {
                     repeat(paragraphs) {
                         append("<p>Este texto es una prueba técnica original del lector EPUB.</p>")

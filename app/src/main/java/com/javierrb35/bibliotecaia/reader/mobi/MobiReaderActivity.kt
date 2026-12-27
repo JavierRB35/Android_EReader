@@ -1,11 +1,14 @@
 package com.javierrb35.bibliotecaia.reader.mobi
 
 import com.javierrb35.bibliotecaia.R
+import com.javierrb35.bibliotecaia.reader.ChapterSeparator
+import com.javierrb35.bibliotecaia.reader.ColumnSection
 import com.javierrb35.bibliotecaia.reader.ReaderControl
 import com.javierrb35.bibliotecaia.reader.clearTopBar
 import com.javierrb35.bibliotecaia.reader.ReaderLook
 import com.javierrb35.bibliotecaia.reader.ReaderPalette
 import com.javierrb35.bibliotecaia.reader.ReaderSettingsPanel
+import com.javierrb35.bibliotecaia.reader.ReadingColumn
 import com.javierrb35.bibliotecaia.reader.ReadingTimeLeft
 import com.javierrb35.bibliotecaia.reader.ReturnChip
 import com.javierrb35.bibliotecaia.reader.speech.ReaderSpeechBar
@@ -17,7 +20,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
-import android.text.Html
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.UnderlineSpan
@@ -68,6 +70,9 @@ class MobiReaderActivity : AppCompatActivity(),
                 .putExtra("book_id", bookId).putExtra("locator", locatorJson))
         }
         private const val CHUNK = 12000
+        /** Characters that fill any screen, so that a jump can leave its line at the top. */
+        private const val SCREENFUL = 6000
+        private const val MAX_BLOCKS_TO_FILL = 40
         // The last reading position must survive Activity destruction. The
         // lifecycle-bound UI scope is cancelled when the screen is closed.
         private val positionWrites = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -79,7 +84,12 @@ class MobiReaderActivity : AppCompatActivity(),
     private var openedFromTemp = false
     private lateinit var root: FrameLayout
     private lateinit var top: LinearLayout
+    /** The text of [section], the block at the top of the screen. */
     private lateinit var content: TextView
+    private lateinit var section: BlockSection
+    private lateinit var column: ReadingColumn<BlockSection>
+    /** The block being read aloud, which may no longer be the one on screen. */
+    private var speakingSection: BlockSection? = null
     private lateinit var scroll: SavedMarkScrollView
     private lateinit var status: TextView
     private lateinit var toolbar: LinearLayout
@@ -87,9 +97,19 @@ class MobiReaderActivity : AppCompatActivity(),
     /** Full-screen reading, as in EPUB: the controls float over the text. Visible while opening. */
     private var controlsHidden = false
     private var selectionActive = false
+    private var selecting: BlockSection? = null
     private var text = ""
-    private var offset = 0
-    private var endOffset = 0
+    private var chapters = emptyList<MobiBlocks.Chapter>()
+    private var blocks = emptyList<MobiBlocks.Block>()
+    /** A block of the text inside the column, by its place in [blocks]. */
+    private inner class BlockSection(view: TextView) :
+        ColumnSection(ChapterSeparator(this@MobiReaderActivity), view) {
+        var index = 0
+        val block get() = blocks[index]
+        val start get() = blocks.getOrNull(index)?.start ?: 0
+        var selectionStart = 0
+    }
+    private val offset get() = section.start
     private var loaded = false
     private val speech = ReaderSpeech()
     private lateinit var speechButton: ReaderControl
@@ -162,17 +182,24 @@ class MobiReaderActivity : AppCompatActivity(),
             Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
         }
         override fun onFinished() {
-            if (loaded && endOffset < text.length) {
+            val next = (speakingSection ?: section).index + 1
+            if (!loaded || next >= blocks.size) { speech.stop(); return }
+            // The voice runs into the next block like the page does; it is usually there already.
+            if (column.sections.none { it.index == next }) {
                 automaticSpeechAdvance = true
-                try { showChunk(endOffset) } finally { automaticSpeechAdvance = false }
-                speech.continueWith(content.text.toString())
-            } else speech.stop()
+                try { showChunk(blocks[next].start) } finally { automaticSpeechAdvance = false }
+            }
+            val section = column.sections.first { it.index == next }
+            speakingSection = section
+            spoken.follow(section.text)
+            speech.continueWith(section.text.text.toString())
         }
     }
     private var annotations = emptyList<AnnotationEntity>()
-    private var selectedAbsoluteOffset = 0
     private var pendingPosition: Job? = null
     private var fontReflowAnchor: Int? = null
+    /** Where the text was left by a jump, until it is scrolled: opening a book does not move its position. */
+    private var restingAt: Int? = null
     @Volatile private var positionRevision = 0L
     @Volatile private var lastQueuedOffset: Int? = null
     private var touchX = 0f
@@ -219,82 +246,14 @@ class MobiReaderActivity : AppCompatActivity(),
             textSize = 13f
             setPadding(dp(20), dp(8), dp(20), dp(4))
         }
-        content = TextView(this).apply {
-            setTextIsSelectable(true)
-
-        }
-        // Scriptura's native menu preserves Copy / Share / Select all.
-        DefinitionUi.attach(this, content, aiConfigured(), object : DefinitionUi.Delegate {
-            override fun openExternal(url: String) {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        .addCategory(Intent.CATEGORY_BROWSABLE))
-                } catch (_: Exception) {
-                    Toast.makeText(this@MobiReaderActivity,
-                        "No se pudo abrir la fuente externa.", Toast.LENGTH_LONG).show()
-                }
-            }
-            override fun explainWithGemini(word: String) {
-                AiChatActivity.start(this@MobiReaderActivity, bookId, word, locator(selectedAbsoluteOffset))
-            }
-            override fun captureAnnotation(quote: String, start: Int, end: Int):
-                com.javierrb35.bibliotecaia.study.DefinitionAnnotation.Target? {
-                val absolute = offset + start
-                return if (SelectionAnchors.exactMatch(text, absolute, quote))
-                    com.javierrb35.bibliotecaia.study.DefinitionAnnotation.Target(bookId, locator(absolute), quote)
-                else null
-            }
-            override fun showError(message: String) {
-                Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
-            }
-        }, DefinitionUi.SelectionHandler { quote, start, _ ->
-            AnnotationEditor.show(this, bookId, locator(offset + start), quote, "NOTE")
-        }, DefinitionUi.UnderlineHandler { quote, start, _ ->
-            lifecycleScope.launch {
-                try {
-                    repository.addAnnotation(bookId, locator(offset + start), quote, "", "HIGHLIGHT")
-                    Toast.makeText(this@MobiReaderActivity,
-                        "Texto subrayado.", Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) {
-                    Toast.makeText(this@MobiReaderActivity,
-                        "No se pudo guardar el subrayado.", Toast.LENGTH_LONG).show()
-                }
-            }
-        }, DefinitionUi.FragmentHandler { quote, start, _ ->
-            if (quote.length > 1200) {
-                Toast.makeText(this, "Selecciona un máximo de 1.200 caracteres.",
-                    Toast.LENGTH_LONG).show()
-            } else AiChatActivity.start(this, bookId, quote, locator(offset + start))
-        }, object : DefinitionUi.SelectionLifecycle {
-            override fun onSelectionChanged(start: Int, end: Int) {
-                selectionActive = start >= 0 && end > start
-                activityCapture.stateChanged()
-                if (selectionActive) selectedAbsoluteOffset = offset + start
-            }
-            override fun onSelectionFinished() { selectionActive = false; activityCapture.stateChanged() }
-        }, object : DefinitionUi.SavedMarkHandler {
-            override fun hasSavedMark(start: Int, end: Int) =
-                savedMarksWithin(start, end).isNotEmpty()
-
-            override fun onShowSavedMark(start: Int, end: Int) {
-                SavedAnnotationSheet.show(this@MobiReaderActivity, repository,
-                    savedMarksWithin(start, end))
-            }
-        })
-        scroll = SavedMarkScrollView(this).apply { addView(content) }
+        content = TextView(this)
+        section = BlockSection(content)
+        scroll = SavedMarkScrollView(this)
+        column = ReadingColumn(scroll)
+        column.append(section)
+        attachSelection(section)
         spoken = SpokenPassage(content, scroll)
-        scroll.attach(content, marksAt = { textOffset ->
-            // Validated absolute range is the same ground truth paintMarks()
-            // uses. Do NOT depend on AnnotationHitSpan surviving TextView's
-            // selection/transformation lifecycle (regression since v0.1.40).
-            val absolute = offset + textOffset
-            annotations.filter { saved ->
-                val start = validatedMarkOffset(saved)
-                saved.deletedAt == null && saved.kind in setOf("NOTE", "HIGHLIGHT") &&
-                    start != null && absolute >= start &&
-                    absolute < start + saved.quote.length
-            }
-        }, onMarks = { overlapping ->
+        scroll.attach(content, marksAt = marksOf(section), onMarks = { overlapping ->
             SavedAnnotationSheet.show(this, repository, overlapping)
         }, onUnmarkedTap = {
             // With the controls on screen any tap only puts them away (see the EPUB reader).
@@ -305,20 +264,24 @@ class MobiReaderActivity : AppCompatActivity(),
         }, onMarkedLongPress = { saved ->
             SavedAnnotationSheet.show(this, repository, saved)
         }, onHorizontalSwipe = { direction ->
-            if (!controlsHidden) setControlsHidden(true) else turnPage(direction)
+            if (!controlsHidden) setControlsHidden(true) else turnChapter(direction)
         }, maySwipe = { !selectionActive }, onNavigationGesture = activityCapture::navigationGesture)
+        scroll.onSettled = { extendColumn() }
         scroll.setOnScrollChangeListener { _, _, _, _, _ ->
-            if (loaded && fontReflowAnchor == null) {
+            if (loaded && fontReflowAnchor == null && !scroll.adjusting) {
+                restingAt = null
+                column.reading()?.let(::activate)
                 if (!spoken.following) {
                     if (!controlsHidden) setControlsHidden(true)
                     activityCapture.movement()
-                } else clearTopBar(scroll, content, top, controlsHidden)
+                } else clearBar()
                 updateStatus()
                 pendingPosition?.cancel()
                 pendingPosition = lifecycleScope.launch {
                     delay(850)
                     savePosition(visibleOffset())
                 }
+                if (column.shortBelow(1)) extendColumn()
             }
         }
         // The text always fills the screen: showing or hiding the controls never re-lays it out.
@@ -370,12 +333,14 @@ class MobiReaderActivity : AppCompatActivity(),
                 openedFromTemp = source.parentFile == TempReadingCache.directory(applicationContext.cacheDir)
                 val saved = savedInstanceState?.getInt("offset") ?: parseOffset(
                     intent.getStringExtra("locator") ?: repository.position(bookId)?.locator)
-                text = withContext(Dispatchers.Default) {
-                    // Html's parser creates no browser and cannot execute scripts or fetch images.
-                    Html.fromHtml(MobiDocument.readHtml(source), Html.FROM_HTML_MODE_LEGACY)
-                        .toString().trim()
+                val (read, cuts) = withContext(Dispatchers.Default) {
+                    val parsed = MobiText.parse(MobiDocument.readHtml(source))
+                    parsed to MobiBlocks.split(parsed.text, parsed.chapters, CHUNK)
                 }
-                if (text.isBlank()) error("No se encontró texto legible en este MOBI.")
+                if (read.text.isBlank()) error("No se encontró texto legible en este MOBI.")
+                text = read.text
+                chapters = read.chapters
+                blocks = cuts
                 title = book.title
                 heading.text = book.title
                 activityCapture.bind(book.contentHash)
@@ -413,11 +378,106 @@ class MobiReaderActivity : AppCompatActivity(),
         }
     }
 
+    private fun attachSelection(section: BlockSection) {
+        section.text.setTextIsSelectable(true)
+        // Taking the focus must not scroll to the start of a block that is seen from its middle.
+        section.text.setRevealOnFocusHint(false)
+        // Scriptura's native menu preserves Copy / Share / Select all.
+        DefinitionUi.attach(this, section.text, aiConfigured(), object : DefinitionUi.Delegate {
+            override fun openExternal(url: String) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        .addCategory(Intent.CATEGORY_BROWSABLE))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MobiReaderActivity,
+                        "No se pudo abrir la fuente externa.", Toast.LENGTH_LONG).show()
+                }
+            }
+            override fun explainWithGemini(word: String) {
+                AiChatActivity.start(this@MobiReaderActivity, bookId, word, locator(section.start + section.selectionStart))
+            }
+            override fun captureAnnotation(quote: String, start: Int, end: Int):
+                com.javierrb35.bibliotecaia.study.DefinitionAnnotation.Target? {
+                val absolute = section.start + start
+                return if (SelectionAnchors.exactMatch(text, absolute, quote))
+                    com.javierrb35.bibliotecaia.study.DefinitionAnnotation.Target(bookId, locator(absolute), quote)
+                else null
+            }
+            override fun showError(message: String) {
+                Toast.makeText(this@MobiReaderActivity, message, Toast.LENGTH_LONG).show()
+            }
+        }, DefinitionUi.SelectionHandler { quote, start, _ ->
+            AnnotationEditor.show(this, bookId, locator(section.start + start), quote, "NOTE")
+        }, DefinitionUi.UnderlineHandler { quote, start, _ ->
+            lifecycleScope.launch {
+                try {
+                    repository.addAnnotation(bookId, locator(section.start + start), quote, "", "HIGHLIGHT")
+                    Toast.makeText(this@MobiReaderActivity,
+                        "Texto subrayado.", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this@MobiReaderActivity,
+                        "No se pudo guardar el subrayado.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, DefinitionUi.FragmentHandler { quote, start, _ ->
+            if (quote.length > 1200) {
+                Toast.makeText(this, "Selecciona un máximo de 1.200 caracteres.",
+                    Toast.LENGTH_LONG).show()
+            } else AiChatActivity.start(this, bookId, quote, locator(section.start + start))
+        }, object : DefinitionUi.SelectionLifecycle {
+            override fun onSelectionChanged(start: Int, end: Int) {
+                selectionActive = start >= 0 && end > start
+                if (selectionActive) {
+                    selecting = section
+                    section.selectionStart = start
+                }
+                activityCapture.stateChanged()
+            }
+            override fun onSelectionFinished() {
+                // The end of a selection in one block may arrive once another has begun below.
+                if (selecting !== section) return
+                selectionActive = false
+                activityCapture.stateChanged()
+            }
+        }, object : DefinitionUi.SavedMarkHandler {
+            override fun hasSavedMark(start: Int, end: Int) =
+                savedMarksWithin(section, start, end).isNotEmpty()
+
+            override fun onShowSavedMark(start: Int, end: Int) {
+                SavedAnnotationSheet.show(this@MobiReaderActivity, repository,
+                    savedMarksWithin(section, start, end))
+            }
+        })
+    }
+
+    /**
+     * Validated absolute range is the same ground truth paintMarks()
+     * uses. Do NOT depend on AnnotationHitSpan surviving TextView's
+     * selection/transformation lifecycle (regression since v0.1.40).
+     */
+    private fun marksOf(section: BlockSection): (Int) -> List<AnnotationEntity> = { textOffset ->
+        val absolute = section.start + textOffset
+        annotations.filter { saved ->
+            val start = validatedMarkOffset(saved)
+            saved.deletedAt == null && saved.kind in setOf("NOTE", "HIGHLIGHT") &&
+                start != null && absolute >= start &&
+                absolute < start + saved.quote.length
+        }
+    }
+
+    /** The block at the top of the screen is the one the position and the actions refer to. */
+    private fun activate(visible: BlockSection) {
+        section = visible
+        content = visible.text
+    }
+
+    private fun clearBar() = clearTopBar(scroll, column.view, top, controlsHidden, column.textTop(section))
+
     /** The contextual Ver anotación action uses the same painted ranges as tapping. */
-    private fun savedMarksWithin(start: Int, end: Int): List<AnnotationEntity> {
+    private fun savedMarksWithin(section: BlockSection, start: Int, end: Int): List<AnnotationEntity> {
         if (start < 0 || end <= start) return emptyList()
-        val absoluteStart = offset + start
-        val absoluteEnd = offset + end
+        val absoluteStart = section.start + start
+        val absoluteEnd = section.start + end
         return annotations.filter { saved ->
             val markStart = validatedMarkOffset(saved)
             saved.deletedAt == null && saved.kind in setOf("NOTE", "HIGHLIGHT") &&
@@ -426,13 +486,31 @@ class MobiReaderActivity : AppCompatActivity(),
         }
     }
 
-    /** One screen at a time; the neighbouring block of text only at its end or start. */
+    /** One screen at a time, running from one block into the next. */
     private fun turnPage(direction: Int) {
-        if (!loaded || direction == 0) return
+        if (!loaded || direction == 0 || fontReflowAnchor != null) return
         returnChip.turned()
         if (scroll.pageBy(direction)) return
-        if (direction < 0 && offset > 0) showChunk((offset - CHUNK).coerceAtLeast(0))
-        if (direction > 0 && endOffset < text.length) showChunk(endOffset)
+        if (direction < 0) blocks.getOrNull(column.first.index - 1)?.let { showChunk(it.start) }
+        else blocks.getOrNull(column.last.index + 1)?.let { showChunk(it.start) }
+    }
+
+    /**
+     * A sideways swipe goes to the start of the next or of the previous chapter, as in EPUB.
+     * A MOBI without recognizable chapters keeps turning one screen.
+     */
+    private fun turnChapter(direction: Int) {
+        if (!loaded || direction == 0 || fontReflowAnchor != null) return
+        if (chapters.isEmpty()) { turnPage(direction); return }
+        val starts = (listOf(0) + chapters.map { it.start }).distinct()
+        val current = starts.indexOfLast { it <= visibleOffset().coerceAtLeast(section.start) }
+        val target = starts.getOrNull(current + direction) ?: return
+        // Leaving a chapter half read may be an accident: offer the way back. At its edge it is reading on.
+        val atEdge = if (direction > 0) column.sections.any {
+                it.start == target && column.textTop(it) < scroll.scrollY + scroll.height }
+            else visibleOffset() == starts[current]
+        if (atEdge) returnChip.turned() else returnChip.jumped()
+        showChunk(target)
     }
 
     private fun setControlsHidden(hidden: Boolean) {
@@ -442,7 +520,7 @@ class MobiReaderActivity : AppCompatActivity(),
         top.visibility = visibility
         noteRow.visibility = visibility
         returnChip.controlsShown(!hidden, noteRow.height)
-        clearTopBar(scroll, content, top, hidden)
+        clearBar()
     }
 
     /** Volume keys turn the page when the reader has asked for it, as in EPUB. */
@@ -469,20 +547,7 @@ class MobiReaderActivity : AppCompatActivity(),
         status.text = "${at * 100L / text.length} % · quedan ${ReadingTimeLeft.label(text.length - at)}"
     }
 
-    /** That character at the top of the screen, inside a block with text before it whenever there is any. */
-    private fun showAt(at: Int) {
-        val target = at.coerceIn(0, text.lastIndex)
-        showChunk(target / CHUNK * CHUNK, recordPosition = false)
-        val block = offset
-        content.post {
-            val layout = content.layout ?: return@post
-            if (!loaded || offset != block) return@post
-            scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(
-                (target - block).coerceIn(0, content.length()))) + content.totalPaddingTop)
-            savePosition(target)
-            updateStatus()
-        }
-    }
+    private fun showAt(at: Int) = showChunk(at)
 
     private fun toggleSpeech() {
         if (speech.active()) { speech.stop(); return }
@@ -491,9 +556,12 @@ class MobiReaderActivity : AppCompatActivity(),
             return
         }
         // From the first line on screen, not from the start of the block. MOBI text carries no language.
+        speakingSection = section
+        spoken.follow(content)
         speech.toggle(this, content.text.toString(), visibleOffset() - offset, null, speechListener)
     }
 
+    /** That character on the first line of the screen, with the text around it above and below. */
     private fun showChunk(at: Int, recordPosition: Boolean = true) {
         if (!loaded) return
         activityCapture.navigationBoundary()
@@ -501,24 +569,68 @@ class MobiReaderActivity : AppCompatActivity(),
         if (speech.active() && !automaticSpeechAdvance) speech.stop()
         // New text always opens on the full screen, its first lines uncovered.
         setControlsHidden(true)
-        offset = at.coerceIn(0, text.lastIndex)
-        // Never split a UTF-16 surrogate pair between views or saved locators.
-        if (offset > 0 && Character.isLowSurrogate(text[offset])) offset--
-        endOffset = (offset + CHUNK).coerceAtMost(text.length)
-        if (endOffset < text.length && Character.isLowSurrogate(text[endOffset])) endOffset--
-        content.text = text.substring(offset, endOffset)
-        scroll.scrollTo(0, 0)
-        paintMarks()
+        val target = at.coerceIn(0, text.lastIndex)
+        val index = MobiBlocks.indexOf(blocks, target)
+        val present = column.sections.firstOrNull { it.index == index }
+        if (present != null && present.text.length() > 0 && column.laidOut &&
+            column.lineTop(present, target - present.start) <= scroll.maxScroll) {
+            activate(present)
+        } else {
+            column.keepOnly(section)
+            selectionActive = false
+            fill(section, index)
+            var last = index
+            while (last + 1 < blocks.size && last - index < MAX_BLOCKS_TO_FILL &&
+                blocks[last].end - target < SCREENFUL) join(prepare(++last), below = true)
+        }
+        pendingPosition?.cancel()
+        placeAt(target) { if (recordPosition) savePosition(target) }
         updateStatus()
-        if (recordPosition) savePosition(offset)
-        content.post { activityCapture.stateChanged() }
+    }
+
+    /** Everything that depends on the block, not on where it is in the column. */
+    private fun fill(section: BlockSection, index: Int) {
+        section.index = index
+        section.separator.show(blocks[index].title)
+        paintMarks(section)
+        style(section)
+    }
+
+    private fun prepare(index: Int) = BlockSection(TextView(this)).also {
+        attachSelection(it)
+        scroll.add(it.text, marksOf(it))
+        fill(it, index)
+    }
+
+    private fun join(section: BlockSection, below: Boolean) {
+        if (below) column.append(section) else column.prepend(section)
+        // The padding of a block depends on whether the next one goes on with the same chapter.
+        column.sections.forEach(::style)
+    }
+
+    /** Keeps a couple of screens ready around the reader; what goes above waits until nothing moves. */
+    private fun extendColumn() {
+        if (!loaded || fontReflowAnchor != null || !column.laidOut) return
+        val mayGrowAbove = scroll.still && !selectionActive
+        val below = column.last.index + 1 < blocks.size && column.shortBelow()
+        if (!below && !(mayGrowAbove && column.first.index > 0 && column.shortAbove())) {
+            if (mayGrowAbove && !speech.active()) column.trim(section)
+            return
+        }
+        scroll.clearCursors()
+        join(prepare(if (below) column.last.index + 1 else column.first.index - 1), below)
+        scroll.settleSoon()
     }
 
     private fun aiConfigured() = AiKeyStore.providers().any { AiKeyStore.getKey(this, it) != null }
 
     /** Restore the underline at the EXACT absolute offset, never at another matching quote. */
-    private fun paintMarks() {
-        if (!loaded || endOffset <= offset || endOffset > text.length) return
+    private fun paintMarks() = column.sections.forEach(::paintMarks)
+
+    private fun paintMarks(section: BlockSection) {
+        if (!loaded || blocks.isEmpty()) return
+        val offset = section.block.start
+        val endOffset = section.block.end
         val rendered = SpannableString(text.substring(offset, endOffset))
         for (mark in annotations) {
             if (mark.quote.isBlank() || mark.locator == null) continue
@@ -539,9 +651,9 @@ class MobiReaderActivity : AppCompatActivity(),
             rendered.setSpan(AnnotationHitSpan(mark.id), start, end,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        val position = scroll.scrollY
-        content.setText(rendered, TextView.BufferType.SPANNABLE)
-        if (position != 0) scroll.post { scroll.scrollTo(0, position) }
+        section.text.setText(rendered, TextView.BufferType.SPANNABLE)
+        // setText leaves the cursor at the start and TextView's next pre-draw would scroll to it.
+        (section.text.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
     }
 
     private fun validatedMarkOffset(mark: AnnotationEntity): Int? {
@@ -556,10 +668,8 @@ class MobiReaderActivity : AppCompatActivity(),
     }
 
     private fun visibleOffset(): Int {
-        fontReflowAnchor?.let { return it }
-        val layout = content.layout ?: return offset
-        val line = layout.getLineForVertical((scroll.scrollY - content.paddingTop).coerceAtLeast(0))
-        return (offset + layout.getLineStart(line)).coerceAtMost(text.length)
+        (fontReflowAnchor ?: restingAt)?.let { return it }
+        return (offset + column.offsetAtTop(section)).coerceAtMost(text.length)
     }
     private fun locator(at: Int) = JSONObject().put("format", "MOBI")
         .put("offset", at).put("textVersion", 1).toString()
@@ -701,35 +811,43 @@ class MobiReaderActivity : AppCompatActivity(),
             }
         })
     }
-    /** Resize the current chunk in place: annotations, speech and absolute text offsets survive. */
+    /** Resize the text in place: annotations, speech and absolute text offsets survive. */
     private fun applyFontSizeAt(anchor: Int) {
         if (loaded && fontReflowAnchor == null) {
             activityCapture.navigationBoundary()
-            fontReflowAnchor = anchor
-            activityCapture.stateChanged()
             pendingPosition?.cancel()
-            val chunkStart = offset
-            scroll.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (isDestroyed || offset != chunkStart || fontReflowAnchor != anchor) {
-                        scroll.viewTreeObserver.removeOnPreDrawListener(this)
-                        return true
-                    }
-                    val layout = content.layout ?: return true
-                    if (content.isLayoutRequested || scroll.isLayoutRequested) return true
-                    scroll.viewTreeObserver.removeOnPreDrawListener(this)
-                    val local = (anchor - chunkStart).coerceIn(0, content.length())
-                    scroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(local)) + content.totalPaddingTop)
-                    fontReflowAnchor = null
-                    clearTopBar(scroll, content, top, controlsHidden)
-                    activityCapture.stateChanged()
-                    updateStatus()
-                    return true
-                }
-            })
-            scroll.invalidate()
+            placeAt(anchor)
         }
         applySettings()
+    }
+
+    /** Once the column is laid out, leaves the line of [anchor] at the top of the screen. */
+    private fun placeAt(anchor: Int, done: () -> Unit = {}) {
+        fontReflowAnchor = anchor
+        activityCapture.stateChanged()
+        val target = column.sections.lastOrNull { it.start <= anchor } ?: section
+        scroll.clearCursors()
+        scroll.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (isDestroyed || target !in column.sections || fontReflowAnchor != anchor) {
+                    scroll.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+                if (!column.laidOut) return true
+                scroll.viewTreeObserver.removeOnPreDrawListener(this)
+                scroll.scrollTo(0, column.lineTop(target, anchor - target.start))
+                activate(target)
+                fontReflowAnchor = null
+                restingAt = anchor
+                clearBar()
+                activityCapture.stateChanged()
+                updateStatus()
+                done()
+                scroll.settleSoon()
+                return true
+            }
+        })
+        scroll.invalidate()
     }
     private fun saveBookmark(locator: String) {
         lifecycleScope.launch {
@@ -744,18 +862,28 @@ class MobiReaderActivity : AppCompatActivity(),
                 android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+    /** The page of one block. Every setter only asks for layout if it changes something. */
+    private fun style(section: BlockSection) {
+        val next = column.sections.getOrNull(column.sections.indexOf(section) + 1).takeIf { section in column.sections }
+        fun continues(at: BlockSection) = at.index > 0 && blocks.getOrNull(at.index)?.title == null
+        // A chapter cut into blocks reads as one text: no page margins between them.
+        look.applyTo(section.text, topDp = if (continues(section)) 0 else 28,
+            bottomDp = if (next != null && continues(next)) 0 else 32)
+        section.text.textSize = preferences.getFloat("size", 20f)
+        section.separator.paint(look.palette)
+    }
+
     private fun applySettings() {
         look = ReaderLook.read(this)
         val palette = look.palette
         root.setBackgroundColor(palette.background)
-        look.applyTo(content, topDp = 28, bottomDp = 32)
+        column.sections.forEach(::style)
         palette.applyChrome(top)
         palette.applyChrome(noteRow)
         actionControls.forEach { it.paint(palette) }
         speechBar.paint(palette)
         returnChip.paint(palette)
         status.setTextColor(palette.secondary)
-        content.textSize = preferences.getFloat("size", 20f)
         look.applyBrightness(window)
         palette.applySystemBars(window)
     }

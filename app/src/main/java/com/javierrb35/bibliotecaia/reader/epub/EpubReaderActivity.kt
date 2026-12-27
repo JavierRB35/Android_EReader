@@ -27,12 +27,16 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import com.javierrb35.bibliotecaia.reader.ChapterBreak
+import com.javierrb35.bibliotecaia.reader.ChapterSeparator
+import com.javierrb35.bibliotecaia.reader.ColumnSection
 import com.javierrb35.bibliotecaia.reader.ReaderControl
 import com.javierrb35.bibliotecaia.reader.clearTopBar
 import com.javierrb35.bibliotecaia.reader.ReaderDialogs
 import com.javierrb35.bibliotecaia.reader.ReaderLook
 import com.javierrb35.bibliotecaia.reader.ReaderPalette
 import com.javierrb35.bibliotecaia.reader.ReaderSettingsPanel
+import com.javierrb35.bibliotecaia.reader.ReadingColumn
 import com.javierrb35.bibliotecaia.reader.ReadingTimeLeft
 import com.javierrb35.bibliotecaia.reader.ReturnChip
 import com.javierrb35.bibliotecaia.ui.EditorialTypeface
@@ -60,6 +64,7 @@ import com.javierrb35.bibliotecaia.ui.AnnotationEditor
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.resume
 import org.json.JSONObject
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.DecorableNavigator
@@ -74,6 +79,8 @@ import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.epub.EpubLayout
+import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.publication.services.search.search
 import org.readium.r2.shared.publication.services.isRestricted
 import org.readium.r2.shared.util.AbsoluteUrl
@@ -88,6 +95,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         private const val VIEW_SAVED_TEXT_ID = 0x5C124
         private const val MATCH_SHOWN_MS = 6_000L
         private const val VERTICAL_GESTURES_MIGRATION = "vertical_gestures_v1"
+        /** Files looked at, at most, to find where the next chapter begins. */
+        private const val MAX_NEIGHBOUR_FILES = 40
+        /** Files added, at most, to fill the screen under the line a chapter opens at. */
+        private const val MAX_FILES_TO_FILL = 40
         private val saves = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val saveMutex = Mutex()
         fun start(context: Context, bookId: String, locatorJson: String? = null) {
@@ -123,8 +134,15 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     private var nativeSelectionActive = false
     private lateinit var loading: TextView
     private lateinit var webFrame: FrameLayout
+    /** Runs one chapter into the next in «Diseño original». */
+    private lateinit var readiumFlow: ReadiumFlow
     private lateinit var nativeScroll: SavedMarkScrollView
+    /** The text of [nativeSection], the chapter at the top of the screen. */
     private lateinit var nativeText: TextView
+    private lateinit var nativeSection: NativeSection
+    private lateinit var column: ReadingColumn<NativeSection>
+    /** The chapter being read aloud, which may no longer be the one on screen. */
+    private var speakingSection: NativeSection? = null
     private lateinit var speechButton: ReaderControl
     private lateinit var speechBar: ReaderSpeechBar
     private lateinit var spoken: SpokenPassage
@@ -160,6 +178,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     private fun observedReadiumViewport(): com.javierrb35.bibliotecaia.analytics.ReadingViewport? {
         val fragment = navigator ?: return null
         val locator = latest ?: return null
+        // Between two chapters the locator speaks of one of them only.
+        if (!readiumFlow.aligned) return null
         val href = locator.href.toString()
         val now = android.os.SystemClock.elapsedRealtime()
         if (readiumViewportJob?.isActive != true && now - readiumViewportRequestAt >= 2_000L) {
@@ -247,18 +267,16 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 if (controlsHidden) 0 else controls.height, if (controlsHidden) 0 else footer.height)
         }
         override fun onError(message: String) { toast(message) }
-        override fun onFinished() {
-            val next = nativeIndex + 1
-            if (nativeMode && next < (publication?.readingOrder?.size ?: 0)) {
-                advanceSpeech = true
-                showNativeChapter(next)
-            } else speech.stop()
-        }
+        override fun onFinished() = speakNextChapter()
     }
     private var nativeMode = true
     private var nativeChapter: NativeEpubText.Chapter? = null
     private var nativeIndex = 0
     private var nativeLoading: Job? = null
+    private var nativeExtending: Job? = null
+    private var nativeTurning: Job? = null
+    /** Files without readable text (a cover, a plate): only «Diseño original» can show them. */
+    private val textless = HashSet<Int>()
     private var nativeSave: Job? = null
     private var nativeTouchX = 0f
     private var nativeTouchY = 0f
@@ -280,8 +298,19 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     private var look = ReaderLook(0, true, 1, 1, ReaderLook.SYSTEM_BRIGHTNESS, false)
     private var fontScale = 1.1f
     private var scroll = false
-    /** Contents entries that open somewhere in this chapter, by where they start in its text. */
-    private var nativeSections = emptyList<Pair<Int, String>>()
+
+    /** One file of the book in the column. [chapter] is null when it has no text of its own. */
+    private inner class NativeSection(text: TextView) : ColumnSection(ChapterSeparator(this@EpubReaderActivity), text) {
+        var index = 0
+        var chapter: NativeEpubText.Chapter? = null
+        /** Contents entries that open somewhere in this chapter, by where they start in its text. */
+        var entries = emptyList<ContentsPlace>()
+        var selectionStart = 0
+        /** Nothing starts here: the previous file goes on without a break. */
+        val continues get() = separator.visibility != View.VISIBLE
+    }
+    private class ContentsEntry(val href: String, val title: String, val depth: Int)
+    private class ContentsPlace(val offset: Int, val title: String, val depth: Int)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Publication opens asynchronously. Do not ask FragmentManager to restore a navigator
@@ -521,6 +550,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val frame = FrameLayout(this)
         webFrame = ReadiumTouchFrame(this).apply { id = R.id.epub_navigator }
         frame.addView(webFrame, FrameLayout.LayoutParams(-1, -1))
+        readiumFlow = ReadiumFlow(webFrame, readiumFlowHost)
+        webFrame.viewTreeObserver.addOnPreDrawListener { readiumFlow.sync(); true }
         nativeText = TextView(this).apply {
             id = R.id.epub_native_text
             setTextIsSelectable(true)
@@ -530,11 +561,13 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             isFillViewport = false
             isVerticalScrollBarEnabled = true
             visibility = View.INVISIBLE
-            addView(nativeText)
         }
+        column = ReadingColumn(nativeScroll)
+        nativeSection = NativeSection(nativeText)
+        column.append(nativeSection)
         frame.addView(nativeScroll, FrameLayout.LayoutParams(-1, -1))
         spoken = SpokenPassage(nativeText, nativeScroll)
-        attachNativeSelection()
+        attachNativeSelection(nativeSection)
         loading = TextView(this).apply {
             text = getString(R.string.epub_opening); textSize = 18f; gravity = android.view.Gravity.CENTER
             isClickable = true
@@ -621,8 +654,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
 
 
     /** Scriptura's exact native TextView selection mechanism, not Readium WebView handles. */
-    private fun attachNativeSelection() {
-        DefinitionUi.attach(this, nativeText, aiConfigured(), object : DefinitionUi.Delegate {
+    private fun attachNativeSelection(section: NativeSection) {
+        // Taking the focus must not scroll to the start of a chapter that is seen from its middle.
+        section.text.setRevealOnFocusHint(false)
+        DefinitionUi.attach(this, section.text, aiConfigured(), object : DefinitionUi.Delegate {
             override fun openExternal(url: String) {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
@@ -630,21 +665,21 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 } catch (_: Exception) { toast("No se pudo abrir la fuente externa.") }
             }
             override fun explainWithGemini(word: String) {
-                val locator = nativeLocator(lastNativeSelectionStart, word)
+                val locator = nativeLocator(section.selectionStart, word, section)
                 AiChatActivity.start(this@EpubReaderActivity, bookId, word, locator)
             }
             override fun captureAnnotation(quote: String, start: Int, end: Int):
                 com.javierrb35.bibliotecaia.study.DefinitionAnnotation.Target? =
-                nativeLocator(start, quote)?.let {
+                nativeLocator(start, quote, section)?.let {
                     com.javierrb35.bibliotecaia.study.DefinitionAnnotation.Target(bookId, it, quote)
                 }
             override fun showError(message: String) = toast(message)
         }, DefinitionUi.SelectionHandler { quote, start, _ ->
-            val locator = nativeLocator(start, quote)
+            val locator = nativeLocator(start, quote, section)
             if (locator != null) AnnotationEditor.show(this, bookId, locator, quote, "NOTE")
             else toast("No hay un capítulo de lectura disponible.")
         }, DefinitionUi.UnderlineHandler { quote, start, _ ->
-            val locator = nativeLocator(start, quote)
+            val locator = nativeLocator(start, quote, section)
             if (locator == null) toast("No se ha podido anclar el subrayado.")
             else lifecycleScope.launch {
                 try {
@@ -655,42 +690,56 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }, DefinitionUi.FragmentHandler { quote, start, _ ->
             if (quote.length > 1200) toast("Selecciona un máximo de 1.200 caracteres.")
             else {
-                val locator = nativeLocator(start, quote)
+                val locator = nativeLocator(start, quote, section)
                 if (locator != null) AiChatActivity.start(this, bookId, quote, locator)
             }
         }, object : DefinitionUi.SelectionLifecycle {
             override fun onSelectionChanged(start: Int, end: Int) {
                 nativeSelectionActive = start >= 0 && end > start
+                if (nativeSelectionActive) {
+                    nativeSelecting = section
+                    section.selectionStart = start
+                }
                 activityCapture.stateChanged()
-                if (nativeSelectionActive) lastNativeSelectionStart = start
             }
-            override fun onSelectionFinished() { nativeSelectionActive = false; activityCapture.stateChanged() }
+            override fun onSelectionFinished() {
+                // The end of a selection in one chapter may arrive once another has begun below.
+                if (nativeSelecting !== section) return
+                nativeSelectionActive = false
+                activityCapture.stateChanged()
+            }
         }, object : DefinitionUi.SavedMarkHandler {
             override fun hasSavedMark(start: Int, end: Int) =
-                nativeSavedMarksWithin(start, end).isNotEmpty()
+                nativeSavedMarksWithin(section, start, end).isNotEmpty()
 
             override fun onShowSavedMark(start: Int, end: Int) {
                 SavedAnnotationSheet.show(this@EpubReaderActivity, repository,
-                    nativeSavedMarksWithin(start, end))
+                    nativeSavedMarksWithin(section, start, end))
             }
         })
 
+        if (section === nativeSection) attachNativeGestures(section)
+        else nativeScroll.add(section.text) { at -> nativeMarksAt(section, at) }
+    }
+
+    /**
+     * Scriptura's working v0.1.38 path: the validated saved anchor is the source of truth, not a
+     * transient CharacterStyle span that TextView may drop when selection/rendering changes.
+     * paintNativeMarks() uses this EXACT same validated range.
+     */
+    private fun nativeMarksAt(section: NativeSection, at: Int): List<AnnotationEntity> {
+        val chapter = section.chapter ?: return emptyList()
+        return annotations.filter { mark ->
+            mark.deletedAt == null && mark.kind in setOf("NOTE", "HIGHLIGHT") &&
+                nativeMarkRange(mark, chapter)?.contains(at) == true
+        }
+    }
+
+    /** The gestures of the whole column; each chapter only brings its own marks. */
+    private fun attachNativeGestures(first: NativeSection) {
         // Scriptura parity: short tap opens all annotations at the character,
         // long-press/drag remains owned by TextView's native selection mode.
-        nativeScroll.attach(nativeText, marksAt = { at ->
-            val chapter = nativeChapter
-            if (chapter == null) emptyList()
-            else {
-                // Scriptura's working v0.1.38 path: the validated saved
-                // anchor is the source of truth, not a transient CharacterStyle
-                // span that TextView may drop when selection/rendering changes.
-                // paintNativeMarks() uses this EXACT same validated range.
-                annotations.filter { mark ->
-                    mark.deletedAt == null && mark.kind in setOf("NOTE", "HIGHLIGHT") &&
-                        nativeMarkRange(mark, chapter)?.contains(at) == true
-                }
-            }
-        }, onMarks = { overlapping ->
+        nativeScroll.attach(first.text, marksAt = { at -> nativeMarksAt(first, at) }, onMarks = { overlapping ->
             SavedAnnotationSheet.show(this, repository, overlapping)
         }, onUnmarkedTap = {
             // Decisión del propietario (22/12/2026): los bordes pasan de pantalla, el centro
@@ -699,32 +748,56 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             // cover have not been read yet, so the page must not turn underneath them.
             if (nativeMode) {
                 val zone = nativeScroll.tapZone()
+                val plate = column.sections.firstOrNull { it.chapter == null && nativeScroll.tappedOn(it.text) }
                 if (!controlsHidden) setControlsHidden(true)
+                else if (plate != null && zone == 0) showNativeChapter(plate.index)
                 else if (zone == 0) setControlsHidden(false)
                 else turnNativePage(zone)
             }
         }, onMarkedLongPress = { marked ->
             SavedAnnotationSheet.show(this, repository, marked)
         }, onHorizontalSwipe = { direction ->
-            if (nativeMode) { if (!controlsHidden) setControlsHidden(true) else turnNativePage(direction) }
+            // Decisión del propietario (27/12/2026): se lee de corrido y deslizar de lado
+            // cambia de capítulo.
+            if (nativeMode) { if (!controlsHidden) setControlsHidden(true) else turnNativeChapter(direction) }
         }, maySwipe = { !nativeSelectionActive }, onNavigationGesture = activityCapture::navigationGesture)
+        nativeScroll.onSettled = { extendNativeColumn() }
         nativeScroll.setOnScrollChangeListener { _, _, _, _, _ ->
-            if (nativeMode && nativeChapter != null && !nativeRestoring) {
+            if (nativeMode && nativeChapter != null && !nativeRestoring && !nativeScroll.adjusting) {
+                column.reading { it.chapter != null }?.let(::activate)
                 // Reading on by dragging puts the controls away; the bar that moves the text does not.
                 if (!controlsHidden && !seeking && !spoken.following) setControlsHidden(true)
-                else clearTopBar(nativeScroll, nativeText, controls, controlsHidden)
+                else clearNativeTopBar()
                 if (!spoken.following) activityCapture.movement()
                 nativeMoved = true
                 updateNativeProgress()
                 scheduleNativeSave()
+                // About to reach the end of what is prepared: do not wait for the text to stop.
+                if (column.shortBelow(1)) extendNativeColumn()
             }
         }
     }
 
+    private var nativeSelecting: NativeSection? = null
+
+    private fun clearNativeTopBar() =
+        clearTopBar(nativeScroll, column.view, controls, controlsHidden, column.textTop(nativeSection))
+
+    /** The chapter at the top of the screen is the one the labels, the position and the actions refer to. */
+    private fun activate(section: NativeSection) {
+        if (section === nativeSection && nativeChapter === section.chapter) return
+        nativeText.id = View.NO_ID
+        section.text.id = R.id.epub_native_text
+        nativeSection = section
+        nativeText = section.text
+        nativeChapter = section.chapter
+        nativeIndex = section.index
+    }
+
     /** Native Android selection acts on verified painted spans, not quote guesses. */
-    private fun nativeSavedMarksWithin(start: Int, end: Int): List<AnnotationEntity> {
+    private fun nativeSavedMarksWithin(section: NativeSection, start: Int, end: Int): List<AnnotationEntity> {
         if (start < 0 || end <= start) return emptyList()
-        val chapter = nativeChapter ?: return emptyList()
+        val chapter = section.chapter ?: return emptyList()
         // The same persisted, verified anchors must work for both tapping
         // and a long-press selection, including previously imported notes.
         return annotations.filter { note ->
@@ -733,8 +806,6 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 range != null && range.first < end && start <= range.last
         }
     }
-
-    private var lastNativeSelectionStart = 0
 
     /** Toggle between precise native text selection and Readium's rich EPUB layout. */
     private fun setNativeMode(enabled: Boolean) {
@@ -764,6 +835,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             else showNativeChapter(nativeIndex, visibleNativeOffset())
         } else {
             nativeLoading?.cancel()
+            nativeExtending?.cancel()
+            nativeTurning?.cancel()
             showReadingSurface()
             activityCapture.stateChanged()
             navigator?.let { refreshNativeReadiumMarks(it) }
@@ -776,7 +849,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                     invalidateReadingViewport()
                     val fraction = visibleNativeOffset().toDouble() / chapter.text.length.coerceAtLeast(1)
                     val place = publication?.locatorFromLink(link)?.copyWithLocations(progression = fraction)
-                    if (place != null) navigator?.go(place) else navigator?.go(link)
+                    if (place != null) goInReadium(place) else goInReadium(link)
                 }
             }
         }
@@ -802,8 +875,33 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         speak(chapter, visibleNativeOffset())
     }
 
-    private fun speak(chapter: NativeEpubText.Chapter, from: Int) =
+    private fun speak(chapter: NativeEpubText.Chapter, from: Int) {
+        speakingSection = nativeSection
+        spoken.follow(nativeText)
         speech.toggle(this, chapter.text, from, publication?.metadata?.languages?.firstOrNull(), speechListener)
+    }
+
+    /** The voice runs into the next chapter like the page does; the text is usually there already. */
+    private fun speakNextChapter() {
+        val from = (speakingSection?.index ?: nativeIndex) + 1
+        if (!nativeMode || publication == null) { speech.stop(); return }
+        nativeTurning?.cancel()
+        nativeTurning = lifecycleScope.launch {
+            val next = nativeNeighbour(from, 1, startsOnly = false)
+            if (!speech.active()) return@launch
+            if (next == null) { speech.stop(); return@launch }
+            val section = column.sections.firstOrNull { it.index == next }
+            val chapter = section?.chapter
+            if (section != null && chapter != null && !nativeRestoring) {
+                speakingSection = section
+                spoken.follow(section.text)
+                speech.continueWith(chapter.text)
+            } else {
+                advanceSpeech = true
+                showNativeChapter(next)
+            }
+        }
+    }
 
     private fun currentPoint(): ReadingPoint? = when {
         publication == null || nativeRestoring -> null
@@ -820,7 +918,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             setControlsHidden(true)
             readiumNavigationArmed = true
             invalidateReadingViewport()
-            point.locator?.let { navigator?.go(it) }
+            point.locator?.let { goInReadium(it) }
         }
     }
 
@@ -831,7 +929,9 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         else if (nativeMode) turnNativePage(direction)
         else {
             readiumNavigationArmed = true
-            if (direction > 0) navigator?.goForward() else navigator?.goBackward()
+            returnChip.turned()
+            if (readiumFlow.usable()) readiumFlow.turnPage(direction)
+            else if (direction > 0) navigator?.goForward() else navigator?.goBackward()
         }
         return true
     }
@@ -872,15 +972,150 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
     }
 
     /**
-     * One screen forwards or backwards. Only at the end (or start) of the chapter does it
-     * move to the adjacent one, opening the previous chapter at its last screen.
+     * One screen forwards or backwards, running from one chapter into the next. Only when the
+     * neighbour is not prepared yet is it opened, the previous one at its last screen.
      */
     private fun turnNativePage(direction: Int) {
         if (nativeChapter == null || nativeRestoring || direction == 0) return
         returnChip.turned()
         if (nativeScroll.pageBy(direction)) return
-        if (direction < 0) showNativeChapter(nativeIndex - 1, restoreFraction = 1.0)
-        else showNativeChapter(nativeIndex + 1)
+        if (direction < 0) openNativeNeighbour(column.first.index - 1, -1, startsOnly = false, fraction = 1.0)
+        else openNativeNeighbour(column.last.index + 1, 1, startsOnly = false)
+    }
+
+    /** A sideways swipe: the start of the next or of the previous chapter, from any point of this one. */
+    private fun turnNativeChapter(direction: Int) {
+        val chapter = nativeChapter
+        if (chapter == null || nativeRestoring || direction == 0) return
+        // Leaving a chapter half read may be an accident: offer the way back. At its edge it is reading on.
+        val atEdge = if (direction > 0) column.textBottom(nativeSection) <= nativeScroll.scrollY + nativeScroll.height
+            else nativeScroll.scrollY <= column.textTop(nativeSection)
+        if (atEdge) returnChip.turned() else returnChip.jumped()
+        // Some books keep several chapters in one file: its own contents entries come first.
+        val starts = chapterStarts(nativeSection.entries)
+        // Above its first line, on the separator, the reader is already in the chapter that begins.
+        val current = starts.indexOfLast { it == 0 || column.lineTop(nativeSection, it) <= nativeScroll.scrollY }
+        val inside = starts.getOrNull(current + direction)
+        if (inside != null) showNativeChapter(nativeIndex, inside)
+        else openNativeNeighbour(nativeIndex + direction, direction, startsOnly = true)
+    }
+
+    /** Where the chapters of a file start: its contents entries of the highest level there. */
+    private fun chapterStarts(entries: List<ContentsPlace>): List<Int> {
+        val level = entries.minOfOrNull { it.depth } ?: return emptyList()
+        return entries.filter { it.depth == level }
+            .map { if (it.offset <= ChapterBreak.LEADING) 0 else it.offset }.distinct()
+    }
+
+    private fun openNativeNeighbour(from: Int, direction: Int, startsOnly: Boolean, fraction: Double? = null) {
+        nativeTurning?.cancel()
+        nativeTurning = lifecycleScope.launch {
+            val target = nativeNeighbour(from, direction, startsOnly) ?: return@launch
+            if (!nativeMode || nativeRestoring) return@launch
+            // In a file with several chapters: forwards its first one, backwards its last one.
+            val chapter = chapterAt(target)
+            val entries = chapter.takeIf { startsOnly }?.let(::sectionsOf).orEmpty()
+            val offset = when {
+                direction < 0 -> chapterStarts(entries).lastOrNull()
+                chapterTitle(target, chapter, entries) != null -> 0
+                else -> chapterStarts(entries).firstOrNull()
+            } ?: 0
+            showNativeChapter(target, offset, restoreFraction = fraction)
+        }
+    }
+
+    /**
+     * The nearest file with text from [from] on, in that direction. With [startsOnly], the nearest
+     * one where a chapter begins: a chapter split into several files is a single step.
+     */
+    private suspend fun nativeNeighbour(from: Int, direction: Int, startsOnly: Boolean): Int? {
+        val size = publication?.readingOrder?.size ?: return null
+        var nearest: Int? = null
+        var at = from
+        repeat(MAX_NEIGHBOUR_FILES) {
+            if (at !in 0 until size) return nearest
+            val chapter = chapterAt(at)
+            if (chapter != null) {
+                val entries = sectionsOf(chapter)
+                if (!startsOnly || at == 0 || entries.isNotEmpty() || chapterTitle(at, chapter, entries) != null) return at
+                if (nearest == null) nearest = at
+            }
+            at += direction
+        }
+        return nearest
+    }
+
+    /** The text of that file, or null when it has none to show here. */
+    private suspend fun chapterAt(index: Int): NativeEpubText.Chapter? {
+        if (index in textless) return null
+        val pub = publication ?: return null
+        val link = pub.readingOrder.getOrNull(index) ?: return null
+        return try { NativeEpubText.load(pub, link) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { textless += index; null }
+    }
+
+    private fun chapterTitle(index: Int, chapter: NativeEpubText.Chapter?, entries: List<ContentsPlace>): String? =
+        ChapterBreak.title(entries.map { it.offset to it.title }, contentsEntries.isNotEmpty(),
+            chapter?.headings?.firstOrNull()?.let { it.start to chapter.text.substring(it.start, it.end) }, index)
+
+    /** Everything that depends on the chapter, not on where it is in the column. */
+    private fun fill(section: NativeSection, index: Int, chapter: NativeEpubText.Chapter?) {
+        section.index = index
+        section.chapter = chapter
+        section.entries = if (chapter != null) sectionsOf(chapter) else {
+            val resource = publication?.readingOrder?.getOrNull(index)?.url()?.toString()?.substringBefore('#')
+            contentsEntries.filter { it.href.substringBefore('#') == resource }
+                .map { ContentsPlace(0, it.title, it.depth) }
+        }
+        section.separator.show(if (index == 0) null
+            // Without text there is nothing to call «Parte n» after: only its own contents entry.
+            else if (chapter == null) section.entries.firstOrNull()?.title
+            else chapterTitle(index, chapter, section.entries))
+        if (chapter == null) section.text.setText(R.string.reader_plate) else paintNativeMarks(section)
+        styleNative(section)
+    }
+
+    /** A chapter ready to join the column. */
+    private suspend fun prepareSection(index: Int): NativeSection {
+        val chapter = chapterAt(index)
+        val section = NativeSection(TextView(this))
+        if (chapter != null) attachNativeSelection(section)
+        fill(section, index, chapter)
+        return section
+    }
+
+    private fun join(section: NativeSection, below: Boolean) {
+        if (below) column.append(section) else column.prepend(section)
+        // The padding of a chapter depends on whether the next file goes on with it.
+        column.sections.forEach(::styleNative)
+    }
+
+    /**
+     * Keeps a couple of screens ready below and above the reader, one file at a time, and lets go
+     * of what is far behind. What goes above waits until nothing moves.
+     */
+    private fun extendNativeColumn() {
+        val size = publication?.readingOrder?.size ?: return
+        if (!nativeMode || nativeRestoring || nativeChapter == null || nativeExtending?.isActive == true ||
+            !column.laidOut) return
+        fun mayGrowAbove() = nativeScroll.still && !nativeSelectionActive
+        val below = column.last.index + 1 < size && column.shortBelow()
+        val above = column.first.index > 0 && column.shortAbove() && mayGrowAbove()
+        if (!below && !above) {
+            if (mayGrowAbove() && !speech.active()) column.trim(nativeSection)
+            return
+        }
+        val generation = nativeGeneration
+        nativeExtending = lifecycleScope.launch {
+            val section = prepareSection(if (below) column.last.index + 1 else column.first.index - 1)
+            if (generation != nativeGeneration || !nativeMode || nativeRestoring) return@launch
+            // Reading went on meanwhile: the chapter is remembered and joins at the next pause.
+            if (!below && !mayGrowAbove()) return@launch
+            nativeScroll.clearCursors()
+            join(section, below)
+            nativeScroll.settleSoon()
+        }
     }
 
     private fun showReadingSurface() {
@@ -896,13 +1131,71 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         invalidateReadingViewport()
         if (speech.active() && !advanceSpeech) speech.stop()
         nativeLoading?.cancel()
+        nativeExtending?.cancel()
         nativeSave?.cancel()
         val generation = ++nativeGeneration
         // A chapter always opens on the full screen, its first lines uncovered.
         setControlsHidden(true)
         nativeFontReflowOffset = null
+        val visible = nativeMode && !nativeRestoring && nativeScroll.isShown && loading.visibility != View.VISIBLE
         nativeRestoring = true
         nativeMoved = false
+
+        fun offsetIn(chapter: NativeEpubText.Chapter, match: Int?) =
+            (match ?: anchor?.let(chapter::anchorOffset) ?: restoreFraction?.takeIf { it.isFinite() }?.let {
+                (it.coerceIn(0.0, 1.0) * chapter.text.length).toInt()
+            } ?: requestedOffset).coerceIn(0, chapter.text.length)
+        fun matchIn(chapter: NativeEpubText.Chapter) = found?.text?.let {
+            EpubSearchMatch.offset(chapter.text, it.highlight.orEmpty(), it.before, it.after)
+        }
+        fun scrollFor(section: NativeSection, offset: Int, match: Int?): Int {
+            val line = column.lineTop(section, offset)
+            return when {
+                // A search result needs the lines before it to be understood.
+                match != null -> line - nativeScroll.height / 4
+                // The end of a chapter is its last screen, not its last line.
+                (restoreFraction ?: 0.0) >= 1.0 -> minOf(line, maxOf(column.textTop(section),
+                    nativeScroll.topInContent(section.text) + section.text.height - nativeScroll.height))
+                else -> line
+            }.coerceAtLeast(0)
+        }
+        fun reveal(section: NativeSection, chapter: NativeEpubText.Chapter, offset: Int, match: Int?) {
+            nativeScroll.clearCursors()
+            nativeScroll.scrollTo(0, scrollFor(section, offset, match))
+            activate(section)
+            // The first visible frame already contains the target line.
+            showReadingSurface()
+            loading.visibility = View.GONE
+            nativeRestoring = false
+            nativeRestoreTarget = null
+            clearNativeTopBar()
+            activityCapture.stateChanged()
+            nativeMoved = recordPosition
+            updateNativeProgress()
+            if (match != null) flashMatch(match, found?.text?.highlight.orEmpty().length)
+            if (recordPosition) scheduleNativeSave()
+            if (advanceSpeech) {
+                advanceSpeech = false
+                speakingSection = section
+                spoken.follow(section.text)
+                speech.continueWith(chapter.text)
+            } else if (pendingSpeechStart) {
+                pendingSpeechStart = false
+                speak(chapter, offset)
+            }
+            nativeScroll.settleSoon()
+        }
+
+        // Already in the column, a jump is only a scroll; unless its end would leave it half way.
+        val present = column.sections.firstOrNull { it.index == index }.takeIf { visible && column.laidOut }
+        present?.chapter?.let { chapter ->
+            val match = matchIn(chapter)
+            val offset = offsetIn(chapter, match)
+            if (scrollFor(present, offset, match) <= nativeScroll.maxScroll) {
+                reveal(present, chapter, offset, match)
+                return
+            }
+        }
         // INVISIBLE retains measurement/layout; GONE would prevent positioning.
         // The opaque loading surface stays above both engines until layout is ready.
         nativeScroll.visibility = View.INVISIBLE
@@ -914,66 +1207,24 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             try {
                 val chapter = NativeEpubText.load(pub, link)
                 if (!isActive || generation != nativeGeneration || !nativeMode) return@launch
-                nativeIndex = index
-                nativeChapter = chapter
-                nativeSections = sectionsOf(chapter)
-                paintNativeMarks()
-                val searchOffset = found?.text?.let {
-                    EpubSearchMatch.offset(chapter.text, it.highlight.orEmpty(), it.before, it.after)
+                val section = nativeSection
+                column.keepOnly(section)
+                nativeSelectionActive = false
+                fill(section, index, chapter)
+                activate(section)
+                val match = matchIn(chapter)
+                val offset = offsetIn(chapter, match)
+                awaitNativeLayout()
+                // Near the end of a chapter the rest of the screen belongs to the next one: without
+                // it the line could not reach the top, and a short chapter would open half way.
+                var next = index + 1
+                while (generation == nativeGeneration && next < pub.readingOrder.size &&
+                    next - index <= MAX_FILES_TO_FILL && scrollFor(section, offset, match) > nativeScroll.maxScroll) {
+                    join(prepareSection(next++), below = true)
+                    awaitNativeLayout()
                 }
-                val fractionalOffset = restoreFraction?.takeIf { it.isFinite() }?.let {
-                    (it.coerceIn(0.0, 1.0) * chapter.text.length).toInt()
-                }
-                val offset = (searchOffset ?: anchor?.let(chapter::anchorOffset) ?: fractionalOffset ?: requestedOffset)
-                    .coerceIn(0, chapter.text.length)
-                // Wait for the layout of THIS chapter, not a queued Runnable
-                // that can run against the previous TextView layout.
-                nativeScroll.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        if (generation != nativeGeneration || !nativeMode || isDestroyed) {
-                            nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
-                            return true
-                        }
-                        val layout = nativeText.layout
-                        if (layout == null || nativeText.isLayoutRequested ||
-                            nativeScroll.isLayoutRequested || nativeScroll.height == 0) {
-                            // Still waiting: the visible loading surface keeps frames coming.
-                            loading.postInvalidateOnAnimation()
-                            return true
-                        }
-                        nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
-                        nativeScroll.scrollTo(0,
-                            (layout.getLineTop(layout.getLineForOffset(offset)) +
-                                nativeText.totalPaddingTop -
-                                // A search result needs the lines before it to be understood.
-                                (if (searchOffset != null) nativeScroll.height / 4 else 0)).coerceAtLeast(0))
-                        // The first visible frame already contains the target line.
-                        showReadingSurface()
-                        loading.visibility = View.GONE
-                        nativeRestoring = false
-                        nativeRestoreTarget = null
-                        clearTopBar(nativeScroll, nativeText, controls, controlsHidden)
-                        activityCapture.stateChanged()
-                        nativeMoved = recordPosition
-                        updateNativeProgress()
-                        if (searchOffset != null) flashMatch(searchOffset, found?.text?.highlight.orEmpty().length)
-                        if (recordPosition) scheduleNativeSave()
-                        if (advanceSpeech) {
-                            advanceSpeech = false
-                            speech.continueWith(chapter.text)
-                        } else if (pendingSpeechStart) {
-                            pendingSpeechStart = false
-                            speak(chapter, offset)
-                        }
-                        return true
-                    }
-                })
-                // A chapter as tall as the previous one needs no new layout, and a
-                // TextView invalidated under the INVISIBLE scroll cannot schedule a
-                // frame (nor can the scroll itself): without this the listener was
-                // never called and the loading surface stayed forever.
-                nativeText.requestLayout()
-                loading.invalidate()
+                if (generation != nativeGeneration || !nativeMode || isDestroyed) return@launch
+                reveal(section, chapter, offset, match)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -990,20 +1241,44 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 loading.visibility = View.GONE
                 activityCapture.stateChanged()
                 invalidateReadingViewport()
-                navigator?.go(link)
+                goInReadium(link)
                 toast("Este capítulo solo se puede ver con su diseño original.")
             }
         }
     }
 
+    /** Waits for the layout of what the column holds NOW, while the loading surface covers it. */
+    private suspend fun awaitNativeLayout() = suspendCancellableCoroutine<Unit> { waiting ->
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (waiting.isActive && !column.laidOut) {
+                    // Still waiting: the visible loading surface keeps frames coming.
+                    loading.postInvalidateOnAnimation()
+                    return true
+                }
+                nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
+                if (waiting.isActive) waiting.resume(Unit)
+                return true
+            }
+        }
+        nativeScroll.viewTreeObserver.addOnPreDrawListener(listener)
+        // A chapter as tall as the previous one needs no new layout, and a
+        // TextView invalidated under the INVISIBLE scroll cannot schedule a
+        // frame (nor can the scroll itself): without this the listener was
+        // never called and the loading surface stayed forever.
+        nativeText.requestLayout()
+        loading.invalidate()
+    }
+
     /** Contents entries, in order, with their own title; empty when the book has none. */
     private val contentsEntries by lazy {
-        val entries = mutableListOf<Pair<String, String>>()
+        val entries = mutableListOf<ContentsEntry>()
         fun add(links: List<Link>, depth: Int) {
             if (depth > 20) return
             for (link in links) {
                 if (entries.size >= 2000) return
-                link.title?.trim()?.takeIf(String::isNotEmpty)?.let { entries += link.url().toString() to it }
+                link.title?.trim()?.takeIf(String::isNotEmpty)
+                    ?.let { entries += ContentsEntry(link.url().toString(), it, depth) }
                 add(link.children, depth + 1)
             }
         }
@@ -1011,10 +1286,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         entries.toList()
     }
 
-    private fun sectionsOf(chapter: NativeEpubText.Chapter): List<Pair<Int, String>> {
+    private fun sectionsOf(chapter: NativeEpubText.Chapter): List<ContentsPlace> {
         val resource = chapter.href.substringBefore('#')
-        return contentsEntries.filter { it.first.substringBefore('#') == resource }
-            .map { (href, title) -> (chapter.anchorOffset(href) ?: 0) to title }.sortedBy { it.first }
+        return contentsEntries.filter { it.href.substringBefore('#') == resource }
+            .map { ContentsPlace(chapter.anchorOffset(it.href) ?: 0, it.title, it.depth) }.sortedBy { it.offset }
     }
 
     /** The found words stay marked for a few seconds: on a full page they were hard to spot. */
@@ -1036,30 +1311,27 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }
     }
 
-    private fun nativeProgress(offset: Int): Double {
+    private fun nativeProgress(offset: Int, section: NativeSection = nativeSection): Double {
         val size = publication?.readingOrder?.size ?: return 0.0
         if (size == 0) return 0.0
-        val length = nativeChapter?.text?.length ?: 0
-        return ((nativeIndex + if (length > 0) offset.coerceIn(0, length).toDouble() / length
+        val length = section.chapter?.text?.length ?: 0
+        return ((section.index + if (length > 0) offset.coerceIn(0, length).toDouble() / length
             else 0.0) / size).coerceIn(0.0, 1.0)
     }
 
-    private fun nativeLocator(offset: Int, quote: String): String? {
-        val chapter = nativeChapter ?: return null
+    private fun nativeLocator(offset: Int, quote: String, section: NativeSection = nativeSection): String? {
+        val chapter = section.chapter ?: return null
         if (offset !in 0..chapter.text.length ||
             offset + quote.length > chapter.text.length ||
             (quote.isNotEmpty() && !chapter.text.regionMatches(offset, quote, 0, quote.length))
         ) return null
         return NativeEpubAnchors.locator(chapter.href, chapter.title,
-            offset, chapter.text.length, nativeProgress(offset), quote)
+            offset, chapter.text.length, nativeProgress(offset, section), quote)
     }
 
     private fun visibleNativeOffset(): Int {
         val chapter = nativeChapter ?: return 0
-        val layout = nativeText.layout ?: return 0
-        val line = layout.getLineForVertical(
-            (nativeScroll.scrollY - nativeText.totalPaddingTop).coerceAtLeast(0))
-        return layout.getLineStart(line).coerceIn(0, chapter.text.length)
+        return column.offsetAtTop(nativeSection).coerceIn(0, chapter.text.length)
     }
 
     private fun updateNativeProgress() {
@@ -1067,14 +1339,15 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val indexLabel = "${nativeIndex + 1}/${publication?.readingOrder?.size ?: 1}"
         val at = visibleNativeOffset()
         val percent = (nativeProgress(at) * 100).toInt()
-        sectionLabel.text = (nativeSections.lastOrNull { it.first <= at }?.second ?: chapter.title).take(120)
+        sectionLabel.text = (nativeSection.entries.lastOrNull { it.offset <= at }?.title ?: chapter.title).take(120)
         sectionLabel.visibility = View.VISIBLE
         positionLabel.text = "$percent % · $indexLabel · quedan ${ReadingTimeLeft.label(chapter.text.length - at)}"
         positionLabel.contentDescription = "$percent % del libro, capítulo $indexLabel, " +
             "quedan ${ReadingTimeLeft.label(chapter.text.length - at)} de este capítulo"
         if (!seeking) {
             val range = nativeScrollRange()
-            chapterSeek.progress = if (range > 0) (nativeScroll.scrollY * 1000L / range).toInt() else 0
+            val inside = nativeScroll.scrollY - nativeScroll.topInContent(nativeText)
+            chapterSeek.progress = if (range > 0) (inside * 1000L / range).toInt().coerceIn(0, 1000) else 0
         }
     }
 
@@ -1084,14 +1357,15 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
 
     /** The bar moves inside the current chapter, always landing on the top of a line. */
     private fun seekNativeChapter(fraction: Float) {
-        if (!nativeMode || nativeChapter == null || nativeRestoring) return
+        if (!nativeMode || nativeChapter == null || nativeRestoring || nativeScrollRange() == 0) return
         val layout = nativeText.layout ?: return
         val padTop = nativeText.totalPaddingTop
         val wanted = (fraction.coerceIn(0f, 1f) * nativeScrollRange()).toInt()
         val line = layout.getLineForVertical((wanted - padTop).coerceAtLeast(0))
         // As in a page turn: a cursor left by an earlier tap would be scrolled back into view.
         (nativeText.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
-        nativeScroll.scrollTo(0, if (wanted <= padTop) 0 else layout.getLineTop(line) + padTop)
+        nativeScroll.scrollTo(0, nativeScroll.topInContent(nativeText) +
+            if (wanted <= padTop) minOf(padTop, nativeScrollRange()) else layout.getLineTop(line) + padTop)
     }
 
     private fun scheduleNativeSave() {
@@ -1132,8 +1406,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         note.locator, note.quote, chapter.href, chapter.text
     )
 
-    private fun paintNativeMarks() {
-        val chapter = nativeChapter ?: return
+    private fun paintNativeMarks() = column.sections.forEach(::paintNativeMarks)
+
+    private fun paintNativeMarks(section: NativeSection) {
+        val chapter = section.chapter ?: return
         val text = SpannableString(chapter.text)
         // Titles look like titles. Spans only: the characters and their offsets do not change,
         // so marks, saved positions and search results fall exactly where they did.
@@ -1162,10 +1438,10 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
             text.setSpan(AnnotationHitSpan(note.id), range.first,
                 range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        nativeText.setText(text, TextView.BufferType.SPANNABLE)
+        section.text.setText(text, TextView.BufferType.SPANNABLE)
         // setText leaves the cursor at offset 0 and TextView's next pre-draw scrolls it into
         // view: saving an underline sent the reader back to the start of the chapter.
-        (nativeText.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
+        (section.text.text as? android.text.Spannable)?.let(android.text.Selection::removeSelection)
     }
 
     private fun showSavedTextMark(note: AnnotationEntity) {
@@ -1225,7 +1501,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         footer.visibility = visibility
         chapterSeek.visibility = if (nativeMode) View.VISIBLE else View.GONE
         returnChip.controlsShown(!hidden, footer.height)
-        clearTopBar(nativeScroll, nativeText, controls, hidden)
+        clearNativeTopBar()
     }
 
     private fun toggleReadingControls() = setControlsHidden(!controlsHidden)
@@ -1238,49 +1514,148 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         toast("Toca el centro de la pantalla para mostrar u ocultar los controles.")
     }
 
+    private val readiumFlowHost = object : ReadiumFlow.Host {
+        // Pages drawn by the publisher as pictures have nothing to run into each other.
+        private val fixed by lazy { publication?.metadata?.presentation?.layout == EpubLayout.FIXED }
+        override val active get() = !nativeMode && scroll && navigator != null && !fixed
+        override val selecting get() = readiumSelectionActive
+        override fun publicationView(): View? = navigator?.view?.let { navigator?.publicationView }
+        override fun title(index: Int) = readiumTitle(index)
+        override fun settled(top: Int) = learnReadiumTitles(top)
+    }
+
+    /** What the separator before each file says, once its text has been looked at. */
+    private val readiumTitles = HashMap<Int, String?>()
+    private var readiumTitling: Job? = null
+
+    private fun contentsOf(index: Int): List<ContentsEntry> {
+        val resource = publication?.readingOrder?.getOrNull(index)?.url()?.toString()?.substringBefore('#')
+        return contentsEntries.filter { it.href.substringBefore('#') == resource }
+    }
+
+    private fun readiumTitle(index: Int): String? = when (index) {
+        0 -> null
+        in readiumTitles -> readiumTitles[index]
+        // Until then, the contents of the book tell it nearly always.
+        else -> contentsOf(index).firstOrNull()?.title?.trim()?.ifEmpty { null }
+    }
+
+    private suspend fun learnReadiumTitle(index: Int) {
+        if (index in readiumTitles || index !in 1 until (publication?.readingOrder?.size ?: 0)) return
+        val chapter = chapterAt(index)
+        readiumTitles[index] = if (chapter != null) chapterTitle(index, chapter, sectionsOf(chapter))
+            else contentsOf(index).firstOrNull()?.title
+    }
+
+    private fun learnReadiumTitles(top: Int) {
+        readiumTitling?.cancel()
+        readiumTitling = lifecycleScope.launch {
+            for (index in intArrayOf(top + 1, top, top + 2, top - 1)) learnReadiumTitle(index)
+            readiumFlow.titlesChanged()
+        }
+    }
+
+    /** Every jump leaves a single chapter on screen first. */
+    private fun goInReadium(place: Locator) {
+        readiumFlow.reset()
+        navigator?.go(place)
+    }
+
+    private fun goInReadium(place: Link) {
+        readiumFlow.reset()
+        navigator?.go(place)
+    }
+
+    /** A sideways swipe: the next or the previous chapter, passing over the files that go on with this one. */
     private fun navigateByHorizontalSwipe(direction: Int) {
         if (direction !in -1..1 || direction == 0 || nativeMode || !scroll) return
         val pub = publication ?: return
-        val target = EpubChapterNavigation.adjacentIndex(
-            pub.readingOrder.map { it.url().toString() },
-            latest?.href?.toString(), direction
-        ) ?: return
-        invalidateReadingViewport()
-        readiumNavigationArmed = true
-        navigator?.go(pub.readingOrder[target])
+        val usable = readiumFlow.usable()
+        val here = if (usable) readiumFlow.top
+            else EpubChapterNavigation.chapterIndex(pub.readingOrder.map { it.url().toString() },
+                latest?.href?.toString()) ?: return
+        val nearest = (here + direction).takeIf { it in pub.readingOrder.indices } ?: return
+        if (if (direction > 0) readiumFlow.atEnd else readiumFlow.atStart) returnChip.turned() else returnChip.jumped()
+        nativeTurning?.cancel()
+        nativeTurning = lifecycleScope.launch {
+            var target = nearest
+            repeat(MAX_NEIGHBOUR_FILES) {
+                learnReadiumTitle(target)
+                if (target == 0 || readiumTitle(target) != null) return@repeat
+                val next = target + direction
+                if (next in pub.readingOrder.indices) target = next
+            }
+            if (target != 0 && readiumTitle(target) == null) target = nearest
+            if (nativeMode) return@launch
+            invalidateReadingViewport()
+            readiumNavigationArmed = true
+            goInReadium(pub.readingOrder[target])
+        }
     }
 
     /**
-     * Dispatch-level observation sees WebView gestures without consuming
-     * native text selection. Scroll-mode swipes use a strict directional lock
-     * after disabling Readium's less selective chapter turns.
+     * Dispatch-level observation sees WebView gestures without consuming native text selection.
+     * In vertical scrolling the axis is locked: up and down moves the whole book through
+     * [ReadiumFlow], sideways changes chapter. Taps, long presses and selections stay in the page.
      */
     private inner class ReadiumTouchFrame(context: Context) : FrameLayout(context) {
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         private val horizontal = HorizontalSwipeGesture(
-            ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
-            maxOf(72f * resources.displayMetrics.density, resources.displayMetrics.widthPixels * .17f)
+            slop, maxOf(72f * resources.displayMetrics.density, resources.displayMetrics.widthPixels * .17f)
         )
         private val detector = GestureDetector(context,
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onDown(e: MotionEvent) = true
                 override fun onLongPress(e: MotionEvent) {
+                    held = true
                     if (!nativeMode) showReadiumMarkedLongPress(e.x, e.y)
                 }
             })
+        /** A sideways swipe. */
         private var captured = false
+        /** Up and down, moved by [readiumFlow]. */
+        private var dragging = false
+        /** The page has not been told about this touch: it stopped a movement or fell on a separator. */
+        private var kept = false
+        private var separatorTap = false
+        /** After a long press the finger is choosing text. */
+        private var held = false
         private var firstDownX = 0f
         private var firstDownY = 0f
+
+        private fun takeFromPage(event: MotionEvent) {
+            if (kept) return
+            kept = true
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            try {
+                detector.onTouchEvent(cancel)
+                super.dispatchTouchEvent(cancel)
+            } finally { cancel.recycle() }
+        }
+
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (nativeMode || readiumSelectionActive) {
                 activityCapture.navigationGesture(false)
                 horizontal.cancel()
+                readiumFlow.release()
+                dragging = false
+                captured = false
+                kept = false
                 return super.dispatchTouchEvent(event)
             }
             if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1 &&
-                (kotlin.math.abs(event.x - firstDownX) > ViewConfiguration.get(context).scaledTouchSlop ||
-                    kotlin.math.abs(event.y - firstDownY) > ViewConfiguration.get(context).scaledTouchSlop)) {
+                (kotlin.math.abs(event.x - firstDownX) > slop || kotlin.math.abs(event.y - firstDownY) > slop)) {
                 readiumNavigationArmed = true
                 activityCapture.movement()
+            }
+            if (dragging) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_UP -> { readiumFlow.endDrag(event, false); dragging = false; horizontal.cancel() }
+                    MotionEvent.ACTION_CANCEL -> { readiumFlow.endDrag(event, true); dragging = false; horizontal.cancel() }
+                    else -> readiumFlow.drag(event)
+                }
+                return true
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -1289,38 +1664,53 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                     firstDownX = event.x
                     firstDownY = event.y
                     captured = false
+                    held = false
+                    val stopped = readiumFlow.down()
+                    separatorTap = !stopped && readiumFlow.onSeparator(event.y)
+                    kept = stopped || separatorTap
+                    if (!kept) readiumFlow.touchedAt(event.y)
                 }
-                MotionEvent.ACTION_MOVE -> if (scroll &&
-                    (captured || horizontal.move(event.x, event.y, event.pointerCount))) {
-                    if (!captured) {
-                        captured = true
-                        activityCapture.navigationGesture(true)
-                        val cancel = MotionEvent.obtain(event)
-                        cancel.action = MotionEvent.ACTION_CANCEL
-                        try {
-                            detector.onTouchEvent(cancel)
-                            super.dispatchTouchEvent(cancel)
-                        } finally { cancel.recycle() }
+                MotionEvent.ACTION_MOVE -> if (scroll) {
+                    if (captured || !held && horizontal.move(event.x, event.y, event.pointerCount)) {
+                        if (!captured) {
+                            captured = true
+                            activityCapture.navigationGesture(true)
+                            takeFromPage(event)
+                        }
+                        return true
                     }
-                    return true
+                    if (!held && horizontal.isVerticalLocked() && readiumFlow.usable()) {
+                        takeFromPage(event)
+                        dragging = true
+                        readiumFlow.startDrag(event)
+                        return true
+                    }
                 }
-                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP,
-                MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
                     activityCapture.navigationGesture(false)
                     horizontal.cancel()
                 }
-                MotionEvent.ACTION_UP -> if (scroll && captured) {
-                    val turn = horizontal.up(event.x, event.y, event.pointerCount)
-                    captured = false
+                MotionEvent.ACTION_CANCEL -> {
                     activityCapture.navigationGesture(false)
-                    if (turn != 0) navigateByHorizontalSwipe(turn)
-                    return true
+                    horizontal.cancel()
+                    readiumFlow.release()
+                }
+                MotionEvent.ACTION_UP -> {
+                    readiumFlow.release()
+                    if (scroll && captured) {
+                        val turn = horizontal.up(event.x, event.y, event.pointerCount)
+                        captured = false
+                        activityCapture.navigationGesture(false)
+                        if (turn != 0) navigateByHorizontalSwipe(turn)
+                        return true
+                    }
+                    if (separatorTap) toggleReadingControls()
                 }
             }
+            if (kept) return true
             detector.onTouchEvent(event)
-            // Readium 3.0.3 lacks disablePageTurnsWhileScrolling. Keep its
-            // vertical scroll, but never let a diagonal scroll masquerade
-            // as a horizontal chapter swipe in the inner WebView.
+            // Readium 3.0.3 lacks disablePageTurnsWhileScrolling: never let a diagonal scroll
+            // masquerade as a horizontal chapter swipe in the inner WebView.
             if (scroll && horizontal.isVerticalLocked() &&
                 event.actionMasked in setOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)) {
                 val vertical = MotionEvent.obtain(event)
@@ -1341,7 +1731,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         val origin = IntArray(2)
         val target = IntArray(2)
         webFrame.getLocationOnScreen(origin)
-        fragment.publicationView.getLocationOnScreen(target)
+        (readiumFlow.touchedAt(y) ?: fragment.publicationView).getLocationOnScreen(target)
         val hitX = x + origin[0] - target[0]
         val hitY = y + origin[1] - target[1]
         showReadiumMarkedAt(hitX, hitY, toggleIfMiss = false)
@@ -1400,9 +1790,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         root.setBackgroundColor(background); loading.setBackgroundColor(background)
         loading.setTextColor(text)
         nativeScroll.setBackgroundColor(background)
-        nativeText.setBackgroundColor(background)
-        look.applyTo(nativeText, topDp = 36, bottomDp = 40)
-        nativeText.textSize = 20f * fontScale
+        column.sections.forEach(::styleNative)
         val palette = ReaderPalette.at(themeIndex)
         palette.applyChrome(controls)
         palette.applyChrome(footer)
@@ -1415,7 +1803,28 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         look.applyBrightness(window)
         palette.applySystemBars(window)
         invalidateReadingViewport()
+        // Another size or margins: every chapter changes its length.
+        readiumFlow.paint(palette)
+        readiumFlow.reset()
         navigator?.submitPreferences(readerPreferences())
+    }
+
+    /** The page of one chapter. Every setter only asks for layout if it changes something. */
+    private fun styleNative(section: NativeSection) {
+        val sections = column.sections
+        val next = sections.getOrNull(sections.indexOf(section) + 1).takeIf { section in sections }
+        // A chapter kept in several files reads as one text: no page margins between them.
+        look.applyTo(section.text, topDp = if (section.continues && section.index > 0) 8 else 36,
+            bottomDp = if (next != null && next.continues) 0 else 40)
+        section.text.setBackgroundColor(palette().first)
+        section.text.textSize = 20f * fontScale
+        val palette = ReaderPalette.at(themeIndex)
+        section.separator.paint(palette)
+        if (section.chapter == null && section !== nativeSection) {
+            section.text.textSize = 16f
+            section.text.gravity = Gravity.CENTER
+            section.text.setTextColor(palette.secondary)
+        }
     }
 
     private fun settings() {
@@ -1471,21 +1880,22 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         nativeRestoreTarget = nativeLocator(anchor, "")
         nativeSave?.cancel()
         val generation = nativeGeneration
+        val section = nativeSection
+        nativeScroll.clearCursors()
         nativeScroll.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (generation != nativeGeneration || !nativeMode || isDestroyed) {
                     nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
                     return true
                 }
-                val layout = nativeText.layout ?: return true
-                if (nativeText.isLayoutRequested || nativeScroll.isLayoutRequested) return true
+                if (!column.laidOut) return true
                 nativeScroll.viewTreeObserver.removeOnPreDrawListener(this)
-                nativeScroll.scrollTo(0, layout.getLineTop(layout.getLineForOffset(
-                    anchor.coerceIn(0, nativeText.length()))) + nativeText.totalPaddingTop)
+                nativeScroll.scrollTo(0, column.lineTop(section, anchor))
                 nativeRestoring = false
                 nativeFontReflowOffset = null
                 nativeRestoreTarget = null
-                clearTopBar(nativeScroll, nativeText, controls, controlsHidden)
+                clearNativeTopBar()
+                nativeScroll.settleSoon()
                 activityCapture.stateChanged()
                 updateNativeProgress()
                 if (nativeMoved) scheduleNativeSave()
@@ -1531,7 +1941,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                 setControlsHidden(true)
                 readiumNavigationArmed = true
                 invalidateReadingViewport()
-                navigator?.go(selected)
+                goInReadium(selected)
             }
         }.setNegativeButton("Cerrar", null).show()
         if (here != null) contents.listView?.setSelection((here - 2).coerceAtLeast(0))
@@ -1579,7 +1989,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                                 } else parseLocator(note.locator)?.let {
                                     readiumVisitedLocator = it
                                     invalidateReadingViewport()
-                                    navigator?.go(it)
+                                    goInReadium(it)
                                 }
                             }
                             1 -> if (note.kind == "HIGHLIGHT") {
@@ -1672,7 +2082,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
                                     setControlsHidden(true)
                                     readiumNavigationArmed = true
                                     invalidateReadingViewport()
-                                    navigator?.go(result)
+                                    goInReadium(result)
                                     flashReadiumMatch(result)
                                 }
                             }.setNegativeButton("Cerrar", null).show()
@@ -1952,6 +2362,8 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         activityCapture.pause()
         speech.shutdown()
         nativeLoading?.cancel()
+        nativeExtending?.cancel()
+        nativeTurning?.cancel()
         nativeSave?.cancel()
         super.onDestroy()
         publication?.close(); publication = null
