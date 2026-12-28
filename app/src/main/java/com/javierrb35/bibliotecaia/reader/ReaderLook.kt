@@ -32,7 +32,7 @@ internal data class ReaderLook(
         text.setLineSpacing(px(EXTRA_DP[spacing]).toFloat(), MULTIPLIER[spacing])
         val face = if (serif) EditorialTypeface.serif(text.context) else Typeface.SANS_SERIF
         if (text.typeface != face) text.typeface = face
-        text.setTextColor(palette.foreground)
+        text.setTextColor(palette.page)
         text.setHighlightColor(if (palette.light) 0x55C7A264 else 0x66D4B483)
     }
 

@@ -1,3 +1,9 @@
+# Texto más suave en OLED (28/12/2026)
+
+- El propietario nota algo de deslumbramiento y prefiere OLED como tema por defecto, más oscuro. Eligió el tono «Suave» entre tres. Rama `claude/project-thread-4hfth4`.
+- `ReaderPalette.page` es el color del libro; `foreground` sigue siendo el de controles y paneles. Solo OLED los distingue: `#B9B1A2` (contraste 9,9:1) en lugar de `#DDD4C2` (14,3:1). Vale para «Texto adaptable», «Diseño original» y MOBI.
+- **Verificación:** `ReaderComfortTest` (color de OLED, controles y demás temas sin cambios, contraste mínimo 7:1) y emulador en el CI de la PR. **Pendiente:** teléfono del propietario.
+
 # Lectura continua entre capítulos (27/12/2026)
 
 - Petición del propietario: leer de corrido, con un separador que anuncie el capítulo, también en «Diseño original». Rama `claude/project-thread-8e0obo`. **Sustituye la decisión del 22/12** en un punto: deslizar de lado cambia de capítulo (antes, una pantalla). Tocar un borde y los botones de volumen siguen siendo una pantalla y corren de un capítulo al siguiente.

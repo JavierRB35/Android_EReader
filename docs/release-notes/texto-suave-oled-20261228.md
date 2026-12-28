@@ -1,0 +1,1 @@
+- Lector: en el tema OLED, el texto del libro es más suave sobre el negro puro, para que deslumbre menos. Los demás temas no cambian.

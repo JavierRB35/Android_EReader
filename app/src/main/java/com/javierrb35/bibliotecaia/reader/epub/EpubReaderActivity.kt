@@ -1775,7 +1775,7 @@ class EpubReaderActivity : AppCompatActivity(), EpubNavigatorFragment.Listener,
         }
     }
 
-    private fun palette(): Pair<Int, Int> = ReaderPalette.at(themeIndex).let { it.background to it.foreground }
+    private fun palette(): Pair<Int, Int> = ReaderPalette.at(themeIndex).let { it.background to it.page }
 
     private fun readerPreferences(): EpubPreferences {
         val (background, text) = palette()
