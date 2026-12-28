@@ -45,4 +45,30 @@ class ReaderComfortTest {
         assertEquals(80, ReaderLook.sideMargin(1, 800))
         assertEquals(320, ReaderLook.sideMargin(2, 1280))
     }
+
+    @Test fun oledSoftensTheBookButNotItsControls() {
+        assertEquals(0xffb9b1a2.toInt(), ReaderPalette.OLED.page)
+        assertEquals(0xffddd4c2.toInt(), ReaderPalette.OLED.foreground)
+        (ReaderPalette.values().toList() - ReaderPalette.OLED).forEach { assertEquals(it.foreground, it.page) }
+    }
+
+    @Test fun everyThemeKeepsTheBookReadable() {
+        ReaderPalette.values().forEach {
+            val ratio = contrast(it.background, it.page)
+            assertTrue("${it.name}: $ratio", ratio >= 7.0)
+        }
+    }
+
+    /** WCAG 2.2 contrast ratio. */
+    private fun contrast(a: Int, b: Int): Double {
+        fun luminance(color: Int): Double {
+            fun channel(shift: Int): Double {
+                val value = (color shr shift and 0xff) / 255.0
+                return if (value <= .04045) value / 12.92 else Math.pow((value + .055) / 1.055, 2.4)
+            }
+            return .2126 * channel(16) + .7152 * channel(8) + .0722 * channel(0)
+        }
+        val (dark, light) = listOf(luminance(a), luminance(b)).sorted()
+        return (light + .05) / (dark + .05)
+    }
 }

@@ -122,7 +122,7 @@ internal object ReaderSettingsPanel {
                 painters += { look ->
                     val chosen = look.theme == index
                     isSelected = chosen
-                    setTextColor(sample.foreground)
+                    setTextColor(sample.page)
                     setTypeface(null, if (chosen) Typeface.BOLD else Typeface.NORMAL)
                     background = box(sample.background, if (chosen) look.palette.accent else look.palette.secondary, chosen)
                 }
