@@ -1,3 +1,10 @@
+# La cabecera de la biblioteca vuelve al llegar arriba (30/12/2026)
+
+- Petición del propietario: al volver al primer libro, las opciones de arriba deben reaparecer sin pulsar la flecha. Rama `claude/project-thread-tlnqq1`.
+- **Causa (código):** un arrastre en cualquier dirección ocultaba los controles y solo la flecha los devolvía; ni siquiera estando en el primer libro.
+- **Cambio en `MainActivity`:** llegar al primer libro desplazándose hacia arriba los muestra, al soltar el dedo o al frenar el impulso (nunca con el dedo en movimiento: el cambio de tamaño se sumaría al arrastre). Tirar hacia abajo estando ya arriba los muestra y no los oculta. A media lista siguen ocultos. Si se ocultan con la flecha estando arriba, se respeta hasta el siguiente gesto.
+- **Verificación:** `LibraryHomeUxDeviceTest.controlsHideWhileBrowsingAndReturnAtTheFirstBook`, con gestos reales, en el CI de arranque de la PR. **Pendiente:** teléfono del propietario.
+
 # «Filtros» lento o sin respuesta (30/12/2026)
 
 - Aviso del propietario: al pulsar «Filtros», o tarda mucho o hay que pulsar varias veces. Rama `claude/project-thread-664mh0`.

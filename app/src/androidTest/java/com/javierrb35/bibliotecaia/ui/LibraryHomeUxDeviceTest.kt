@@ -468,9 +468,87 @@ class LibraryHomeUxDeviceTest {
                 }
                 gesture(-1, 0, true)   // swipe up / browse down from the first book
                 gesture(1, 12, true)   // swipe down / browse up from the middle
-                gesture(1, 0, false)   // upward catalogue boundary: still expand
+                gesture(1, 0, false)   // upward catalogue boundary: the resize itself is still safe
             }
         } finally { scenario.close() }
+    }
+
+    /** 30/12/2026: back at the first book the controls return on their own, without the arrow. */
+    @Test fun controlsHideWhileBrowsingAndReturnAtTheFirstBook() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(context)
+        kotlinx.coroutines.runBlocking {
+            db.backupDao().insertBooksIgnore((0 until 80).map { i ->
+                com.javierrb35.bibliotecaia.data.BookEntity("top-ui-$i", "Vuelta arriba $i", "Autora",
+                    com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "Arriba $i.epub", "",
+                    "%064x".format(0x6000000 + i), 10L + i, i.toLong())
+            })
+        }
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            fun list(activity: MainActivity) =
+                activity.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.recyclerBooks)
+            fun shown(activity: MainActivity) = listOf(R.id.libraryQuickActions, R.id.librarySearchControls)
+                .map { activity.findViewById<android.view.View>(it).isShown }.distinct().single()
+            fun waitFor(what: String, condition: (MainActivity) -> Boolean) {
+                val end = android.os.SystemClock.elapsedRealtime() + 15_000
+                var ok = false
+                while (!ok && android.os.SystemClock.elapsedRealtime() < end) {
+                    scenario.onActivity { ok = condition(it) }
+                    if (!ok) android.os.SystemClock.sleep(100)
+                }
+                org.junit.Assert.assertTrue(what, ok)
+            }
+            fun still(activity: MainActivity) = !list(activity).isLayoutRequested &&
+                list(activity).scrollState == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE
+            fun swipe(action: androidx.test.espresso.ViewAction) {
+                androidx.test.espresso.Espresso.onView(
+                    androidx.test.espresso.matcher.ViewMatchers.withId(R.id.recyclerBooks)).perform(action)
+            }
+            fun firstBookOnTop(activity: MainActivity) = !list(activity).canScrollVertically(-1) &&
+                (list(activity).layoutManager as androidx.recyclerview.widget.LinearLayoutManager)
+                    .findFirstCompletelyVisibleItemPosition() == 0
+            scenario.onActivity {
+                MainActivity::class.java.getDeclaredMethod("setCentralMode", Boolean::class.java)
+                    .apply { isAccessible = true }.invoke(it, true)
+            }
+            waitFor("The books are listed") { (list(it).adapter?.itemCount ?: 0) >= 80 && list(it).childCount > 0 && still(it) }
+            scenario.onActivity { org.junit.Assert.assertTrue(shown(it)) }
+
+            swipe(androidx.test.espresso.action.ViewActions.swipeUp())
+            waitFor("Browsing down hides the controls") { !shown(it) && still(it) }
+            // Going back up without reaching the first book changes nothing.
+            scenario.onActivity { list(it).scrollBy(0, 20 * list(it).height); list(it).scrollBy(0, -list(it).height) }
+            waitFor("The list settles") { still(it) }
+            scenario.onActivity {
+                org.junit.Assert.assertTrue(list(it).canScrollVertically(-1))
+                org.junit.Assert.assertFalse("Halfway up the controls stay hidden", shown(it))
+                // Two rows from the start: the next real swipe arrives there.
+                list(it).scrollToPosition(4)
+            }
+            waitFor("The list is near the start") { still(it) }
+            var swipes = 0
+            var top = false
+            while (!top && swipes++ < 10) {
+                swipe(androidx.test.espresso.action.ViewActions.swipeDown())
+                waitFor("The swipe ends") { still(it) }
+                scenario.onActivity { top = !list(it).canScrollVertically(-1) }
+            }
+            waitFor("The controls return at the first book, whole") { shown(it) && still(it) && firstBookOnTop(it) }
+
+            // Pulling down again at the start must not hide them.
+            swipe(androidx.test.espresso.action.ViewActions.swipeDown())
+            waitFor("They stay at the start") { shown(it) && still(it) && firstBookOnTop(it) }
+
+            // Hidden with the arrow at the start, they stay hidden until the list is pulled down.
+            scenario.onActivity { it.findViewById<android.view.View>(R.id.btnLibraryControls).performClick() }
+            waitFor("The arrow hides them") { !shown(it) && still(it) }
+            swipe(androidx.test.espresso.action.ViewActions.swipeDown())
+            waitFor("Pulling down at the start shows them") { shown(it) && still(it) && firstBookOnTop(it) }
+        } finally {
+            scenario.close()
+            db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'top-ui-%'")
+        }
     }
 
     @Test fun queuedBatchDoesNotBlockLibraryAndSurvivesScreenRecreation() {

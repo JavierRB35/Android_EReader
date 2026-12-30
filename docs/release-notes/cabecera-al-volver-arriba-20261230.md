@@ -1,0 +1,1 @@
+- Biblioteca: al desplazarte hacia arriba hasta el primer libro, vuelven a aparecer solas «Continuar leyendo», las pestañas, el buscador y los estantes, sin pulsar la flecha.

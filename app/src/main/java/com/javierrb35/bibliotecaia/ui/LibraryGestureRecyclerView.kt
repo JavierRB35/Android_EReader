@@ -8,8 +8,8 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.abs
 
 /**
- * Expands the book viewport on the first vertical drag, in either direction.
- * Collapsing sibling controls changes our window origin. Finish the old touch
+ * Lets the owner resize the book viewport on the first vertical drag, in either
+ * direction. Showing or hiding sibling controls changes our window origin. Finish the old touch
  * stream before that layout, then resume the same finger at its new local
  * coordinates. Never feed the header's height into RecyclerView's scroll delta
  * or velocity tracker. Taps, long presses and horizontal gestures are untouched.
@@ -17,7 +17,8 @@ import kotlin.math.abs
 class LibraryGestureRecyclerView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 ) : RecyclerView(context, attrs, defStyleAttr) {
-    internal var onVerticalDragStart: (() -> Boolean)? = null
+    /** Receives true when the finger moves down, towards the first book; returns true if the viewport changed. */
+    internal var onVerticalDragStart: ((towardsStart: Boolean) -> Boolean)? = null
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var startX = 0f
     private var startY = 0f
@@ -60,7 +61,7 @@ class LibraryGestureRecyclerView @JvmOverloads constructor(
             val dy = abs(event.rawY - startY)
             if (dx > slop || dy > slop) {
                 detect = false
-                if (dy > slop && dy > dx && onVerticalDragStart?.invoke() == true) {
+                if (dy > slop && dy > dx && onVerticalDragStart?.invoke(event.rawY > startY) == true) {
                     val cancel = MotionEvent.obtain(event)
                     try {
                         cancel.action = MotionEvent.ACTION_CANCEL
