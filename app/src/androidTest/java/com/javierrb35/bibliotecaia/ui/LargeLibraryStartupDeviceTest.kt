@@ -3,13 +3,26 @@ package com.javierrb35.bibliotecaia.ui
 import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isEnabled
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.javierrb35.bibliotecaia.R
 import com.javierrb35.bibliotecaia.data.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.hamcrest.Matchers.not
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,17 +134,83 @@ class LargeLibraryStartupDeviceTest {
                 }
                 waitFor(scenario, "large complete view") { field<Boolean>(it, "largeMode") &&
                     field<MutableStateFlow<Pair<Boolean, Set<String>?>>>(it, "centralFlow").value.first }
+                fun names(activity: MainActivity) = field<Deferred<LibraryFilterOptions>?>(activity, "filterNames")
+                fun dialog(activity: MainActivity) = field<AlertDialog?>(activity, "filtersDialog")
                 // Room throws IllegalStateException if this reads the database on the main thread.
+                scenario.onActivity {
+                    it.findViewById<View>(R.id.btnSearchFilters).performClick()
+                    val first = dialog(it)
+                    assertTrue("the first tap must open the dialog at once", first?.isShowing == true)
+                    it.findViewById<View>(R.id.btnSearchFilters).performClick()
+                    assertSame("a second tap must not open another dialog", first, dialog(it))
+                }
+                onView(withText("Género o categoría")).inRoot(isDialog()).check(matches(isDisplayed()))
+                waitFor(scenario, "filter names read off the main thread") { names(it)?.isCompleted == true }
+
+                // Applying a filter reads the list again, but the names stay for the next tap.
+                var kept: Deferred<LibraryFilterOptions>? = null
+                scenario.onActivity {
+                    kept = names(it)
+                    dialog(it)!!.dismiss()
+                    field<MutableStateFlow<LibrarySearch.Filters>>(it, "advancedFilters").value =
+                        LibrarySearch.Filters(sort = "title")
+                }
+                waitFor(scenario, "list in the new order") {
+                    it.findViewById<TextView>(R.id.btnSearchFilters).text.toString() == "Filtros (1)" }
+                scenario.onActivity { assertSame("a filter must not drop the names", kept, names(it)) }
+
+                // A new tag does.
+                runBlocking {
+                    db.backupDao().insertTagsIgnore(listOf(TagEntity("startup-tag", "Etiqueta de arranque")))
+                    db.backupDao().insertBookTagsIgnore(listOf(BookTagCrossRef("startup-1000", "startup-tag")))
+                }
+                waitFor(scenario, "names dropped after a new tag") { names(it) !== kept }
                 scenario.onActivity { it.findViewById<View>(R.id.btnSearchFilters).performClick() }
-                waitFor(scenario, "filter options read off the main thread") {
-                    field<LibraryIndex.Names?>(it, "largeNames") != null }
-                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Género o categoría"))
-                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
-                    .check(androidx.test.espresso.assertion.ViewAssertions.matches(
-                        androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                waitFor(scenario, "names with the new tag") {
+                    val read = names(it)
+                    read != null && read.isCompleted && runBlocking { read.await() }.tags.matching()
+                        .any { (name, _) -> name == "Etiqueta de arranque" }
+                }
             } finally { scenario.close() }
         } finally {
+            db.openHelper.writableDatabase.execSQL("DELETE FROM book_tags WHERE tagId = 'startup-tag'")
+            db.openHelper.writableDatabase.execSQL("DELETE FROM tags WHERE id = 'startup-tag'")
             db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'startup-%'")
         }
+    }
+
+    /** 30/12/2026: «Filtros» did nothing visible until the names were read from the database. */
+    @Test fun filtersAreOnScreenBeforeTheirNamesAreReadAndKeepWhatWasSet() {
+        val names = CompletableDeferred<LibraryFilterOptions>()
+        val years = CompletableDeferred<List<Int>>()
+        val applied = mutableListOf<LibrarySearch.Filters>()
+        val old = LibrarySearch.Filters(category = "Novela", tag = "Clásicos", collection = "Verano",
+            format = "EPUB", decade = "1960-1969", sort = "title")
+        fun ActivityScenario<MainActivity>.open() = onActivity {
+            LibraryFiltersDialog.show(it, it.lifecycleScope, old, LibrarySearch.SORT_LABELS.toList(),
+                { names.await() }, { years.await() }) { filters -> applied += filters }
+        }
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.open()
+            onView(withContentDescription("Etiqueta: Cargando…")).inRoot(isDialog()).check(matches(not(isEnabled())))
+            // Applying without waiting for the names loses no filter.
+            onView(withText("Aplicar")).inRoot(isDialog()).perform(click())
+            scenario.onActivity { assertEquals(listOf(old), applied) }
+
+            scenario.open()
+            scenario.onActivity {
+                names.complete(LibraryFilterOptions(listOf("Novela", "Ensayo"), listOf("Otra"), listOf("Verano", "Invierno")))
+                years.complete(listOf(1963, 2001))
+            }
+            onView(withContentDescription("Género o categoría: Novela")).inRoot(isDialog()).check(matches(isEnabled()))
+            // No book has this tag any more, but it is the filter in force.
+            onView(withContentDescription("Etiqueta: Clásicos")).inRoot(isDialog()).check(matches(isEnabled()))
+            onView(withContentDescription("Género o categoría: Novela")).inRoot(isDialog()).perform(click())
+            onView(withText("Ensayo")).inRoot(isDialog()).perform(click())
+            onView(withContentDescription("Género o categoría: Ensayo")).inRoot(isDialog()).check(matches(isDisplayed()))
+            onView(withText("Aplicar")).inRoot(isDialog()).perform(click())
+            scenario.onActivity { assertEquals(listOf(old, old.copy(category = "Ensayo")), applied) }
+        } finally { scenario.close() }
     }
 }

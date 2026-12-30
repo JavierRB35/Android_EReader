@@ -17,10 +17,15 @@ internal object SearchableOrganizationChoice {
     fun show(
         context: Context, title: String, values: List<Pair<String, String>>,
         selected: String, onSelected: (String) -> Unit
+    ): Unit = show(context, title, values.filter { it.first.isEmpty() },
+        OrganizationSearch(values.filterNot { it.first.isEmpty() }) { it.second }, selected, onSelected)
+
+    /** [index] ready-made: sorting thousands of names here would hold back the dialog. */
+    fun show(
+        context: Context, title: String, unrestricted: List<Pair<String, String>>,
+        index: OrganizationSearch<Pair<String, String>>, selected: String, onSelected: (String) -> Unit
     ) {
         fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
-        val unrestricted = values.filter { it.first.isEmpty() }
-        val index = OrganizationSearch(values.filterNot { it.first.isEmpty() }) { it.second }
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), 0, dp(20), dp(8))

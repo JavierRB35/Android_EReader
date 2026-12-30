@@ -125,7 +125,7 @@ class LibraryScaleDeviceTest {
                 result.put(label + "MiddleWindowMs", SystemClock.elapsedRealtime() - start)
             }
             start = SystemClock.elapsedRealtime()
-            result.put("periods", LibraryIndex.names(db).years.size)
+            result.put("periods", LibraryIndex.years(db).size)
             result.put("namesMs", SystemClock.elapsedRealtime() - start)
             result.put("largeModeHeapBytes", heap() - large)
             assertEquals((count + 96) / 97, LibraryIndex.count(db, LibraryIndex.Request("garcia marquez", "ALL", false, "", LibrarySearch.Filters())))

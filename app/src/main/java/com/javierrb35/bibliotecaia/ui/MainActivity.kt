@@ -30,6 +30,7 @@ import com.javierrb35.bibliotecaia.importer.BatchImport
 import com.javierrb35.bibliotecaia.sync.SharedLibrary
 import com.javierrb35.bibliotecaia.sync.SharedWriteAccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
@@ -88,6 +90,8 @@ class MainActivity : AppCompatActivity() {
     private fun currentSearch() = SearchRequest(queryFlow.value, statusFlow.value, favoriteOnlyFlow.value,
         collectionFlow.value, centralFlow.value, advancedFilters.value)
     private var displayedSearch: SearchRequest? = null
+    /** The view whose books are in [indexedBooks]; null until the first list. */
+    private val listedCentral = MutableStateFlow<Boolean?>(null)
     private val queryFlow = MutableStateFlow("")
     private val statusFlow = MutableStateFlow("ALL")
     private val favoriteOnlyFlow = MutableStateFlow(false)
@@ -471,6 +475,7 @@ class MainActivity : AppCompatActivity() {
         }
         setCentralMode(savedInstanceState?.getBoolean("central_mode") == true)
         observeCatalog()
+        observeFilterNames()
         observeBatchQueue()
         observeAutoCatalogQueue()
         lifecycleScope.launch {
@@ -643,7 +648,6 @@ class MainActivity : AppCompatActivity() {
     private var largeDocs = emptyList<com.javierrb35.bibliotecaia.data.CatalogSearchDocument>()
     private var largeTotal = 0
     private var largeLoading = false
-    private var largeNames: LibraryIndex.Names? = null
 
     private data class CatalogResult(val docs: List<LibrarySearch.Entry>, val req: SearchRequest,
                                      val found: LibrarySearch.Results, val total: Int, val large: Boolean,
@@ -775,9 +779,9 @@ class MainActivity : AppCompatActivity() {
                     largeDocs = result.raw
                     largeTotal = total
                     largeRequest = if (large) req else null
-                    if (large) largeNames = null
                     indexedBooks = docs
                     displayedSearch = req
+                    listedCentral.value = req.mode.first
                     suggestions = found.suggestions
                     val books = found.books
                     val groups = if (req.mode.first) BibliographicEditions.group(books)
@@ -884,88 +888,74 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private var filterNamesLoad: kotlinx.coroutines.Job? = null
-    private fun showSearchFilters() {
-        // Large complete view: the options are read from the database off the main
-        // thread first (Tab A9+, 152.604 books: reading them here closed the app).
-        if (largeMode && centralFlow.value.first && largeNames == null) {
-            if (filterNamesLoad?.isActive == true) return
-            filterNamesLoad = lifecycleScope.launch {
-                val names = withContext(Dispatchers.IO) { LibraryIndex.names(db) }
-                largeNames = names
-                if (!isFinishing && !isDestroyed) showSearchFilters()
+    // Names for «Filtros» in the complete view of a large library. Kept until tags,
+    // categories or collections change, not until the list is read again: they were
+    // dropped after every filter, and each tap on «Filtros» waited for them in silence.
+    private var filterNames: Deferred<LibraryFilterOptions>? = null
+    private var filtersDialog: androidx.appcompat.app.AlertDialog? = null
+
+    private fun largeFilterNames(): Deferred<LibraryFilterOptions> =
+        filterNames?.takeUnless { it.isCancelled } ?: lifecycleScope.async(Dispatchers.IO) {
+            val started = com.javierrb35.bibliotecaia.analytics.PerfLog.now()
+            val names = LibraryIndex.names(db)
+            LibraryFilterOptions(names.categories, names.tags, names.collections).also {
+                com.javierrb35.bibliotecaia.analytics.PerfLog.slow("Opciones de «Filtros»", started)
             }
-            return
-        }
-        val old = advancedFilters.value
-        val container = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            val pad = (20 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad/2, pad, pad/2)
-        }
-        val scope = indexedBooks.filter {
-            if (centralFlow.value.first) it.book.contentHash in centralFlow.value.second.orEmpty() else it.local
-        }
-        // Large complete view: options come from the database, not a loaded window.
-        val sqlNames = if (largeMode && centralFlow.value.first)
-            largeNames else null
-        fun choice(title: String, values: List<Pair<String,String>>, selected: String): () -> String {
-            container.addView(TextView(this).apply { text = title; setPadding(0,12,0,4) })
-            val choices = if (values.none { it.first == selected }) values + (selected to selected) else values
-            val spinner = android.widget.Spinner(this)
-            spinner.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices.map { it.second })
-            spinner.setSelection(choices.indexOfFirst { it.first == selected }.coerceAtLeast(0))
-            container.addView(spinner)
-            return { choices[spinner.selectedItemPosition.coerceAtLeast(0)].first }
-        }
-        fun names(values: List<String>) = listOf("" to "Todas") +
-            OrganizationSearch(values.distinct()) { it }.matching().map { it to it }
-        fun searchableChoice(title: String, values: List<Pair<String, String>>, selected: String): () -> String {
-            var current = selected
-            val choices = if (values.none { it.first == selected }) values + (selected to selected) else values
-            container.addView(TextView(this).apply { text = title; setPadding(0,12,0,4) })
-            val button = com.google.android.material.button.MaterialButton(this, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = choices.first { it.first == current }.second
-                isAllCaps = false
-                contentDescription = "$title: $text"
-                setOnClickListener {
-                    SearchableOrganizationChoice.show(this@MainActivity, title, choices, current) { value ->
-                        current = value
-                        text = choices.first { it.first == current }.second
-                        contentDescription = "$title: $text"
+        }.also { filterNames = it }
+
+    /** Outside repeatOnLifecycle: coming back from a book must not drop the names. */
+    private fun observeFilterNames() {
+        lifecycleScope.launch {
+            var preload = true
+            RoomChanges.of(db, "tags", "categories", "collections", "book_tags", "book_categories", "collection_books")
+                .collect {
+                    filterNames = null
+                    // Read once after the first complete list, so they are there for the
+                    // first tap; after a change they are read when «Filtros» opens.
+                    if (preload) this@launch.launch {
+                        listedCentral.first { it == true }
+                        if (largeMode) largeFilterNames()
                     }
+                    preload = false
                 }
-            }
-            container.addView(button, android.widget.LinearLayout.LayoutParams(-1, -2))
-            return { current }
         }
-        val category = searchableChoice("Género o categoría", names(sqlNames?.categories ?: scope.flatMap { it.categories }),old.category)
-        val tag = searchableChoice("Etiqueta", names(sqlNames?.tags ?: scope.flatMap { it.tags }),old.tag)
-        val collection = choice("Colección", names(sqlNames?.collections ?: scope.flatMap { it.collections }),old.collection)
-        val format = choice("Formato",listOf("" to "Todos","EPUB" to "EPUB","MOBI" to "MOBI"),old.format)
-        val decade = choice("Época", listOf("" to "Todas") + LibrarySearch.periods(
-            sqlNames?.years ?: scope.mapNotNull { LibrarySearch.year(it.book) }), old.decade)
-        val availability = choice("Disponibilidad",listOf("" to "Todos","local" to "Descargados","remote" to "No descargados"),old.availability)
+    }
+
+    private suspend fun largeCompleteView(): Boolean = centralFlow.value.first &&
+        (largeMode || withContext(Dispatchers.IO) { LibraryIndex.isLarge(db) })
+
+    /** Books whose names and years are on offer when the whole view is in memory. */
+    private suspend fun filterableBooks(): List<LibrarySearch.Entry> {
+        val central = centralFlow.value.first
+        // Just after changing view the list still holds the books of the other one.
+        listedCentral.first { it == central }
+        val hashes = centralFlow.value.second.orEmpty()
+        return indexedBooks.filter { if (central) it.book.contentHash in hashes else it.local }
+    }
+
+    private fun showSearchFilters() {
+        if (filtersDialog?.isShowing == true) return
         // «Relevancia» only means something while searching.
         val sortLabels = LibrarySearch.SORT_LABELS.toList().map { (key, label) ->
             key to if (key == "relevance" && currentSearch().query.isEmpty()) "Por defecto" else label }
-        val sort = choice("Ordenar por", sortLabels, old.sort)
-        val favorite = android.widget.CheckBox(this).apply { text = "Solo favoritos"; isChecked = old.favorite }
-        container.addView(favorite)
-        val scroll = android.widget.ScrollView(this).apply { addView(container) }
-        fun apply(filters: LibrarySearch.Filters) {
+        filtersDialog = LibraryFiltersDialog.show(this, lifecycleScope, advancedFilters.value, sortLabels,
+            options = {
+                if (largeCompleteView()) largeFilterNames().await() else {
+                    val books = filterableBooks()
+                    withContext(Dispatchers.Default) {
+                        LibraryFilterOptions(books.flatMap { it.categories }, books.flatMap { it.tags },
+                            books.flatMap { it.collections })
+                    }
+                }
+            },
+            years = {
+                if (largeCompleteView()) withContext(Dispatchers.IO) { LibraryIndex.years(db) }
+                else filterableBooks().mapNotNull { LibrarySearch.year(it.book) }
+            }) { filters ->
             selection.clear()
             advancedFilters.value = filters
             renderSelection()
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Filtros y ordenación").setView(scroll)
-            .setNegativeButton(R.string.dialog_cancel,null)
-            .setNeutralButton("Restablecer") { _, _ -> apply(LibrarySearch.Filters()) }
-            .setPositiveButton("Aplicar") { _, _ ->
-                apply(LibrarySearch.Filters(category(),tag(),collection(),format(),availability(),favorite.isChecked,sort(),decade()))
-            }.show()
     }
 
     private fun renderSelection() {

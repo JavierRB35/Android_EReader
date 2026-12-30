@@ -1,3 +1,11 @@
+# «Filtros» lento o sin respuesta (30/12/2026)
+
+- Aviso del propietario: al pulsar «Filtros», o tarda mucho o hay que pulsar varias veces. Rama `claude/project-thread-664mh0`.
+- **Causa (código):** en «Toda la biblioteca», cada pulsación leía géneros, etiquetas, colecciones y años de la base de datos antes de mostrar nada, y mientras tanto ignoraba las demás pulsaciones. Lo leído se tiraba cada vez que se recargaba la lista, también al aplicar un filtro. Después ordenaba todas las etiquetas en el hilo principal.
+- **Corrección:** `LibraryFiltersDialog` se abre con la primera pulsación y rellena los nombres al llegar («Cargando…»). Los nombres se preparan tras la primera lista completa y se conservan hasta que cambian etiquetas, géneros o colecciones. `LibraryIndex.years` salta por el índice de orden y los filtros por género, etiqueta y colección usan un conjunto de identificadores en vez de una consulta por libro.
+- **Medido en un banco SQLite sintético** (152.604 libros, 20.000 etiquetas, caché de 2 MB; no es el teléfono): años 39 → 1 MB leídos; lista de una etiqueta rara 823 → 47 MB; su recuento 51 → 39 MB.
+- **Verificación:** `LargeLibraryStartupDeviceTest` y `LibraryIndexDeviceTest`, ahora en el CI de arranque. **Pendiente:** teléfono del propietario.
+
 # Texto más suave en OLED (28/12/2026)
 
 - El propietario nota algo de deslumbramiento y prefiere OLED como tema por defecto, más oscuro. Eligió el tono «Suave» entre tres. Rama `claude/project-thread-4hfth4`.

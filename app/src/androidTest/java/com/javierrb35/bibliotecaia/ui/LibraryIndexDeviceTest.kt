@@ -42,7 +42,7 @@ class LibraryIndexDeviceTest {
             assertEquals(listOf("b5", "b4"), order("year_asc", "lunar"))
             assertEquals(setOf("b3"), ids(db, "", LibrarySearch.Filters(decade = "1960-1969")))
             assertEquals(setOf("b2"), ids(db, "", LibrarySearch.Filters(decade = "0-1799")))
-            assertEquals(setOf(1605, 1960, 1990, 2000), LibraryIndex.names(db).years.toSet())
+            assertEquals(listOf(1605, 1963, 1999, 2001), LibraryIndex.years(db))
             // Triggers keep the sort keys current when the year or series is filled in later.
             db.bookDao().update(requireNotNull(db.bookDao().findByHash(hash(1))).copy(publicationYear = 1500, series = "Aaa"))
             assertEquals("b1", order("year_asc").first())
@@ -122,6 +122,18 @@ class LibraryIndexDeviceTest {
             assertEquals(setOf("b3"), ids(db, "", LibrarySearch.Filters(category = "Novela histórica")))
             assertEquals(setOf("b4"), ids(db, "", LibrarySearch.Filters(tag = "Clásicos")))
             assertEquals(setOf("b2"), ids(db, "", LibrarySearch.Filters(collection = "Pendientes")))
+            // The same books in every order, when searching too, and in the count.
+            for (sort in LibrarySearch.SORT_LABELS.keys) for ((filters, expected) in listOf(
+                LibrarySearch.Filters(category = "Novela histórica", sort = sort) to "b3",
+                LibrarySearch.Filters(tag = "Clásicos", sort = sort) to "b4",
+                LibrarySearch.Filters(collection = "Pendientes", sort = sort) to "b2")) {
+                assertEquals(setOf(expected), ids(db, "", filters))
+                assertEquals(1, LibraryIndex.count(db, LibraryIndex.Request("", "ALL", false, "", filters)))
+            }
+            assertEquals(setOf("b2"), ids(db, "garcia", LibrarySearch.Filters(collection = "Pendientes")))
+            assertTrue(ids(db, "", LibrarySearch.Filters(tag = "Clásicos", category = "Novela histórica")).isEmpty())
+            assertEquals(LibraryIndex.Names(listOf("Novela histórica"), listOf("Clásicos"), listOf("Pendientes")),
+                LibraryIndex.names(db))
             assertEquals(setOf("b3"), ids(db, "", LibrarySearch.Filters(format = "MOBI")))
             assertEquals(setOf("b2"), ids(db, "", LibrarySearch.Filters(availability = "local")))
             assertEquals(setOf("b1", "b3", "b4"), ids(db, "", LibrarySearch.Filters(availability = "remote")))

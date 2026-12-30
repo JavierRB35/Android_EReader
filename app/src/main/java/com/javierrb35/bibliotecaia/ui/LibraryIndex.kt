@@ -311,21 +311,24 @@ internal object LibraryIndex {
             arrayOf<Any>(limit))).map { it.book }
     }
 
-    /** Filter dialog options without materialising the catalogue. */
-    data class Names(val categories: List<String>, val tags: List<String>, val collections: List<String>,
-                     val years: List<Int> = emptyList())
+    /** Filter dialog names without materialising the catalogue; unsorted, only those some book uses. */
+    data class Names(val categories: List<String>, val tags: List<String>, val collections: List<String>)
     fun names(db: AppDatabase): Names {
-        fun list(sql: String) = db.query(SimpleSQLiteQuery(sql)).use { c ->
+        // IN, not JOIN: one pass over the links, with no name read and compared per book.
+        fun list(table: String, links: String, key: String) = db.query(SimpleSQLiteQuery(
+            "SELECT DISTINCT name FROM $table WHERE id IN (SELECT $key FROM $links)")).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
-        return Names(
-            list("SELECT DISTINCT c.name FROM categories c JOIN book_categories x ON x.categoryId=c.id ORDER BY c.name COLLATE LOCALIZED"),
-            list("SELECT DISTINCT t.name FROM tags t JOIN book_tags x ON x.tagId=t.id ORDER BY t.name COLLATE LOCALIZED"),
-            list("SELECT DISTINCT c.name FROM collections c JOIN collection_books x ON x.collectionId=c.id ORDER BY c.name COLLATE LOCALIZED"),
-            // One row per decade (plus older years), not one per book.
-            db.query(SimpleSQLiteQuery("SELECT DISTINCT CASE WHEN y < 1900 THEN y ELSE y / 10 * 10 END FROM " +
-                "(SELECT coalesce(originalPublicationYear, publicationYear) AS y FROM books) WHERE y IS NOT NULL")).use { c ->
-                buildList { while (c.moveToNext()) add(c.getInt(0)) } })
+        return Names(list("categories", "book_categories", "categoryId"), list("tags", "book_tags", "tagId"),
+            list("collections", "collection_books", "collectionId"))
+    }
+
+    /** Years with books, jumping from one to the next in the sort index instead of reading every book. */
+    fun years(db: AppDatabase): List<Int> {
+        ensure(db)
+        return db.query(SimpleSQLiteQuery("SELECT v FROM (WITH RECURSIVE y(v) AS (SELECT min(ya) FROM $RANK UNION ALL " +
+            "SELECT (SELECT min(ya) FROM $RANK WHERE ya > v) FROM y WHERE v IS NOT NULL) SELECT v FROM y) WHERE v < 99999"))
+            .use { c -> buildList { while (c.moveToNext()) add(c.getInt(0)) } }
     }
 
     /**
@@ -367,7 +370,8 @@ internal object LibraryIndex {
         return terms.joinToString(" ") { (if (column != null) "$column:" else "") + it + "*" }
     }
 
-    private fun where(request: Request, args: MutableList<Any>): String {
+    /** [id]: the book id column; the sort index has its own, so other books are skipped before reading them. */
+    private fun where(request: Request, args: MutableList<Any>, id: String = "b.id"): String {
         val clauses = ArrayList<String>()
         match(request.query)?.let {
             clauses += "(b.rowid IN (SELECT docid FROM $TABLE WHERE $TABLE MATCH ?) OR " +
@@ -376,23 +380,21 @@ internal object LibraryIndex {
         }
         if (request.status != "ALL") { clauses += "b.readingStatus = ?"; args += request.status }
         if (request.favorite || request.filters.favorite) clauses += "b.favorite = 1"
+        // A set of book ids read once, not a lookup per book: a tag few books have went
+        // through every row of the catalogue before its list appeared.
         if (request.collectionId.isNotEmpty()) {
-            clauses += "EXISTS (SELECT 1 FROM collection_books cb WHERE cb.bookId=b.id AND cb.collectionId=?)"
+            clauses += "$id IN (SELECT bookId FROM collection_books WHERE collectionId=?)"
             args += request.collectionId
         }
         val f = request.filters
-        if (f.category.isNotEmpty()) {
-            clauses += "EXISTS (SELECT 1 FROM book_categories x JOIN categories c ON c.id=x.categoryId WHERE x.bookId=b.id AND c.name=?)"
-            args += f.category
+        fun named(name: String, links: String, key: String, table: String) {
+            if (name.isEmpty()) return
+            clauses += "$id IN (SELECT bookId FROM $links WHERE $key IN (SELECT id FROM $table WHERE name=?))"
+            args += name
         }
-        if (f.tag.isNotEmpty()) {
-            clauses += "EXISTS (SELECT 1 FROM book_tags x JOIN tags t ON t.id=x.tagId WHERE x.bookId=b.id AND t.name=?)"
-            args += f.tag
-        }
-        if (f.collection.isNotEmpty()) {
-            clauses += "EXISTS (SELECT 1 FROM collection_books x JOIN collections c ON c.id=x.collectionId WHERE x.bookId=b.id AND c.name=?)"
-            args += f.collection
-        }
+        named(f.category, "book_categories", "categoryId", "categories")
+        named(f.tag, "book_tags", "tagId", "tags")
+        named(f.collection, "collection_books", "collectionId", "collections")
         if (f.format.isNotEmpty()) { clauses += "b.format = ?"; args += f.format }
         LibrarySearch.range(f.decade)?.let {
             clauses += "coalesce(b.originalPublicationYear, b.publicationYear) BETWEEN ? AND ?"
@@ -443,9 +445,9 @@ internal object LibraryIndex {
         require(offset >= 0 && limit in 1..1000)
         ensure(db)
         val args = ArrayList<Any>()
-        val filter = where(request, args)
         // Text queries are driven by the FTS row set; browsing by indexed sort keys.
         val ranked = match(request.query) == null
+        val filter = where(request, args, if (ranked) "k.id" else "b.id")
         val sort = order(request, args, ranked)
         args += limit; args += offset
         // Two phases: sort/slice only row ids (cheap), then project the bounded

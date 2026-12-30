@@ -1,0 +1,2 @@
+- «Filtros» se abre con la primera pulsación, también en «Toda la biblioteca». Si los géneros, etiquetas o colecciones aún se están leyendo, su campo dice «Cargando…» y el resto ya se puede usar.
+- Filtrar por género, etiqueta o colección es más rápido en bibliotecas muy grandes.
