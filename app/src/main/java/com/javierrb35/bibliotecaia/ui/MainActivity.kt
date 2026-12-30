@@ -271,16 +271,33 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnLibraryControls).setOnClickListener {
             setLibraryControlsCollapsed(!controlsCollapsed)
         }
-        // A vertical gesture in either direction expands the catalogue BEFORE
-        // RecyclerView consumes scroll distance. Rebase the same gesture after layout.
-        (recycler as LibraryGestureRecyclerView).onVerticalDragStart = {
+        // A vertical gesture expands the catalogue BEFORE RecyclerView consumes
+        // scroll distance. Rebase the same gesture after layout. At the first book
+        // there is nothing above to make room for: pulling down brings the controls back.
+        (recycler as LibraryGestureRecyclerView).onVerticalDragStart = { towardsStart ->
+            val pullAtStart = towardsStart && !recycler.canScrollVertically(-1)
             // While searching the field stays; the results already have the room.
-            if (controlsCollapsed || selection.active || searchCompact) false
+            if (selection.active || searchCompact || controlsCollapsed != pullAtStart) false
             else {
-                setLibraryControlsCollapsed(true)
+                setLibraryControlsCollapsed(!pullAtStart)
                 true
             }
         }
+        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            private var reachedStart = false
+            override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+                if (dy != 0) reachedStart = dy < 0 && !view.canScrollVertically(-1)
+                showControlsAtStart(view.scrollState)
+            }
+            override fun onScrollStateChanged(view: RecyclerView, newState: Int) = showControlsAtStart(newState)
+
+            /** Never under a moving finger: the resize would be read as part of the drag. */
+            private fun showControlsAtStart(state: Int) {
+                if (!reachedStart || state == RecyclerView.SCROLL_STATE_DRAGGING) return
+                reachedStart = false
+                setLibraryControlsCollapsed(false)
+            }
+        })
         findViewById<View>(R.id.btnSelectAllBooks).setOnClickListener {
             if (displayedSearch != currentSearch()) return@setOnClickListener
             selection.toggleAll(visibleBooks.map { it.id })
