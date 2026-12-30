@@ -477,10 +477,12 @@ class LibraryHomeUxDeviceTest {
     @Test fun controlsHideWhileBrowsingAndReturnAtTheFirstBook() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val db = com.javierrb35.bibliotecaia.data.AppDatabase.get(context)
+        // «En mi dispositivo» lists the books whose file exists; they are never opened here.
+        val copy = java.io.File(context.cacheDir, "top-ui.epub").apply { writeText("x") }
         kotlinx.coroutines.runBlocking {
             db.backupDao().insertBooksIgnore((0 until 80).map { i ->
                 com.javierrb35.bibliotecaia.data.BookEntity("top-ui-$i", "Vuelta arriba $i", "Autora",
-                    com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "Arriba $i.epub", "",
+                    com.javierrb35.bibliotecaia.data.BookFormat.EPUB, "Arriba $i.epub", copy.path,
                     "%064x".format(0x6000000 + i), 10L + i, i.toLong())
             })
         }
@@ -508,10 +510,6 @@ class LibraryHomeUxDeviceTest {
             fun firstBookOnTop(activity: MainActivity) = !list(activity).canScrollVertically(-1) &&
                 (list(activity).layoutManager as androidx.recyclerview.widget.LinearLayoutManager)
                     .findFirstCompletelyVisibleItemPosition() == 0
-            scenario.onActivity {
-                MainActivity::class.java.getDeclaredMethod("setCentralMode", Boolean::class.java)
-                    .apply { isAccessible = true }.invoke(it, true)
-            }
             waitFor("The books are listed") { (list(it).adapter?.itemCount ?: 0) >= 80 && list(it).childCount > 0 && still(it) }
             scenario.onActivity { org.junit.Assert.assertTrue(shown(it)) }
 
@@ -548,6 +546,7 @@ class LibraryHomeUxDeviceTest {
         } finally {
             scenario.close()
             db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id LIKE 'top-ui-%'")
+            copy.delete()
         }
     }
 
