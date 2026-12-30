@@ -651,3 +651,9 @@ Estado: Implementado; verificado en emulador; pendiente comprobar en la tablet t
 - Contrato: el final de un capítulo corre hacia el siguiente en los tres lectores, con el título del que empieza; volver hacia atrás entra por el final del anterior. Deslizar de lado abre el capítulo contiguo por su principio.
 - Contrato: añadir o quitar capítulos por encima no mueve las líneas en pantalla, y abrir un libro sin leer no cambia la posición guardada.
 - Prueba permanente: `ContinuousChaptersDeviceTest` (gestos reales y, en «Diseño original», comprobación de que las dos páginas se dibujan), `ChapterFlowTest`, `ColumnLinesTest`, `ChapterBreakTest`, `MobiBlocksTest`. `EpubReaderLaunchTest` mide ahora las posiciones dentro del capítulo, porque el desplazamiento es común.
+
+## 30/12/2026 · «Filtros» tardaba o parecía no responder
+- Causa: la corrección del 14/12 sacó la lectura del hilo principal, pero el diálogo solo se abría al terminar, sin ninguna señal, y las pulsaciones intermedias se descartaban. Los nombres se olvidaban con cada recarga de la lista.
+- Contrato: la primera pulsación abre el diálogo siempre, aunque la base de datos esté ocupada; aplicar antes de que lleguen los nombres conserva los filtros puestos; dos pulsaciones no abren dos diálogos; aplicar un filtro no obliga a leer los nombres otra vez.
+- Pruebas permanentes (CI de arranque): `LargeLibraryStartupDeviceTest.filtersOfLargeCompleteViewOpenWithoutReadingTheDatabaseOnTheMainThread` y `filtersAreOnScreenBeforeTheirNamesAreReadAndKeepWhatWasSet`; `LibraryIndexDeviceTest` comprueba que los filtros por género, etiqueta y colección dan los mismos libros en todos los órdenes.
+- Comprobación en el teléfono pendiente.

@@ -11,6 +11,8 @@
     <string name="library_scope_device">En mi dispositivo</string>
     <string name="library_scope_all">Toda la biblioteca</string>
     <string name="library_filters_clear_all">Quitar todo</string>
+    <string name="library_filter_loading">Cargando…</string>
+    <string name="library_filter_unavailable">No disponible ahora</string>
     <string name="library_filter_remove">Quitar filtro %1$s</string>
     <string name="library_download_book">Descargar «%1$s» en este dispositivo</string>
     <string name="library_connect_drive">Conectar mi biblioteca</string>
